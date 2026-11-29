@@ -5,6 +5,12 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { requestPasswordReset } from "../lib/api";
 import { useI18n } from "../lib/app-i18n";
+import {
+  ChurchContextBar,
+  ChooseChurchCard,
+  useChurchContext,
+} from "../components/auth/ChurchContextBar";
+import { withChurchParam } from "../lib/church-context";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -12,6 +18,7 @@ export default function ForgotPasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
   const { t } = useI18n();
+  const church = useChurchContext();
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -26,8 +33,13 @@ export default function ForgotPasswordPage() {
     setError(null);
 
     try {
-      await requestPasswordReset(normalizedEmail);
-      router.push(`/reset-password?email=${encodeURIComponent(normalizedEmail)}`);
+      await requestPasswordReset(normalizedEmail, church.slug ?? undefined);
+      router.push(
+        withChurchParam(
+          `/reset-password?email=${encodeURIComponent(normalizedEmail)}`,
+          church.slug,
+        ),
+      );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t("forgot.failed"));
     } finally {
@@ -44,6 +56,7 @@ export default function ForgotPasswordPage() {
       </div>
 
       <div className="auth-card w-full max-w-md bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-slate-200 dark:border-slate-800 rounded-3xl p-8 sm:p-10 text-center z-10">
+        <ChurchContextBar context={church} />
         <div className="auth-mark w-16 h-16 mx-auto mb-4 rounded-2xl text-white grid place-items-center text-2xl font-bold">
           OTP
         </div>
@@ -51,6 +64,8 @@ export default function ForgotPasswordPage() {
           {t("forgot.title")}
         </h1>
         <p className="hint mb-6 text-slate-500">{t("forgot.subtitle")}</p>
+
+        {church.state === "none" && <ChooseChurchCard />}
 
         <form onSubmit={handleSubmit} className="f text-start">
           <label htmlFor="email">{t("auth.email")}</label>
@@ -74,7 +89,7 @@ export default function ForgotPasswordPage() {
         </form>
 
         <Link
-          href="/login"
+          href={withChurchParam("/login", church.slug)}
           className="auth-accent-link inline-block mt-6 text-sm font-semibold hover:underline"
         >
           {t("auth.backToLogin")}

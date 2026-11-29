@@ -10,6 +10,8 @@ import {
   passwordPolicyMessageKey,
 } from "../lib/password-policy";
 import { useI18n, type AppMessageKey } from "../lib/app-i18n";
+import { ChurchContextBar, useChurchContext } from "../components/auth/ChurchContextBar";
+import { withChurchParam } from "../lib/church-context";
 
 function ResetPasswordForm() {
   const searchParams = useSearchParams();
@@ -23,6 +25,7 @@ function ResetPasswordForm() {
   const [success, setSuccess] = useState(false);
   const [timer, setTimer] = useState(60);
   const { t } = useI18n();
+  const church = useChurchContext();
 
   useEffect(() => {
     if (timer <= 0) return;
@@ -56,6 +59,7 @@ function ResetPasswordForm() {
         email: normalizedEmail,
         code,
         newPassword: password,
+        church: church.slug ?? undefined,
       });
       setSuccess(true);
     } catch (err: unknown) {
@@ -72,7 +76,7 @@ function ResetPasswordForm() {
     setError(null);
 
     try {
-      await requestPasswordReset(email.trim().toLowerCase());
+      await requestPasswordReset(email.trim().toLowerCase(), church.slug ?? undefined);
       setTimer(60);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t("reset.resendFailed"));
@@ -83,6 +87,7 @@ function ResetPasswordForm() {
 
   return (
     <div className="auth-card w-full max-w-md bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-slate-200 dark:border-slate-800 rounded-3xl p-8 sm:p-10 text-center z-10">
+      <ChurchContextBar context={church} />
       <div className="auth-mark w-16 h-16 mx-auto mb-4 rounded-2xl text-white grid place-items-center text-2xl font-bold">
         OTP
       </div>
@@ -94,7 +99,7 @@ function ResetPasswordForm() {
       {success ? (
         <>
           <p className="msg mt-3 text-emerald-600 dark:text-emerald-400">{t("reset.success")}</p>
-          <Link href="/login" className="btn big w-full mt-6 inline-block">
+          <Link href={withChurchParam("/login", church.slug)} className="btn big w-full mt-6 inline-block">
             {t("login.submit")}
           </Link>
         </>
