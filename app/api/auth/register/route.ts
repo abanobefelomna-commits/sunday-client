@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server';
-import { randomBytes } from 'crypto';
 import { query, queryOne } from '@/src/server/db';
 import { platformQueryOne } from '@/src/server/platform/db';
 import {
@@ -15,7 +14,6 @@ import {
   badRequest,
   conflict,
   serverError,
-  unauthorized,
   getAccessContext,
 } from '@/src/server/middleware';
 import { verifyFirebaseIdToken, type VerifiedFirebaseUser } from '@/src/server/firebase/verify';
@@ -24,6 +22,13 @@ import { claimClassLeadership, syncServantFromUser } from '@/src/server/servants
 import { ensureDefaultClasses } from '@/src/server/classes';
 import { applyTenantCookie, withResolvedTenant } from '@/src/server/tenant/route';
 import { hostIdentifiesTenant } from '@/src/server/tenant/resolve';
+import { getAppOrigin } from '@/src/server/platform/config';
+import { createOtp } from '@/src/server/otp';
+import { sendVerificationEmail } from '@/src/server/email';
+import {
+  buildVerificationLink,
+  createEmailVerificationToken,
+} from '@/src/server/email-verification';
 import {
   getRequestIp,
   rateLimit,
@@ -36,8 +41,9 @@ const VALID_GRADES = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'g
 /**
  * Member self-registration.
  *
- * Regular accounts (servant / class_leader) are created and activated immediately
- * without email verification — email verification is only used for password reset.
+ * The Postgres user row and password hash remain authoritative. Firebase is an
+ * optional email-verification provider; a signed link and OTP are used when
+ * Firebase is unavailable.
  *
  * Privileged roles (admin / priest) require a purpose-specific code issued for
  * the resolved church and managed by the Super Admin.
@@ -57,7 +63,7 @@ export async function POST(req: Request) {
     church?: string;
     churchSlug?: string;
     churchCode?: string;
-    /** Firebase ID token; when present the password is managed by Firebase. */
+    /** Optional Firebase identity used only for email-verification delivery. */
     idToken?: string;
   };
   try {
@@ -146,31 +152,35 @@ export async function POST(req: Request) {
       const suppliedRoleCode = typeof body.roleCode === 'string' ? body.roleCode.trim() : '';
       const grades = body.grades === undefined ? [] : body.grades;
 
-      if (!name || !email || !phone || (!password && !rawIdToken)) {
+      if (!name || !email || !phone || !password) {
         return badRequest('الاسم، البريد الإلكتروني، رقم الهاتف، وكلمة المرور مطلوبة');
       }
       if (name.length > 160) return badRequest('الاسم أطول من الحد المسموح');
 
-      // Firebase mode: the credential lives in Firebase Authentication. The
-      // ID token must belong to the same email being registered, and the
-      // Firebase account may not already be linked inside this church.
+      const passwordError = validatePasswordStrength(password);
+      if (passwordError) return badRequest(passwordError);
+
+      // Firebase can optionally deliver the verification email. It never
+      // replaces the password stored in this tenant's Postgres database.
       let firebaseUser: VerifiedFirebaseUser | null = null;
       if (rawIdToken) {
         try {
-          firebaseUser = await verifyFirebaseIdToken(rawIdToken);
-        } catch {
-          return unauthorized('تعذر التحقق من حساب Firebase. أعد المحاولة أو سجّل الدخول.');
+          const verifiedFirebaseUser = await verifyFirebaseIdToken(rawIdToken);
+          if (
+            verifiedFirebaseUser.email &&
+            normalizeEmail(verifiedFirebaseUser.email) === email &&
+            !(await findFirebaseUserId(verifiedFirebaseUser.uid))
+          ) {
+            firebaseUser = verifiedFirebaseUser;
+          } else {
+            console.warn('[register] Firebase identity could not be linked; continuing with Postgres.');
+          }
+        } catch (firebaseError) {
+          console.warn(
+            '[register] Firebase token could not be verified; continuing with Postgres:',
+            firebaseError instanceof Error ? firebaseError.name : 'UnknownError',
+          );
         }
-        if (!firebaseUser.email || normalizeEmail(firebaseUser.email) !== email) {
-          return badRequest('حساب Firebase لا يطابق البريد الإلكتروني المُدخل');
-        }
-        const existingUserId = await findFirebaseUserId(firebaseUser.uid);
-        if (existingUserId) {
-          return conflict('هذا الحساب مرتبط بمستخدم موجود بالفعل. سجّل الدخول بدلًا من إنشاء حساب جديد.');
-        }
-      } else {
-        const passwordError = validatePasswordStrength(password);
-        if (passwordError) return badRequest(passwordError);
       }
 
       // -----------------------------------------------------------------------
@@ -275,12 +285,7 @@ export async function POST(req: Request) {
         return conflict('إذا كان لديك حساب بالفعل، يرجى تسجيل الدخول أو استعادة كلمة المرور');
       }
 
-      // Firebase accounts never store a usable password locally: a random
-      // value is hashed so the NOT NULL column stays satisfied and password
-      // login cannot be used for that account.
-      const hashedPassword = await hashPassword(
-        firebaseUser ? randomBytes(32).toString('hex') : password,
-      );
+      const hashedPassword = await hashPassword(password);
 
       // Role codes are single-use: consume atomically so two requests cannot
       // both redeem the same code.
@@ -296,8 +301,8 @@ export async function POST(req: Request) {
         }
       }
 
-      // Activate immediately but keep emailVerified=false until the user proves
-      // mailbox access through the password-reset code flow.
+      // Registration activates immediately, but emailVerified stays false until
+      // the user proves mailbox access through the verification flow.
       const user = await queryOne<{
         id: string;
         name: string;
@@ -307,11 +312,12 @@ export async function POST(req: Request) {
         servantRole: string | null;
         grades: string[];
         avatar: string | null;
+        emailVerified: boolean;
       }>(
         `INSERT INTO "users"
            ("id", "name", "email", "emailVerified", "isActive", "phone", "password", "role", "servantRole", "grades", "firebaseUid", "createdAt", "updatedAt")
          VALUES (uuid_generate_v4(), $1, $2, $8, true, $3, $4, $5, $6, $7::users_grades_enum[], $9, now(), now())
-         RETURNING "id", "name", "email", "phone", "role", "servantRole", "grades", "avatar"`,
+         RETURNING "id", "name", "email", "phone", "role", "servantRole", "grades", "avatar", "emailVerified"`,
         [
           name,
           email,
@@ -380,6 +386,32 @@ export async function POST(req: Request) {
         }
       }
 
+      let verificationEmailSent = user.emailVerified;
+      if (!user.emailVerified && !firebaseUser) {
+        try {
+          const { code } = await createOtp(user.id, 'email_verification');
+          const { token } = await createEmailVerificationToken({
+            userId: user.id,
+            email: user.email,
+            churchId: tenant.churchId,
+          });
+          const origin = getAppOrigin();
+          const verificationUrl = origin
+            ? buildVerificationLink(origin, token, tenant.slug)
+            : undefined;
+          verificationEmailSent = await sendVerificationEmail(
+            user.email,
+            code,
+            verificationUrl ? { verificationUrl } : undefined,
+          );
+        } catch (emailError) {
+          console.warn(
+            '[register] verification email could not be sent:',
+            emailError instanceof Error ? emailError.name : 'UnknownError',
+          );
+        }
+      }
+
       // Issue tokens and log the user in immediately.
       const payload = {
         sub: user.id,
@@ -398,7 +430,9 @@ export async function POST(req: Request) {
 
       const res = NextResponse.json({
         accessToken,
-        requiresEmailVerification: firebaseUser ? !firebaseUser.emailVerified : false,
+        requiresEmailVerification: !user.emailVerified,
+        verificationEmailSent,
+        firebaseIdentityLinked: Boolean(firebaseUser),
         email: user.email,
         message: 'تم إنشاء الحساب بنجاح وتسجيل الدخول.',
         user: {

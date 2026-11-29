@@ -1,31 +1,85 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   resendVerificationEmail,
+  verifyEmailLink,
+  verifyFirebaseEmail,
   verifyEmail,
 } from "../lib/api";
 import { toast } from "sonner";
 import { useI18n } from "../lib/app-i18n";
+import { ChurchContextBar, useChurchContext } from "../components/auth/ChurchContextBar";
+import { withChurchParam } from "../lib/church-context";
 
 function VerifyEmailForm() {
   const searchParams = useSearchParams();
   const [email, setEmail] = useState(searchParams.get("email") || "");
+  const verificationToken = searchParams.get("token") || "";
+  const firebaseVerified = searchParams.get("firebaseVerified") === "1";
   const [code, setCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [timer, setTimer] = useState(60);
+  const autoVerificationStarted = useRef(false);
   const { t } = useI18n();
+  const church = useChurchContext();
 
   useEffect(() => {
     if (timer <= 0) return;
     const timeout = setTimeout(() => setTimer((current) => current - 1), 1000);
     return () => clearTimeout(timeout);
   }, [timer]);
+
+  useEffect(() => {
+    if (
+      autoVerificationStarted.current ||
+      (!verificationToken && !(firebaseVerified && email.trim()))
+    ) {
+      return;
+    }
+
+    autoVerificationStarted.current = true;
+    setLoading(true);
+    setError(null);
+
+    void (async () => {
+      try {
+        if (verificationToken) {
+          const result = await verifyEmailLink(
+            verificationToken,
+            church.slug ?? undefined,
+          );
+          setSuccess(true);
+          toast.success(t("verify.success", { name: result.user.name }));
+          return;
+        }
+
+        let idToken: string | null = null;
+        try {
+          const firebaseAuth = await import("@/src/lib/firebase/auth");
+          idToken = await firebaseAuth.getFirebaseIdToken(true);
+        } catch {
+          // The server can verify the completed action with Firebase Admin.
+        }
+        const result = await verifyFirebaseEmail(
+          email.trim().toLowerCase(),
+          idToken,
+          church.slug ?? undefined,
+        );
+        setSuccess(true);
+        toast.success(t("verify.success", { name: result.user.name }));
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : t("verify.failed"));
+      } finally {
+        setLoading(false);
+      }
+    })();
+  }, [church.slug, email, firebaseVerified, t, verificationToken]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -44,7 +98,7 @@ function VerifyEmailForm() {
     setError(null);
 
     try {
-      const result = await verifyEmail(normalizedEmail, code);
+      const result = await verifyEmail(normalizedEmail, code, church.slug ?? undefined);
       setSuccess(true);
       toast.success(t("verify.success", { name: result.user.name }));
     } catch (err: unknown) {
@@ -62,7 +116,7 @@ function VerifyEmailForm() {
     setError(null);
 
     try {
-      await resendVerificationEmail(normalizedEmail);
+      await resendVerificationEmail(normalizedEmail, church.slug ?? undefined);
       setTimer(60);
       toast.success(t("verify.resendSuccess"));
     } catch (err: unknown) {
@@ -74,6 +128,7 @@ function VerifyEmailForm() {
 
   return (
     <div className="auth-card w-full max-w-md bg-white/90 dark:bg-slate-900/90 backdrop-blur-xl border border-slate-200 dark:border-slate-800 rounded-3xl p-8 sm:p-10 text-center z-10">
+      <ChurchContextBar context={church} />
       <div className="auth-mark w-16 h-16 mx-auto mb-4 rounded-2xl text-white grid place-items-center text-2xl font-bold">
         ✉
       </div>
@@ -146,7 +201,7 @@ function VerifyEmailForm() {
       )}
 
       <Link
-        href="/login"
+        href={withChurchParam("/login", church.slug)}
         className="inline-block mt-6 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
       >
         {t("auth.backToLogin")}

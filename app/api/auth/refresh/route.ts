@@ -45,8 +45,9 @@ async function POSTHandler(req: Request) {
       grades: string[];
       avatar: string | null;
       isActive: boolean;
+      emailVerified: boolean;
     }>(
-      `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "isActive"
+      `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "isActive", "emailVerified"
        FROM "users" WHERE "id" = $1 LIMIT 1`,
       [rotated.userId],
     );

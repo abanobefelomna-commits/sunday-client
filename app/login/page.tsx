@@ -10,6 +10,12 @@ import { useI18n } from "../lib/app-i18n";
 import { FloatingLabelInput } from "../components/ui/FloatingInput";
 import { Languages, Lock, User, KeyRound, ArrowLeft, ArrowRight } from "lucide-react";
 import { MotionInView } from "../components/motion";
+import {
+  ChurchContextBar,
+  ChooseChurchCard,
+  useChurchContext,
+} from "../components/auth/ChurchContextBar";
+import { withChurchParam } from "../lib/church-context";
 
 function nextDestination(value: string | null): string {
   const safe = safeNextPath(value, null);
@@ -27,6 +33,7 @@ function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const searchParams = useSearchParams();
   const { t, locale, setLocale, direction } = useI18n();
+  const church = useChurchContext();
 
   // Ensure any leftover offline cache, SW page cache, or Firebase session from
   // a prior logged-out/expired session is wiped when landing on login unauthenticated.
@@ -48,7 +55,12 @@ function LoginForm() {
     setError(null);
 
     try {
-      const res = await loginUser(identifier.trim(), password, churchCode);
+      const res = await loginUser(
+        identifier.trim(),
+        password,
+        churchCode,
+        church.slug ?? undefined,
+      );
       const name = res.user.name || t("login.defaultUser");
       toast.success(t("login.welcome", { name }));
       window.location.href = nextDestination(searchParams.get("next"));
@@ -88,6 +100,7 @@ function LoginForm() {
       {/* Main Login Card */}
       <MotionInView className="w-full max-w-md z-10 my-auto py-12">
         <div className="auth-card w-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-800/90 rounded-3xl p-7 sm:p-10 shadow-2xl text-center">
+          <ChurchContextBar context={church} />
           {/* Logo & Brand Presentation */}
           <div className="mx-auto mb-5 w-fit">
             <div className="relative p-1.5 rounded-2xl bg-gradient-to-tr from-amber-400/25 via-blue-500/25 to-indigo-500/25 shadow-lg shadow-indigo-500/10">
@@ -106,6 +119,8 @@ function LoginForm() {
           <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400 mb-6 font-medium">
             {t("login.subtitle")}
           </p>
+
+          {church.state === "none" && <ChooseChurchCard />}
 
           <form onSubmit={handleSubmit} className="text-start space-y-3">
             <FloatingLabelInput
@@ -151,7 +166,7 @@ function LoginForm() {
 
             <div className="pt-1 text-end">
               <Link
-                href="/forgot-password"
+                href={withChurchParam("/forgot-password", church.slug)}
                 className="auth-accent-link text-xs sm:text-sm font-semibold hover:underline inline-block transition-colors"
               >
                 {t("login.forgot")}
@@ -206,7 +221,7 @@ function LoginForm() {
           <p className="mt-6 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
             {t("login.noAccount")}{" "}
             <Link
-              href="/register"
+              href={withChurchParam("/register", church.slug)}
               className="auth-accent-link font-bold hover:underline inline-block"
             >
               {t("login.createAccount")}

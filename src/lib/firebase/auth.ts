@@ -3,7 +3,6 @@ import {
   deleteUser,
   onAuthStateChanged,
   sendEmailVerification,
-  signInWithEmailAndPassword,
   signOut,
   updateProfile,
   type User,
@@ -39,6 +38,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   "auth/email-already-in-use": "هذا البريد الإلكتروني مسجّل بالفعل. سجّل الدخول بدلًا من إنشاء حساب جديد.",
   "auth/weak-password": "كلمة المرور ضعيفة. استخدم 8 أحرف على الأقل مع أرقام وحروف.",
   "auth/too-many-requests": "محاولات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.",
+  "auth/no-current-user": "لا توجد جلسة Firebase لإرسال رسالة التحقق.",
   "auth/user-disabled": "تم تعطيل هذا الحساب. تواصل مع مسؤول الكنيسة.",
   "auth/operation-not-allowed": "تسجيل الدخول بالبريد الإلكتروني غير مفعّل في Firebase لهذا المشروع.",
   "auth/network-request-failed": "تعذّر الاتصال بخدمة المصادقة. تحقّق من الشبكة وحاول مرة أخرى.",
@@ -64,32 +64,20 @@ function toAuthError(error: unknown): FirebaseAuthError {
   return new FirebaseAuthError(code, firebaseAuthErrorMessage(error));
 }
 
-export async function signInWithFirebaseEmail(
-  email: string,
-  password: string,
-): Promise<string> {
-  try {
-    const credential = await signInWithEmailAndPassword(
-      getFirebaseClientAuth(),
-      email.trim(),
-      password,
-    );
-    return await credential.user.getIdToken(true);
-  } catch (error) {
-    throw toAuthError(error);
-  }
-}
-
 export async function createFirebaseAccount(
   name: string,
   email: string,
-  password: string,
 ): Promise<string> {
   try {
+    const bytes = new Uint8Array(32);
+    globalThis.crypto.getRandomValues(bytes);
+    const auxiliaryPassword = Array.from(bytes, (byte) =>
+      byte.toString(16).padStart(2, "0"),
+    ).join("");
     const credential = await createUserWithEmailAndPassword(
       getFirebaseClientAuth(),
       email.trim(),
-      password,
+      auxiliaryPassword,
     );
     const displayName = name.trim();
     if (displayName) {
@@ -117,10 +105,18 @@ export async function discardFirebaseAccount(): Promise<void> {
  * trusted from the server-verified ID token (`email_verified`), never from this
  * client call.
  */
-export async function sendFirebaseEmailVerification(): Promise<void> {
+export async function sendFirebaseEmailVerification(
+  churchSlug?: string,
+): Promise<boolean> {
   const user = getFirebaseClientAuth().currentUser;
-  if (!user || user.emailVerified) return;
-  await sendEmailVerification(user).catch(() => undefined);
+  if (!user) throw new FirebaseAuthError('auth/no-current-user', ERROR_MESSAGES['auth/no-current-user']);
+  if (user.emailVerified) return false;
+  const continueUrl = new URL('/verify-email', window.location.origin);
+  continueUrl.searchParams.set('firebaseVerified', '1');
+  if (user.email) continueUrl.searchParams.set('email', user.email);
+  if (churchSlug) continueUrl.searchParams.set('church', churchSlug);
+  await sendEmailVerification(user, { url: continueUrl.toString() });
+  return true;
 }
 
 export async function getFirebaseIdToken(forceRefresh = true): Promise<string | null> {

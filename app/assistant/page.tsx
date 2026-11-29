@@ -132,10 +132,10 @@ async function prepareImage(file: File): Promise<{ data: string; mimeType: strin
   }
 }
 
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} بايت`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} كيلوبايت`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} ميجابايت`;
+function formatFileSize(bytes: number, isArabic = true): string {
+  if (bytes < 1024) return isArabic ? `${bytes} بايت` : `${bytes} B`;
+  if (bytes < 1024 * 1024) return isArabic ? `${(bytes / 1024).toFixed(0)} كيلوبايت` : `${(bytes / 1024).toFixed(0)} KB`;
+  return isArabic ? `${(bytes / (1024 * 1024)).toFixed(1)} ميجابايت` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function normalizeFileType(file: File): string {
@@ -903,7 +903,9 @@ export default function AssistantPage() {
                     type="button"
                     onClick={() =>
                       handleSend(
-                        "حضّر لي درس مدارس أحد كامل عن (مثل السامري الصالح) لسن رابعة وخامسة ابتدائي. يشمل: الهدف الروحي، الآية الذهبية بالشاهد، مقدمة مشوقة، عناصر الدرس بأسلوب سردي ممتع، وسائل إيضاح عملية، وتطبيق حياتي للطفل.",
+                        locale === "ar"
+                          ? "حضّر لي درس مدارس أحد كامل عن (مثل السامري الصالح) لسن رابعة وخامسة ابتدائي. يشمل: الهدف الروحي، الآية الذهبية بالشاهد، مقدمة مشوقة، عناصر الدرس بأسلوب سردي ممتع، وسائل إيضاح عملية، وتطبيق حياتي للطفل."
+                          : "Prepare a complete Sunday School lesson on the Parable of the Good Samaritan for grades 4-5: spiritual goal, memory verse with reference, engaging intro, storytelling outline, practical visual aids, and life application.",
                       )
                     }
                     className="quick-prompt-card"
@@ -924,7 +926,7 @@ export default function AssistantPage() {
                     <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
                       <strong style={{ fontSize: "0.85rem", color: "var(--ink)" }}>{t("ai.quickPrep")}</strong>
                       <span style={{ fontSize: "0.75rem", color: "var(--mute)" }}>
-                        مثل السامري الصالح لسن ابتدائي
+                        {locale === "ar" ? "مثل السامري الصالح لسن ابتدائي" : "Good Samaritan lesson for primary"}
                       </span>
                     </div>
                   </button>
@@ -933,7 +935,9 @@ export default function AssistantPage() {
                     type="button"
                     onClick={() =>
                       handleSend(
-                        "ولّد لي 15 سؤال مسابقات دينية تعليمية شيقة ومتدرجة الصعوبة للأطفال في مدارس الأحد، مع الإجابة النموذجية والشاهد الكتابي لكل سؤال.",
+                        locale === "ar"
+                          ? "ولّد لي 15 سؤال مسابقات دينية تعليمية شيقة ومتدرجة الصعوبة للأطفال في مدارس الأحد، مع الإجابة النموذجية والشاهد الكتابي لكل سؤال."
+                          : "Generate 15 engaging Sunday School Bible quiz questions with progressive difficulty for children, including model answers and Scripture references.",
                       )
                     }
                     className="quick-prompt-card"
@@ -954,7 +958,7 @@ export default function AssistantPage() {
                     <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
                       <strong style={{ fontSize: "0.85rem", color: "var(--ink)" }}>{t("ai.quickQuestions")}</strong>
                       <span style={{ fontSize: "0.75rem", color: "var(--mute)" }}>
-                        15 سؤال متنوع مع الشواهد الكتابية
+                        {locale === "ar" ? "15 سؤال متنوع مع الشواهد الكتابية" : "15 quiz questions with references"}
                       </span>
                     </div>
                   </button>
@@ -963,7 +967,9 @@ export default function AssistantPage() {
                     type="button"
                     onClick={() =>
                       handleSend(
-                        "لدينا فصل به 25 طفلاً، في الأسابيع الأربعة الماضية تغيب 6 أطفال لأكثر من 3 مرات متتالية. حلل أسباب الغياب المحتملة واقترح خطة افتقاد ورعاية تفصيلية للخادم لمتابعتهم واستعادتهم بحب.",
+                        locale === "ar"
+                          ? "لدينا فصل به 25 طفلاً، في الأسابيع الأربعة الماضية تغيب 6 أطفال لأكثر من 3 مرات متتالية. حلل أسباب الغياب المحتملة واقترح خطة افتقاد ورعاية تفصيلية للخادم لمتابعتهم واستعادتهم بحب."
+                          : "Our class has 25 children, and 6 children missed 3+ Sundays in the last 4 weeks. Analyze likely causes and suggest a loving pastoral visitation & follow-up plan.",
                       )
                     }
                     className="quick-prompt-card"
@@ -984,7 +990,7 @@ export default function AssistantPage() {
                     <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
                       <strong style={{ fontSize: "0.85rem", color: "var(--ink)" }}>{t("ai.quickAnalysis")}</strong>
                       <span style={{ fontSize: "0.75rem", color: "var(--mute)" }}>
-                        تحليل تقرير الغياب وخطة افتقاد
+                        {locale === "ar" ? "تحليل تقرير الغياب وخطة افتقاد" : "Absence analysis & visitation plan"}
                       </span>
                     </div>
                   </button>
@@ -993,7 +999,9 @@ export default function AssistantPage() {
                     type="button"
                     onClick={() =>
                       handleSend(
-                        "اقترح 3 ألعاب تفاعلية مبتكرة لكسر الجليد في بداية درس مدارس الأحد تعزز التعاون والمحبة بين الأطفال دون الحاجة لأدوات معقدة.",
+                        locale === "ar"
+                          ? "اقترح 3 ألعاب تفاعلية مبتكرة لكسر الجليد في بداية درس مدارس الأحد تعزز التعاون والمحبة بين الأطفال دون الحاجة لأدوات معقدة."
+                          : "Suggest 3 creative icebreaker games for the start of a Sunday School class that build teamwork and love with minimal supplies.",
                       )
                     }
                     className="quick-prompt-card"
@@ -1014,7 +1022,7 @@ export default function AssistantPage() {
                     <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
                       <strong style={{ fontSize: "0.85rem", color: "var(--ink)" }}>{t("ai.quickIcebreaker")}</strong>
                       <span style={{ fontSize: "0.75rem", color: "var(--mute)" }}>
-                        ألعاب وأنشطة تفاعلية للدرس
+                        {locale === "ar" ? "ألعاب وأنشطة تفاعلية للدرس" : "Interactive class games & activities"}
                       </span>
                     </div>
                   </button>
@@ -1059,13 +1067,17 @@ export default function AssistantPage() {
                           {m.durationMs && (
                             <>
                               <span>•</span>
-                              <span>{(m.durationMs / 1000).toFixed(1)} ث</span>
+                              <span>
+                                {(m.durationMs / 1000).toFixed(1)} {locale === "ar" ? "ث" : "s"}
+                              </span>
                             </>
                           )}
                           {m.tokens && (
                             <>
                               <span>•</span>
-                              <span>{m.tokens} توكن</span>
+                              <span>
+                                {m.tokens} {locale === "ar" ? "توكن" : "tokens"}
+                              </span>
                             </>
                           )}
                         </div>
@@ -1159,7 +1171,9 @@ export default function AssistantPage() {
                             <span className="animate-spin inline-block">
                               <RefreshCw size={14} />
                             </span>
-                            <span style={{ fontSize: "0.82rem" }}>جارٍ التفكير وتوليد الإجابة...</span>
+                            <span style={{ fontSize: "0.82rem" }}>
+                              {locale === "ar" ? "جارٍ التفكير وتوليد الإجابة..." : "Thinking and generating reply..."}
+                            </span>
                           </div>
                         ) : null}
 
@@ -1339,14 +1353,14 @@ export default function AssistantPage() {
                         {attachment.name}
                       </span>
                       <span style={{ fontSize: "0.7rem", color: "var(--mute)" }}>
-                        {formatFileSize(attachment.size)}
+                        {formatFileSize(attachment.size, locale === "ar")}
                       </span>
                     </span>
                     <button
                       type="button"
                       onClick={() => removePendingAttachment(attachment.id)}
-                      title="إزالة المرفق"
-                      aria-label={`إزالة المرفق ${attachment.name}`}
+                      title={locale === "ar" ? "إزالة المرفق" : "Remove attachment"}
+                      aria-label={locale === "ar" ? `إزالة المرفق ${attachment.name}` : `Remove attachment ${attachment.name}`}
                       style={{
                         display: "inline-flex",
                         alignItems: "center",
@@ -1389,7 +1403,7 @@ export default function AssistantPage() {
                 <button
                   type="button"
                   onClick={() => setAttachmentError(null)}
-                  aria-label="إغلاق التنبيه"
+                  aria-label={t("common.close")}
                   style={{
                     background: "none",
                     border: "none",
@@ -1436,8 +1450,8 @@ export default function AssistantPage() {
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isGenerating}
-                title="إرفاق صورة أو ملف PDF أو ملف نصي"
-                aria-label="إرفاق ملف"
+                title={locale === "ar" ? "إرفاق صورة أو ملف PDF أو ملف نصي" : "Attach image, PDF, or text file"}
+                aria-label={locale === "ar" ? "إرفاق ملف" : "Attach file"}
                 style={{
                   display: "inline-flex",
                   alignItems: "center",

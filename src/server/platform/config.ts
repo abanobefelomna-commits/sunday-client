@@ -245,6 +245,24 @@ export function getAppBaseUrl(): string {
   ).replace(/\/+$/, '');
 }
 
+export function getAppOrigin(): string | null {
+  const baseUrl = getAppBaseUrl();
+  if (!baseUrl) return null;
+
+  try {
+    const url = new URL(baseUrl);
+    if (
+      (url.protocol !== 'https:' && url.protocol !== 'http:') ||
+      (isProduction() && url.protocol !== 'https:')
+    ) {
+      return null;
+    }
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
 export function getClientIp(req: Request): string | null {
   const forwarded = req.headers.get('x-forwarded-for');
   if (forwarded) return forwarded.split(',')[0]?.trim().slice(0, 120) || null;

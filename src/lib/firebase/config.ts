@@ -70,9 +70,8 @@ export function firebaseWebConfigProblem(
 }
 
 /**
- * Firebase Auth is opt-in. Until `NEXT_PUBLIC_FIREBASE_AUTH_ENABLED` is
- * `"true"` the application keeps using its existing email/password login,
- * so a partially configured environment can never lock users out.
+ * Firebase Auth's optional email features are opt-in. Application login and
+ * sessions always use the tenant's Postgres user and password records.
  */
 export function isFirebaseAuthEnabled(): boolean {
   if (readEnv(process.env.NEXT_PUBLIC_FIREBASE_AUTH_ENABLED) !== "true") return false;

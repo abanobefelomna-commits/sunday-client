@@ -88,6 +88,7 @@ export default function NotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -170,6 +171,35 @@ export default function NotificationsPage() {
       showToast(err instanceof Error ? err.message : t("notifications.preferenceFailed"));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const enablePushNotifications = async () => {
+    setPushBusy(true);
+    try {
+      const { requestAndRegisterFcmToken } = await import(
+        "@/src/lib/firebase/messaging"
+      );
+      const result = await requestAndRegisterFcmToken();
+      if (result.ok) {
+        showToast(t("notifications.pushEnabled"));
+      } else {
+        showToast(
+          result.reason === "permission_denied"
+            ? t("notifications.pushDenied")
+            : result.reason === "not_authenticated"
+              ? t("notifications.pushSignInRequired")
+              : t("notifications.pushUnavailable"),
+        );
+      }
+    } catch (err) {
+      console.warn(
+        "[notifications] Browser push setup failed:",
+        err instanceof Error ? err.name : "UnknownError",
+      );
+      showToast(t("notifications.pushUnavailable"));
+    } finally {
+      setPushBusy(false);
     }
   };
 
@@ -265,6 +295,23 @@ export default function NotificationsPage() {
                 </h2>
                 <p>{t("notifications.prefsHint")}</p>
               </div>
+            </div>
+
+            <div className="mb-5 rounded-xl border border-slate-200 dark:border-slate-700 p-3">
+              <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">
+                {t("notifications.pushHint")}
+              </p>
+              <button
+                type="button"
+                className="btn ghost sm"
+                onClick={enablePushNotifications}
+                disabled={pushBusy}
+              >
+                <Bell className="h-4 w-4" aria-hidden="true" />
+                {pushBusy
+                  ? t("notifications.pushEnabling")
+                  : t("notifications.pushEnable")}
+              </button>
             </div>
 
             {!prefs ? (

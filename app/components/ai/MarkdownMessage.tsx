@@ -5,8 +5,10 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
 import { parseInteractiveReply } from "../../lib/ai-interaction";
+import { useI18n } from "../../lib/app-i18n";
 
 function CodeBlock({ children }: { children?: ReactNode }) {
+  const { t } = useI18n();
   const preRef = useRef<HTMLPreElement>(null);
   const [copied, setCopied] = useState(false);
 
@@ -24,7 +26,13 @@ function CodeBlock({ children }: { children?: ReactNode }) {
 
   return (
     <div className="ai-code-wrap">
-      <button type="button" className="ai-code-copy" onClick={copy} title="نسخ الكود">
+      <button
+        type="button"
+        className="ai-code-copy"
+        onClick={copy}
+        title={copied ? t("ai.copiedCode") : t("ai.copyCode")}
+        aria-label={copied ? t("ai.copiedCode") : t("ai.copyCode")}
+      >
         {copied ? <Check size={13} /> : <Copy size={13} />}
       </button>
       <pre ref={preRef}>{children}</pre>

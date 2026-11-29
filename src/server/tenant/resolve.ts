@@ -253,6 +253,9 @@ export function tenantCookieOptions(secure: boolean): {
     secure,
     sameSite: 'lax',
     path: '/',
-    maxAge: 60 * 60 * 24 * 365,
+    // The cookie is only a convenience hint; the church selected in the URL or
+    // by code always wins. A month is enough to survive a normal session
+    // without pinning a stale church for a whole year.
+    maxAge: 60 * 60 * 24 * 30,
   };
 }

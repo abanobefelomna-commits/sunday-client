@@ -16,10 +16,11 @@ async function GETHandler(req: Request) {
     role: string;
     grades: string[];
     avatar: string | null;
+    emailVerified: boolean;
     createdAt: Date;
     updatedAt: Date;
   }>(
-    `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "createdAt", "updatedAt"
+    `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "emailVerified", "createdAt", "updatedAt"
      FROM "users" WHERE "id" = $1 LIMIT 1`,
     [auth.sub],
   );

@@ -7,6 +7,7 @@ import { ArrowUpRight, BadgeCheck, Church, MapPin } from "lucide-react";
 import { sharedPublicCopy } from "@/app/components/public-site/shared-copy";
 import { usePublicLocale } from "@/app/components/public-site/use-public-locale";
 import { PublicFlowShell } from "@/app/components/public-site/PublicFlowShell";
+import { withChurchParam } from "@/app/lib/church-context";
 
 interface MatchedChurch {
   slug: string;
@@ -100,7 +101,7 @@ export default function JoinChurchFlow() {
         <Link className={"pf-flowAction"} href={`/register?church=${encodeURIComponent(church.slug)}`}>
           {sharedCopy.createServantAccount}<ArrowUpRight size={15} />
         </Link>
-        <Link className={"pf-joinLink"} href="/login">{flow.signIn}</Link>
+        <Link className={"pf-joinLink"} href={withChurchParam("/login", church.slug)}>{flow.signIn}</Link>
       </div>}
     </section>
   </PublicFlowShell>;

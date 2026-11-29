@@ -1,5 +1,18 @@
 import { isFirebaseAuthEnabled } from "@/src/lib/firebase/config";
 
+/**
+ * Tenant resolution failures are produced by the server before any route
+ * handler runs. Keep the raw English text out of the UI.
+ */
+const TENANT_ERROR_MESSAGES: Record<string, string> = {
+  TENANT_REQUIRED: "اختر كنيستك للمتابعة.",
+  TENANT_NOT_FOUND: "هذه الكنيسة غير مسجّلة أو غير مفعّلة.",
+  TENANT_MISMATCH: "الكنيسة المختارة لا تطابق هذا الرابط.",
+  PLATFORM_UNAVAILABLE: "خدمة المنصة غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.",
+  PLATFORM_CONFIGURATION_ERROR: "خدمة المنصة غير مهيأة حاليًا. تواصل مع إدارة المنصة.",
+  PLATFORM_SCHEMA_NOT_READY: "مخطط قاعدة بيانات المنصة غير جاهز. تواصل مع إدارة المنصة.",
+};
+
 export interface NewsItem {
   id: string;
   title: string | null;
@@ -323,6 +336,7 @@ function clearServiceWorkerCaches(): Promise<void> {
  */
 export async function clearStoredAuthAsync(): Promise<void> {
   if (typeof window === 'undefined') return;
+  const accessToken = getStoredToken();
   localStorage.removeItem('ss_token');
   localStorage.removeItem('ss_user');
 
@@ -333,6 +347,15 @@ export async function clearStoredAuthAsync(): Promise<void> {
     import('./sync-engine')
       .then(({ resetSyncState }) => resetSyncState())
       .catch(() => undefined),
+    ...(accessToken
+      ? [
+          import('@/src/lib/firebase/messaging')
+            .then(({ unregisterCurrentFcmToken }) =>
+              unregisterCurrentFcmToken(accessToken),
+            )
+            .catch(() => undefined),
+        ]
+      : []),
     ...(isFirebaseAuthEnabled()
       ? [
           import('@/src/lib/firebase/auth')
@@ -466,14 +489,18 @@ async function request<T>(
     const rawMessage = Array.isArray(errorData.message)
       ? errorData.message.join(', ')
       : errorData.message;
-    const message =
-      (typeof rawMessage === 'string' && rawMessage) || `فشل الطلب (${res.status})`;
     const code =
       typeof errorData.error === 'string'
         ? errorData.error
         : typeof errorData.code === 'string'
           ? errorData.code
           : null;
+    // Tenant resolution errors are emitted by the server in English; show a
+    // clear Arabic message instead of leaking the raw string.
+    const message =
+      (code && TENANT_ERROR_MESSAGES[code]) ||
+      (typeof rawMessage === 'string' && rawMessage) ||
+      `فشل الطلب (${res.status})`;
     throw new ApiError(message, res.status, code, errorData);
   }
 
@@ -490,41 +517,14 @@ export async function loginUser(
   identifier: string,
   password: string,
   churchCode?: string,
+  churchSlug?: string,
 ): Promise<{ accessToken: string; user: AuthUser }> {
+  const church = churchSlug?.trim().toLowerCase() || undefined;
   const isEmail = identifier.includes('@');
-
-  // Firebase Authentication is the credential store when enabled. The server
-  // still issues the application's own session cookie (see the session route).
-  if (isEmail && isFirebaseAuthEnabled()) {
-    const { signInWithFirebaseEmail, signOutFirebase } = await import(
-      '@/src/lib/firebase/auth'
-    );
-    const idToken = await signInWithFirebaseEmail(identifier, password);
-    try {
-      const data = await request<{ accessToken: string; user: AuthUser }>(
-        '/api/auth/firebase/session',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            idToken,
-            ...(churchCode?.trim() ? { churchCode: churchCode.trim() } : {}),
-          }),
-        },
-      );
-      setStoredAuth(data.accessToken, data.user);
-      return data;
-    } catch (error) {
-      // The Firebase sign-in succeeded but the app rejected the account
-      // (no local user, inactive, wrong church). Do not leave a Firebase
-      // session behind that the application does not recognise.
-      await signOutFirebase();
-      throw error;
-    }
-  }
-
   const payload = {
     ...(isEmail ? { email: identifier } : { phone: identifier }),
     password,
+    ...(church ? { church } : {}),
     ...(churchCode?.trim() ? { churchCode: churchCode.trim() } : {}),
   };
 
@@ -542,6 +542,8 @@ export async function loginUser(
 
 export interface RegistrationResult {
   requiresEmailVerification: boolean;
+  verificationEmailSent?: boolean;
+  firebaseIdentityLinked?: boolean;
   email: string;
   message: string;
   accessToken?: string;
@@ -561,51 +563,70 @@ export async function registerUser(payload: {
   churchCode?: string;
   churchSlug?: string;
 }): Promise<RegistrationResult> {
+  let idToken: string | undefined;
   if (isFirebaseAuthEnabled()) {
-    const { createFirebaseAccount, discardFirebaseAccount, sendFirebaseEmailVerification } =
-      await import('@/src/lib/firebase/auth');
-    const idToken = await createFirebaseAccount(
-      payload.name,
-      payload.email,
-      payload.password,
-    );
-    const rest = {
-      name: payload.name,
-      email: payload.email,
-      phone: payload.phone,
-      servantRole: payload.servantRole,
-      roleCode: payload.roleCode,
-      classIds: payload.classIds,
-      grades: payload.grades,
-      churchCode: payload.churchCode,
-      churchSlug: payload.churchSlug,
-    };
+    const { createFirebaseAccount } = await import('@/src/lib/firebase/auth');
     try {
-      const result = await request<RegistrationResult>('/api/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({ ...rest, idToken }),
-      });
-      if (result.accessToken && result.user) {
-        setStoredAuth(result.accessToken, result.user);
-      }
-      if (result.requiresEmailVerification) await sendFirebaseEmailVerification();
-      return result;
+      idToken = await createFirebaseAccount(
+        payload.name,
+        payload.email,
+      );
     } catch (error) {
-      // The application refused the account (duplicate phone, invalid church
-      // code, …). Remove the orphaned Firebase account so the user can retry.
-      await discardFirebaseAccount();
-      throw error;
+      // Firebase is only an optional email-verification provider; Postgres
+      // registration must still succeed when Firebase is unavailable.
+      console.warn(
+        '[registration] Firebase email identity unavailable; using Postgres registration:',
+        error instanceof Error ? error.name : 'UnknownError',
+      );
     }
   }
 
-  const result = await request<RegistrationResult>('/api/auth/register', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  let result: RegistrationResult;
+  try {
+    result = await request<RegistrationResult>('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ ...payload, ...(idToken ? { idToken } : {}) }),
+    });
+  } catch (error) {
+    if (idToken) {
+      const { discardFirebaseAccount } = await import('@/src/lib/firebase/auth');
+      await discardFirebaseAccount();
+    }
+    throw error;
+  }
 
   // If the server issued tokens (immediate activation), store them.
   if (result.accessToken && result.user) {
     setStoredAuth(result.accessToken, result.user);
+  }
+
+  if (
+    result.requiresEmailVerification &&
+    result.firebaseIdentityLinked &&
+    idToken
+  ) {
+    const { sendFirebaseEmailVerification } = await import('@/src/lib/firebase/auth');
+    try {
+      const emailSent = await sendFirebaseEmailVerification(payload.churchSlug);
+      if (emailSent) {
+        result.verificationEmailSent = true;
+      } else {
+        result.verificationEmailSent = false;
+        await verifyFirebaseEmail(payload.email, idToken, payload.churchSlug);
+        result.requiresEmailVerification = false;
+      }
+    } catch (error) {
+      console.warn(
+        '[registration] Firebase verification email unavailable; using OTP fallback:',
+        error instanceof Error ? error.name : 'UnknownError',
+      );
+      result.verificationEmailSent = false;
+      try {
+        await resendVerificationEmail(payload.email, payload.churchSlug);
+      } catch {
+        console.warn('[registration] verification email fallback failed.');
+      }
+    }
   }
 
   return result;
@@ -614,12 +635,17 @@ export async function registerUser(payload: {
 export async function verifyEmail(
   email: string,
   code: string,
+  churchSlug?: string,
 ): Promise<{ accessToken: string; user: AuthUser }> {
   const data = await request<{ accessToken: string; user: AuthUser }>(
     '/api/auth/verify-email',
     {
       method: 'POST',
-      body: JSON.stringify({ email, code }),
+      body: JSON.stringify({
+        email,
+        code,
+        ...(churchSlug ? { church: churchSlug } : {}),
+      }),
     },
   );
 
@@ -627,12 +653,79 @@ export async function verifyEmail(
   return data;
 }
 
+export async function verifyEmailLink(
+  token: string,
+  churchSlug?: string,
+): Promise<{ accessToken: string; user: AuthUser }> {
+  const data = await request<{ accessToken: string; user: AuthUser }>(
+    '/api/auth/verify-email',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        token,
+        ...(churchSlug ? { church: churchSlug } : {}),
+      }),
+    },
+  );
+  setStoredAuth(data.accessToken, data.user);
+  return data;
+}
+
+export async function verifyFirebaseEmail(
+  email: string,
+  idToken?: string | null,
+  churchSlug?: string,
+): Promise<{ accessToken: string; user: AuthUser }> {
+  const data = await request<{ accessToken: string; user: AuthUser }>(
+    '/api/auth/verify-email',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        action: 'firebase_confirmed',
+        email,
+        ...(idToken ? { idToken } : {}),
+        ...(churchSlug ? { church: churchSlug } : {}),
+      }),
+    },
+  );
+  setStoredAuth(data.accessToken, data.user);
+  return data;
+}
+
 export async function resendVerificationEmail(
   email: string,
+  churchSlug?: string,
 ): Promise<{ success: boolean; message: string }> {
+  if (isFirebaseAuthEnabled()) {
+    try {
+      const {
+        getFirebaseIdToken,
+        sendFirebaseEmailVerification,
+      } = await import('@/src/lib/firebase/auth');
+      const idToken = await getFirebaseIdToken(true);
+      if (idToken) {
+        const sent = await sendFirebaseEmailVerification(churchSlug);
+        if (!sent) {
+          await verifyFirebaseEmail(email, idToken, churchSlug);
+        }
+        return { success: true, message: 'Verification email sent.' };
+      }
+    } catch (error) {
+      console.warn(
+        '[verification] Firebase email unavailable; using OTP fallback:',
+        error instanceof Error ? error.name : 'UnknownError',
+      );
+      // Fall back to the existing OTP and signed-link email flow.
+    }
+  }
+
   return request<{ success: boolean; message: string }>('/api/auth/verify-email', {
     method: 'POST',
-    body: JSON.stringify({ email, action: 'resend' }),
+    body: JSON.stringify({
+      email,
+      action: 'resend',
+      ...(churchSlug ? { church: churchSlug } : {}),
+    }),
   });
 }
 
@@ -716,17 +809,26 @@ export async function changeUserPassword(
   });
 }
 
-export async function requestPasswordReset(email: string): Promise<{ message: string }> {
+export async function requestPasswordReset(
+  email: string,
+  churchSlug?: string,
+): Promise<{ message: string }> {
   return request('/api/auth/forgot-password', {
     method: 'POST',
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({
+      email,
+      ...(churchSlug ? { church: churchSlug } : {}),
+    }),
   });
 }
 
 export async function resetPassword(payload: {
-  email: string;
-  code: string;
+  email?: string;
+  code?: string;
+  oobCode?: string;
+  state?: string;
   newPassword: string;
+  church?: string;
 }): Promise<{ message: string }> {
   return request('/api/auth/reset-password', {
     method: 'POST',
@@ -747,6 +849,10 @@ export async function getNews(
   params.append('limit', String(limit));
 
   return request(`/api/news?${params.toString()}`, { cache: 'no-store' });
+}
+
+export async function getNewsItem(id: string): Promise<NewsItem> {
+  return request(`/api/news/${encodeURIComponent(id)}`, { cache: 'no-store' });
 }
 
 export async function createNews(
