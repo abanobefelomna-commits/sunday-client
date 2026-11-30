@@ -5,6 +5,7 @@ Out-of-app notifications for the Sunday School app: a push when an announcement 
 ## What is implemented
 
 - **Publishing**: `POST /api/news` inserts the post, then calls `sendNewsPublished`. Delivery is best-effort: a push failure is logged and never fails publishing.
+- **Class issues**: creating an issue in `/classes/[id]/problems` snapshots the class's responsible priests, writes their in-app notifications, then calls `sendClassProblemPush`. Only those priests receive it; the deep link opens the exact issue. A push failure never loses the issue, and status changes or replies never push again. The `classProblems` preference and the master `pushEnabled` switch are both checked on the server.
 - **Weekly reminder**: `GET /api/cron/weekly-reminder` runs hourly and evaluates every active church in its own timezone via `runWithTenant`. A reminder is sent only when the church's local day matches `dayOfWeek` and the local hour matches `hour` (the cron fires at minute 0, so precision is one hour), and only once per local date thanks to the `(churchId, dedupeKey)` unique index.
 - **Unsubscribe**: `notification_preferences.pushEnabled` is the master switch; `newsPublished` and `weeklyReminder` are per-topic. Turning the master switch off stops every push for that user without deleting in-app alerts. Disabling on a device deletes its token row, and signing out unregisters the current device before the session is cleared, so a shared browser stops receiving the previous account's pushes.
 - **Device registration**: `POST /api/push/tokens` (upsert, per user + church) and `DELETE /api/push/tokens` (unsubscribe this device). A token that moves to another account is invalidated for the previous owner (`invalidReason = 'reassigned'`).
@@ -14,16 +15,17 @@ Out-of-app notifications for the Sunday School app: a push when an announcement 
 
 ## Payload safety
 
-Every payload is built from fixed copy in `src/server/push/core.ts` (`PUSH_COPY`). The notification body never contains a child name, phone number, address, class notes, or the announcement text. Only the generic title/body plus an internal link (`/news`, `/dashboard`, `/notifications`) are sent. Links are validated (`isSafeInternalLink`) on the server, and again in the service worker before `showNotification`/`openWindow`.
+Every payload is built from fixed copy in `src/server/push/core.ts` (`PUSH_COPY`). The notification body never contains a child name, phone number, address, class notes, or the announcement text. Only the generic title/body plus an internal link (`/news`, `/dashboard`, `/notifications`, or `/classes/<id>/problems?problem=<id>`) are sent. The issue text and reporter name are never copied into the push. Links are validated (`isSafeInternalLink`) on the server, and again in the service worker before `showNotification`/`openWindow`.
 
 ## Data model (migration `db/tenant/014_push_notifications.sql`)
 
 - `push_device_tokens`: one row per browser/device token, unique `token`, scoped by `churchId` + `userId`, with `enabled`, `invalidatedAt`, `invalidReason`.
-- `push_delivery_logs`: claim/result per event; partial unique index on `(churchId, dedupeKey)` where `dedupeKey IS NOT NULL`. Scope `user | news | weekly`.
+- `push_delivery_logs`: claim/result per event; partial unique index on `(churchId, dedupeKey)` where `dedupeKey IS NOT NULL`. Scope `user | news | weekly | problem`.
 - `notification_settings`: per-church `enabled`, `dayOfWeek` (0=Sunday), `hour`, `minute`, `timezone` (default `Africa/Cairo`).
-- `notification_preferences`: new `pushEnabled`, `newsPublished`, `weeklyReminder` booleans (default true).
+- `notification_preferences`: `pushEnabled`, `newsPublished`, `weeklyReminder`, and `classProblems` booleans (default true).
+- Migration `db/tenant/015_class_spaces.sql` adds `class_priests`, `class_problem_assignees`, `class_problem_replies`, the issue `churchId`/notification `link` columns, and the `problem` push scope. The issue recipient list is a snapshot, so changing a class priest later does not rewrite old issues.
 
-The migration was **written but not executed**. Apply it through the normal tenant migration pipeline only with explicit approval.
+Both migrations were **written but not executed by this task**. Apply them through the normal tenant migration pipeline only with explicit approval.
 
 ## API
 

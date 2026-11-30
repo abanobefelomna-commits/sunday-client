@@ -29,7 +29,6 @@ export default function manifest(): MetadataRoute.Manifest {
     shortcuts: [
       { name: "الحضور", url: "/attendance", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
       { name: "الأطفال", url: "/children", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
-      { name: "مشاكل الفصول", url: "/class-problems", icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }] },
     ],
   };
 }

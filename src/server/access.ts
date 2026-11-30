@@ -126,6 +126,83 @@ export function canWriteClass(access: AccessContext, classId: string | null | un
   return !!classId && effectiveClassIds(access).includes(classId);
 }
 
+/** The servant role that represents a priest account in the church roster. */
+export const PRIEST_SERVANT_ROLE = 'أب كاهن';
+
+/**
+ * A priest is privileged for church-wide reading, but the class inbox must not
+ * treat every priest as responsible for every class. Priest-specific scoping
+ * therefore checks the explicit class_priests assignment.
+ */
+export function isPriestAccess(
+  access: Pick<AccessContext, 'role' | 'servantRole'>,
+): boolean {
+  return access.role === 'priest' || access.servantRole === PRIEST_SERVANT_ROLE;
+}
+
+/**
+ * Administrators and مسؤول users keep the church-wide inbox overview. Priests
+ * are deliberately excluded because they only see issues assigned to them.
+ */
+export function isClassProblemAdmin(
+  access: Pick<AccessContext, 'privileged' | 'role' | 'servantRole'>,
+): boolean {
+  return access.privileged && !isPriestAccess(access);
+}
+
+/** Only a servant assigned to the class may open an issue; priests never send. */
+export function canSendClassProblem(
+  access: AccessContext,
+  classId: string | null | undefined,
+): boolean {
+  if (isPriestAccess(access)) return false;
+  return canWriteClass(access, classId);
+}
+
+/**
+ * Read one issue.
+ * - Admin: every issue in a class they can read.
+ * - Priest: only issues snapshotted to them as a responsible priest.
+ * - Servant: only issues they reported, never another servant's issue.
+ */
+export function canReadClassProblem(
+  access: AccessContext,
+  input: { classId: string; reporterId: string; assignedToMe: boolean },
+): boolean {
+  if (isClassProblemAdmin(access)) {
+    return canReadClass(access, input.classId);
+  }
+  if (isPriestAccess(access)) {
+    return input.assignedToMe && canReadClass(access, input.classId);
+  }
+  return input.reporterId === access.userId && canReadClass(access, input.classId);
+}
+
+/**
+ * Status, priority and replies belong to the responsible priest(s) and church
+ * administrators. The reporting servant follows the issue but cannot resolve it
+ * on the priest's behalf.
+ */
+export function canUpdateClassProblem(
+  access: AccessContext,
+  input: { classId: string; reporterId: string; assignedToMe: boolean },
+): boolean {
+  if (isClassProblemAdmin(access)) {
+    return canReadClass(access, input.classId);
+  }
+  if (isPriestAccess(access)) {
+    return input.assignedToMe && canReadClass(access, input.classId);
+  }
+  return false;
+}
+
+/** Only church administrators assign responsible priests, never the priests. */
+export function canManageClassPriests(
+  access: Pick<AccessContext, 'privileged' | 'role' | 'servantRole' | 'permissions' | 'ledClassIds'>,
+): boolean {
+  return canManageClassStructure(access) && !isPriestAccess(access);
+}
+
 export function canViewPrivateNotes(access: AccessContext, authorId: string | null): boolean {
   return access.privileged || (!!authorId && access.userId === authorId);
 }

@@ -2,18 +2,21 @@
 
 import { use, useEffect, useState } from "react";
 import Link from "next/link";
-import { Eye, LockKeyhole } from "lucide-react";
+import { BookOpen, Eye, Inbox, LockKeyhole, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import AppHeader from "../../components/AppHeader";
 import BottomNav from "../../components/BottomNav";
 import {
   canManageClass,
   getClass,
+  getClassPriests,
   getStoredUser,
   isPrivilegedUser,
   updateClass,
+  updateClassPriests,
   type AuthUser,
   type ClassItem,
+  type ClassPriest,
 } from "../../lib/api";
 import { SERVICE_ROLE_KEYS } from "../../lib/format";
 import { useI18n } from "../../lib/app-i18n";
@@ -30,6 +33,9 @@ export default function ClassDetailsPage({
   const [loading, setLoading] = useState(true);
   const [leaderId, setLeaderId] = useState("");
   const [savingLeader, setSavingLeader] = useState(false);
+  const [priestCandidates, setPriestCandidates] = useState<ClassPriest[]>([]);
+  const [priestIds, setPriestIds] = useState<string[]>([]);
+  const [savingPriests, setSavingPriests] = useState(false);
 
   useEffect(() => {
     Promise.resolve().then(() => setCurrentUser(getStoredUser()));
@@ -41,6 +47,19 @@ export default function ClassDetailsPage({
       .catch((error: unknown) => toast.error(error instanceof Error ? error.message : t("classDetail.loadError")))
       .finally(() => setLoading(false));
   }, [id, t]);
+
+  useEffect(() => {
+    if (!classData?.canManagePriests) return;
+    getClassPriests(id)
+      .then((data) => {
+        setPriestCandidates(data.candidates || []);
+        setPriestIds((data.assigned || []).map((priest) => priest.id));
+      })
+      .catch(() => {
+        // The card stays hidden-safe; a class can still be used without priests.
+        setPriestCandidates([]);
+      });
+  }, [classData?.canManagePriests, id]);
 
   if (loading) {
     return (
@@ -172,6 +191,115 @@ export default function ClassDetailsPage({
               </button>
             </div>
             <p className="hint mt-2">{t("classDetail.leaderNote")}</p>
+          </div>
+        ) : null}
+
+        {/* Class spaces: issue inbox and private library */}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Link
+            href={`/classes/${classData.id}/problems`}
+            className="card block transition-transform hover:-translate-y-0.5"
+          >
+            <div className="flex items-start gap-3">
+              <span className="rounded-2xl bg-indigo-50 p-2 text-indigo-600 dark:bg-indigo-950/50 dark:text-indigo-300">
+                <Inbox size={22} aria-hidden="true" />
+              </span>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  {t("classDetail.problemsTitle")}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {t("classDetail.problemsHint")}
+                </p>
+                <span className="mt-2 inline-block text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                  {t("classDetail.openProblems")} ←
+                </span>
+              </div>
+            </div>
+          </Link>
+          <Link
+            href={`/classes/${classData.id}/library`}
+            className="card block transition-transform hover:-translate-y-0.5"
+          >
+            <div className="flex items-start gap-3">
+              <span className="rounded-2xl bg-emerald-50 p-2 text-emerald-600 dark:bg-emerald-950/50 dark:text-emerald-300">
+                <BookOpen size={22} aria-hidden="true" />
+              </span>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  {t("classDetail.libraryTitle")}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {t("classDetail.libraryHint")}
+                </p>
+                <span className="mt-2 inline-block text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                  {t("classDetail.openLibrary")} ←
+                </span>
+              </div>
+            </div>
+          </Link>
+        </div>
+
+        {/* Responsible priests */}
+        {classData.canManagePriests ? (
+          <div className="card">
+            <div className="ch">
+              <h3 className="flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-100">
+                <ShieldCheck size={20} className="text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                {t("classDetail.priestsTitle")}
+              </h3>
+              <span className="text-xs text-slate-400">{t("classDetail.priestsHint")}</span>
+            </div>
+            {priestCandidates.length === 0 ? (
+              <p className="hint">{t("classDetail.noPriests")}</p>
+            ) : (
+              <>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {priestCandidates.map((priest) => {
+                    const checked = priestIds.includes(priest.id);
+                    return (
+                      <label
+                        key={priest.id}
+                        className="flex cursor-pointer items-center gap-3 rounded-2xl border border-slate-200 px-4 py-3 text-sm dark:border-slate-800"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          disabled={savingPriests}
+                          onChange={() =>
+                            setPriestIds((current) =>
+                              checked
+                                ? current.filter((value) => value !== priest.id)
+                                : [...current, priest.id],
+                            )
+                          }
+                        />
+                        <span className="font-semibold text-slate-800 dark:text-slate-100">{priest.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <p className="hint mt-2">{t("classDetail.selectPriestsHint")}</p>
+                <button
+                  type="button"
+                  className="btn sm mt-3"
+                  disabled={savingPriests}
+                  onClick={async () => {
+                    setSavingPriests(true);
+                    try {
+                      await updateClassPriests(classData.id, priestIds);
+                      toast.success(t("classDetail.priestsSaved"));
+                    } catch (error: unknown) {
+                      toast.error(error instanceof Error ? error.message : t("classDetail.priestsError"));
+                    } finally {
+                      setSavingPriests(false);
+                    }
+                  }}
+                >
+                  {savingPriests ? t("classDetail.savingPriests") : t("classDetail.savePriests")}
+                </button>
+              </>
+            )}
           </div>
         ) : null}
 

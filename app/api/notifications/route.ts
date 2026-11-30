@@ -25,10 +25,11 @@ async function GETHandler(req: Request) {
       body: string | null;
       entityType: string | null;
       entityId: string | null;
+      link: string | null;
       readAt: Date | null;
       createdAt: Date;
     }>(
-      `SELECT "id", "type", "title", "body", "entityType", "entityId", "readAt", "createdAt"
+      `SELECT "id", "type", "title", "body", "entityType", "entityId", "link", "readAt", "createdAt"
        FROM "notifications"
        WHERE "userId" = $1 AND ($2::boolean = false OR "readAt" IS NULL)
        ORDER BY "createdAt" DESC

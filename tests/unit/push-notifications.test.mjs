@@ -41,8 +41,8 @@ function fakeStore(options = {}) {
       async finishDelivery(id, patch) {
         calls.finish.push({ id, patch });
       },
-      async activeTokens(churchId, userIds) {
-        calls.active.push({ churchId, userIds });
+      async activeTokens(churchId, userIds, preference) {
+        calls.active.push({ churchId, userIds, preference });
         return options.tokens ?? [tokenFor(1)];
       },
       async invalidateTokens(churchId, tokens, reason) {
@@ -219,7 +219,7 @@ test('delivery stays inside one church and one audience', async () => {
     { store: fake.store, messaging: msg.messaging },
   );
   assert.deepEqual(fake.calls.audience[0], { churchId: CHURCH_A, preference: 'newsPublished' });
-  assert.deepEqual(fake.calls.active[0], { churchId: CHURCH_A, userIds: [USER_A, USER_B] });
+  assert.deepEqual(fake.calls.active[0], { churchId: CHURCH_A, userIds: [USER_A, USER_B], preference: null });
 });
 
 test('more than 400 tokens are split into multiple FCM batches', async () => {
@@ -340,12 +340,42 @@ test('test pushes target the caller only and dedupe per minute', async () => {
 
 test('the store scopes tokens by church and user and revokes moved tokens', () => {
   const source = read('src/server/push/service.ts');
-  assert.match(source, /WHERE "churchId" = \$1[\s\S]*"userId" = ANY\(\$2::uuid\[\]\)/);
+  assert.match(source, /WHERE t\."churchId" = \$1[\s\S]*t\."userId" = ANY\(\$2::uuid\[\]\)/);
   assert.match(source, /"invalidReason" = 'reassigned'/);
   assert.match(source, /ON CONFLICT \("token"\) DO UPDATE SET/);
   assert.match(source, /DELETE FROM "push_device_tokens"/);
   assert.match(source, /COALESCE\(p\."pushEnabled", true\) = true/);
   assert.match(source, /u\."isActive" = true/);
+});
+
+test('a new class issue pushes only the snapshot priests with a safe deep link', async () => {
+  const fake = fakeStore();
+  const msg = fakeMessaging();
+  const problemId = '33333333-3333-4333-8333-333333333333';
+  const classId = '44444444-4444-4444-8444-444444444444';
+  const result = await service.sendClassProblemPush(
+    { churchId: CHURCH_A, problemId, classId, priestUserIds: [USER_A, USER_B] },
+    { store: fake.store, messaging: msg.messaging },
+  );
+  assert.equal(result.status, 'sent');
+  assert.equal(fake.calls.claim[0].scope, 'problem');
+  assert.equal(fake.calls.claim[0].dedupeKey, 'problem:' + CHURCH_A + ':' + problemId);
+  assert.deepEqual(fake.calls.active[0].userIds, [USER_A, USER_B]);
+  assert.equal(fake.calls.active[0].preference, 'classProblems');
+  assert.equal(msg.calls[0].data.url, '/classes/' + classId + '/problems?problem=' + problemId);
+  assert.equal(msg.calls[0].notification.title, core.PUSH_COPY.problem.title);
+  assert.doesNotMatch(msg.calls[0].notification.body, /وصف|description/i);
+});
+
+test('a class issue push is skipped when no priest is assigned', async () => {
+  const fake = fakeStore();
+  const result = await service.sendClassProblemPush(
+    { churchId: CHURCH_A, problemId: '33333333-3333-4333-8333-333333333331', classId: '44444444-4444-4444-8444-444444444441', priestUserIds: [] },
+    { store: fake.store, messaging: fakeMessaging().messaging },
+  );
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'no_recipients');
+  assert.equal(fake.calls.claim.length, 0);
 });
 
 test('App Check is a no-op until enforcement is enabled', async () => {

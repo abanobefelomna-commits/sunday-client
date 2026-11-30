@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   HeartHandshake,
   KeyRound,
+  MessageSquareWarning,
   RefreshCw,
   Settings2,
   UserRound,
@@ -66,6 +67,11 @@ const TYPE_META: Record<
     tone: "violet",
     icon: <KeyRound className="h-4 w-4" />,
   },
+  class_problem_new: {
+    labelKey: "notifications.typeClassProblem",
+    tone: "warn",
+    icon: <MessageSquareWarning className="h-4 w-4" />,
+  },
 };
 
 const PREFERENCES: Array<{
@@ -78,6 +84,7 @@ const PREFERENCES: Array<{
   { key: "followUpCompleted", labelKey: "notifications.typeCompleted", hintKey: "notifications.prefCompletedHint" },
   { key: "attendanceAlert", labelKey: "notifications.typeAttendance", hintKey: "notifications.prefAttendanceHint" },
   { key: "churchCode", labelKey: "notifications.typeChurchCode", hintKey: "notifications.prefChurchCodeHint" },
+  { key: "classProblems", labelKey: "notifications.typeClassProblem", hintKey: "notifications.prefClassProblemHint" },
   { key: "pushEnabled", labelKey: "notifications.pushTitle", hintKey: "notifications.prefPushHint" },
   { key: "newsPublished", labelKey: "notifications.typeNews", hintKey: "notifications.prefNewsHint" },
   { key: "weeklyReminder", labelKey: "notifications.typeWeekly", hintKey: "notifications.prefWeeklyHint" },
@@ -117,7 +124,7 @@ export default function NotificationsPage() {
   }, [tab, t]);
 
   useEffect(() => {
-    load();
+    void Promise.resolve().then(load);
   }, [load]);
 
   const markOne = async (item: AppNotification) => {
@@ -344,12 +351,15 @@ function NotificationRow({
     icon: <Bell className="h-4 w-4" />,
   };
   const unread = !item.readAt;
+  const safeLink =
+    item.link && item.link.startsWith("/") && !item.link.startsWith("//") ? item.link : null;
   const href =
-    item.entityType === "follow_up" && item.entityId
+    safeLink ??
+    (item.entityType === "follow_up" && item.entityId
       ? `/follow-ups/${item.entityId}`
       : item.entityType === "child" && item.entityId
         ? `/children/${item.entityId}`
-        : null;
+        : null);
 
   return (
     <article

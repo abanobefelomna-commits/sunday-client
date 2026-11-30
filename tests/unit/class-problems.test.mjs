@@ -34,8 +34,11 @@ test('class problem service scopes queries and authorizes writes server-side', (
 
   assert.match(service, /readScopeClassIds\(access\)/);
   assert.match(service, /canReadClass\(access, row\.classId\)/);
-  assert.match(service, /canWriteClass\(access, input\.classId\)/);
-  assert.match(service, /canWriteClass\(access, existing\.classId\)/);
+  assert.match(service, /canSendClassProblem\(access, input\.classId\)/);
+  assert.match(service, /isPriestAccess\(access\)/);
+  assert.match(service, /canUpdateClassProblem\(access/);
+  assert.match(service, /class_problem_assignees/);
+  assert.match(service, /class_problem\.create/);
   assert.match(service, /"classId" = ANY\(\$5::uuid\[\]\)/);
   assert.match(service, /class_problem\.create/);
   assert.match(service, /class_problem\.resolve/);

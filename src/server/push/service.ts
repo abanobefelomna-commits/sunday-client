@@ -4,6 +4,7 @@ import {
   buildPushPayload,
   isPermanentFcmError,
   newsDedupeKey,
+  problemDedupeKey,
   reminderSlot,
   weeklyDedupeKey,
   type DevicePlatform,
@@ -16,7 +17,7 @@ export interface PushDb {
   queryOne<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T | null>;
 }
 
-export type AudiencePreference = 'newsPublished' | 'weeklyReminder';
+export type AudiencePreference = 'newsPublished' | 'weeklyReminder' | 'classProblems';
 
 export interface RegisterTokenInput {
   userId: string;
@@ -40,11 +41,15 @@ export interface PushStore {
   removeToken(userId: string, token: string): Promise<boolean>;
   claimDelivery(input: {
     churchId: string;
-    scope: 'user' | 'news' | 'weekly';
+    scope: 'user' | 'news' | 'weekly' | 'problem';
     dedupeKey: string | null;
   }): Promise<string | null>;
   finishDelivery(id: string, patch: DeliveryPatch): Promise<void>;
-  activeTokens(churchId: string, userIds: string[]): Promise<string[]>;
+  activeTokens(
+    churchId: string,
+    userIds: string[],
+    preference?: AudiencePreference | null,
+  ): Promise<string[]>;
   invalidateTokens(churchId: string, tokens: string[], reason: string): Promise<number>;
   audience(churchId: string, preference: AudiencePreference): Promise<string[]>;
   getSettings(churchId: string): Promise<ReminderSettings>;
@@ -87,6 +92,7 @@ export interface SendResult {
 const PREFERENCE_COLUMNS: Record<AudiencePreference, string> = {
   newsPublished: '"newsPublished"',
   weeklyReminder: '"weeklyReminder"',
+  classProblems: '"classProblems"',
 };
 
 function chunk<T>(values: T[], size: number): T[][] {
@@ -172,14 +178,26 @@ export function createPushStore(db: PushDb): PushStore {
       );
     },
 
-    async activeTokens(churchId, userIds) {
+    async activeTokens(churchId, userIds, preference) {
       if (userIds.length === 0) return [];
+      // Respect both the master push switch and the topic preference. Without
+      // this filter a priest who disabled notifications would still receive a
+      // device push for a new issue.
+      const preferenceFilter = preference
+        ? `AND COALESCE(p.${PREFERENCE_COLUMNS[preference]}, true) = true`
+        : '';
       const rows = await db.query<{ token: string }>(
-        `SELECT "token" FROM "push_device_tokens"
-         WHERE "churchId" = $1
-           AND "userId" = ANY($2::uuid[])
-           AND "enabled" = true
-           AND "invalidatedAt" IS NULL
+        `SELECT t."token"
+         FROM "push_device_tokens" t
+         JOIN "users" u ON u."id" = t."userId"
+         LEFT JOIN "notification_preferences" p ON p."userId" = u."id"
+         WHERE t."churchId" = $1
+           AND t."userId" = ANY($2::uuid[])
+           AND t."enabled" = true
+           AND t."invalidatedAt" IS NULL
+           AND u."isActive" = true
+           AND COALESCE(p."pushEnabled", true) = true
+           ${preferenceFilter}
          LIMIT 5000`,
         [churchId, userIds],
       );
@@ -267,9 +285,11 @@ export async function sendPushToUsers(
     churchId: string;
     userIds: string[];
     kind: PushKind;
-    scope: 'user' | 'news' | 'weekly';
+    scope: 'user' | 'news' | 'weekly' | 'problem';
     dedupeKey: string | null;
     link?: string;
+    /** Topic preference checked in addition to the master push switch. */
+    preference?: AudiencePreference;
   },
   deps: PushDeps,
 ): Promise<SendResult> {
@@ -291,7 +311,11 @@ export async function sendPushToUsers(
   }
 
   try {
-    const tokens = await deps.store.activeTokens(input.churchId, input.userIds);
+    const tokens = await deps.store.activeTokens(
+      input.churchId,
+      input.userIds,
+      input.preference ?? null,
+    );
     if (tokens.length === 0) {
       await deps.store.finishDelivery(claimId, {
         status: 'skipped',
@@ -441,6 +465,31 @@ export async function sendWeeklyReminder(
   return { ...result, slotKey: slot.slotKey, localHour: slot.localHour };
 }
 
+export async function sendClassProblemPush(
+  input: {
+    churchId: string;
+    problemId: string;
+    classId: string;
+    priestUserIds: string[];
+  },
+  deps: PushDeps,
+): Promise<SendResult> {
+  if (input.priestUserIds.length === 0) {
+    return { status: 'skipped', targetCount: 0, sent: 0, failed: 0, invalidated: 0, reason: 'no_recipients' };
+  }
+  return sendPushToUsers(
+    {
+      churchId: input.churchId,
+      userIds: input.priestUserIds,
+      kind: 'problem',
+      scope: 'problem',
+      dedupeKey: problemDedupeKey(input.churchId, input.problemId),
+      link: `/classes/${input.classId}/problems?problem=${input.problemId}`,
+      preference: 'classProblems',
+    },
+    deps,
+  );
+}
 export async function sendTestPush(
   input: { churchId: string; userId: string },
   deps: PushDeps,

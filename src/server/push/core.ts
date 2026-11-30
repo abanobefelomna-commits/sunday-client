@@ -10,7 +10,7 @@ import type { AccessContext } from '../access';
  * fixed catalogues; only a safe internal link is attached.
  */
 
-export type PushKind = 'news' | 'weekly' | 'test';
+export type PushKind = 'news' | 'weekly' | 'test' | 'problem';
 
 export const PUSH_COPY: Record<PushKind, { title: string; body: string; link: string }> = {
   news: {
@@ -27,6 +27,11 @@ export const PUSH_COPY: Record<PushKind, { title: string; body: string; link: st
     title: 'إشعار تجريبي',
     body: 'إشعارات هذا الجهاز تعمل بنجاح.',
     link: '/notifications',
+  },
+  problem: {
+    title: 'مشكلة جديدة في صندوق الفصل',
+    body: 'وصلت مشكلة جديدة تحتاج متابعة الكاهن المسؤول. افتح التطبيق للاطلاع.',
+    link: '/classes',
   },
 };
 
@@ -208,6 +213,11 @@ export function weeklyDedupeKey(churchId: string, slotKey: string): string {
 
 export function newsDedupeKey(churchId: string, postId: string): string {
   return `news:${churchId}:${postId}`;
+}
+
+/** One push claim per issue; retries and later status changes stay silent. */
+export function problemDedupeKey(churchId: string, problemId: string): string {
+  return `problem:${churchId}:${problemId}`;
 }
 
 /**

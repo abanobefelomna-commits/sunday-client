@@ -5,7 +5,8 @@ export type NotificationType =
   | 'follow_up_overdue'
   | 'follow_up_completed'
   | 'attendance_alert'
-  | 'church_code';
+  | 'church_code'
+  | 'class_problem_new';
 
 export interface NotificationPreferences {
   followUpAssigned: boolean;
@@ -19,6 +20,8 @@ export interface NotificationPreferences {
   newsPublished: boolean;
   /** Push for the weekly Friday reminder. */
   weeklyReminder: boolean;
+  /** In-app and push notification for a new class problem assigned to me. */
+  classProblems: boolean;
 }
 
 const DEFAULT_PREFERENCES: NotificationPreferences = {
@@ -30,6 +33,7 @@ const DEFAULT_PREFERENCES: NotificationPreferences = {
   pushEnabled: true,
   newsPublished: true,
   weeklyReminder: true,
+  classProblems: true,
 };
 
 const TYPE_TO_PREFERENCE: Record<NotificationType, keyof NotificationPreferences> = {
@@ -38,12 +42,13 @@ const TYPE_TO_PREFERENCE: Record<NotificationType, keyof NotificationPreferences
   follow_up_completed: 'followUpCompleted',
   attendance_alert: 'attendanceAlert',
   church_code: 'churchCode',
+  class_problem_new: 'classProblems',
 };
 
 export async function getNotificationPreferences(userId: string): Promise<NotificationPreferences> {
   const row = await queryOne<NotificationPreferences>(
     `SELECT "followUpAssigned", "followUpOverdue", "followUpCompleted", "attendanceAlert", "churchCode",
-            "pushEnabled", "newsPublished", "weeklyReminder"
+            "pushEnabled", "newsPublished", "weeklyReminder", "classProblems"
      FROM "notification_preferences" WHERE "userId" = $1 LIMIT 1`,
     [userId],
   );
@@ -59,8 +64,8 @@ export async function updateNotificationPreferences(
   await query(
     `INSERT INTO "notification_preferences"
        ("userId", "followUpAssigned", "followUpOverdue", "followUpCompleted", "attendanceAlert", "churchCode",
-        "pushEnabled", "newsPublished", "weeklyReminder", "updatedAt")
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
+        "pushEnabled", "newsPublished", "weeklyReminder", "classProblems", "updatedAt")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
      ON CONFLICT ("userId") DO UPDATE SET
        "followUpAssigned" = EXCLUDED."followUpAssigned",
        "followUpOverdue" = EXCLUDED."followUpOverdue",
@@ -70,6 +75,7 @@ export async function updateNotificationPreferences(
        "pushEnabled" = EXCLUDED."pushEnabled",
        "newsPublished" = EXCLUDED."newsPublished",
        "weeklyReminder" = EXCLUDED."weeklyReminder",
+       "classProblems" = EXCLUDED."classProblems",
        "updatedAt" = now()`,
     [
       userId,
@@ -81,6 +87,7 @@ export async function updateNotificationPreferences(
       next.pushEnabled,
       next.newsPublished,
       next.weeklyReminder,
+      next.classProblems,
     ],
   );
   return next;
@@ -93,6 +100,8 @@ export interface NotificationInput {
   body?: string | null;
   entityType?: string | null;
   entityId?: string | null;
+  /** Safe same-origin deep link opened by the notification and its push. */
+  link?: string | null;
   dedupeKey?: string | null;
 }
 
@@ -104,8 +113,8 @@ export async function createNotification(input: NotificationInput): Promise<bool
   const preference = TYPE_TO_PREFERENCE[input.type];
   const rows = await query<{ id: string }>(
     `INSERT INTO "notifications"
-       ("id", "userId", "type", "title", "body", "entityType", "entityId", "dedupeKey", "createdAt")
-     SELECT uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, now()
+       ("id", "userId", "type", "title", "body", "entityType", "entityId", "link", "dedupeKey", "createdAt")
+     SELECT uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, $8, now()
      WHERE NOT EXISTS (
        SELECT 1 FROM "notification_preferences" p
        WHERE p."userId" = $1 AND p."${preference}" = false
@@ -119,6 +128,7 @@ export async function createNotification(input: NotificationInput): Promise<bool
       input.body ?? null,
       input.entityType ?? null,
       input.entityId ?? null,
+      input.link ?? null,
       input.dedupeKey ?? null,
     ],
   );

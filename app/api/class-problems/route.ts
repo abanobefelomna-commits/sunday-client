@@ -10,7 +10,7 @@ import {
   serverError,
 } from '@/src/server/middleware';
 import { listClassProblems, createClassProblem, PROBLEM_CATEGORIES, PROBLEM_PRIORITIES, PROBLEM_STATUSES } from '@/src/server/class-problems';
-import { isUuid, oneOf, parsePagination } from '@/src/server/validation';
+import { isUuid, oneOf, parsePagination, ValidationError } from '@/src/server/validation';
 import { getRequestIp, rateLimit, rateLimitedResponse } from '@/src/server/security';
 
 async function GETHandler(req: Request) {
@@ -20,7 +20,9 @@ async function GETHandler(req: Request) {
     const access = await getAccessContext(auth);
 
     const { searchParams } = new URL(req.url);
-    const classId = isUuid(searchParams.get('classId')) ? searchParams.get('classId') : null;
+    const classIdParam = searchParams.get('classId');
+    if (classIdParam && !isUuid(classIdParam)) return badRequest('معرّف الفصل غير صالح');
+    const classId = isUuid(classIdParam) ? classIdParam : null;
     if (classId && !canReadClass(access, classId)) return forbidden();
 
     const statusParam = searchParams.get('status');
@@ -54,7 +56,7 @@ async function POSTHandler(req: Request) {
     const access = await getAccessContext(auth);
 
     const ip = getRequestIp(req);
-    const limit = rateLimit(`class-problem:${ip}`, 20, 60 * 60);
+    const limit = rateLimit(`class-problem:${auth.sub}:${ip}`, 20, 60 * 60);
     if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
     const body = await req.json();
@@ -76,8 +78,14 @@ async function POSTHandler(req: Request) {
       switch (result.error) {
         case 'forbidden':
           return forbidden();
+        case 'priest_cannot_report':
+          return forbidden('الكاهن يستقبل البلاغات ويتابعها ولا يرسل بلاغًا جديدًا');
+        case 'no_priest':
+          return badRequest('لا يوجد كاهن مسؤول عن هذا الفصل. اطلب من مسؤول الخدمة تعيين كاهن أولًا.');
         case 'class_not_found':
           return badRequest('الفصل غير موجود أو غير مفعّل');
+        case 'invalid_category':
+          return badRequest('نوع المشكلة غير صالح');
         case 'title_required':
           return badRequest('اكتب عنوان المشكلة');
         case 'description_required':
@@ -88,6 +96,7 @@ async function POSTHandler(req: Request) {
     }
     return jsonResponse(result, 201);
   } catch (error: unknown) {
+    if (error instanceof ValidationError) return badRequest(error.message);
     console.error('Create class problem error:', error);
     return serverError('فشل إنشاء المشكلة');
   }

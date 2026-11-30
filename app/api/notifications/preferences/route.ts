@@ -32,6 +32,7 @@ const KEYS: Array<keyof NotificationPreferences> = [
   'pushEnabled',
   'newsPublished',
   'weeklyReminder',
+  'classProblems',
 ];
 
 async function PATCHHandler(req: Request) {

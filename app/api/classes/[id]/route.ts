@@ -1,6 +1,6 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne } from '@/src/server/db';
-import { canManageClassStructure } from '@/src/server/access';
+import { canManageClassPriests, canManageClassStructure } from '@/src/server/access';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { requireTenantContext } from '@/src/server/tenant/context';
 import {
@@ -88,6 +88,21 @@ async function GETHandler(
       );
     }
 
+    let priests: Array<{ id: string; name: string }> = [];
+    try {
+      priests = await query<{ id: string; name: string }>(
+        `SELECT u."id", u."name"
+         FROM "class_priests" cp
+         JOIN "users" u ON u."id" = cp."userId"
+         WHERE cp."classId" = $1 AND cp."churchId" = $2 AND u."isActive" = true
+         ORDER BY u."name" ASC`,
+        [id, tenantId],
+      );
+    } catch {
+      // The class page stays usable before migration 015 is applied.
+      priests = [];
+    }
+
     const isGeneral = cls.grade === 'general';
     let childrenQuery = `SELECT "id", "name", "birthDate", "gender", "parentPhone", "phone", "avatar"
        FROM "children" WHERE "deletedAt" IS NULL`;
@@ -122,6 +137,8 @@ async function GETHandler(
       ...cls,
       leadServant,
       servants,
+      priests,
+      canManagePriests: canManageClassPriests(access),
       children,
       childrenCount: children.length,
       servantsCount: servants.length,

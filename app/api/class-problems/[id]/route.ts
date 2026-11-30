@@ -10,7 +10,7 @@ import {
   serverError,
 } from '@/src/server/middleware';
 import { getClassProblem, updateClassProblem, PROBLEM_PRIORITIES, PROBLEM_STATUSES } from '@/src/server/class-problems';
-import { isUuid, oneOf } from '@/src/server/validation';
+import { isUuid, oneOf, ValidationError } from '@/src/server/validation';
 
 async function GETHandler(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -52,6 +52,7 @@ async function PATCHHandler(req: Request, { params }: { params: Promise<{ id: st
       status: body?.status === undefined ? undefined : body.status,
       priority: body?.priority === undefined ? undefined : body.priority,
       resolutionNote: body?.resolutionNote === undefined ? undefined : body.resolutionNote,
+      reply: body?.reply === undefined ? undefined : body.reply,
     });
 
     if ('error' in result) {
@@ -63,6 +64,12 @@ async function PATCHHandler(req: Request, { params }: { params: Promise<{ id: st
         case 'invalid_status':
         case 'invalid_priority':
           return badRequest('بيانات المشكلة غير صالحة');
+        case 'invalid_note':
+          return badRequest('الملاحظة أطول من الحد المسموح');
+        case 'invalid_reply':
+          return badRequest('اكتب ردًا صالحًا (حتى 2000 حرف)');
+        case 'nothing_to_update':
+          return badRequest('لا توجد تغييرات لحفظها');
         default:
           return serverError('فشل تحديث المشكلة');
       }
@@ -70,6 +77,7 @@ async function PATCHHandler(req: Request, { params }: { params: Promise<{ id: st
 
     return jsonResponse(result);
   } catch (error: unknown) {
+    if (error instanceof ValidationError) return badRequest(error.message);
     console.error('Update class problem error:', error);
     return serverError('فشل تحديث المشكلة');
   }

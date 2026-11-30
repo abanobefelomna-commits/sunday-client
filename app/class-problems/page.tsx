@@ -17,7 +17,11 @@ import {
   createClassProblem,
   getClassProblems,
   getClasses,
+  getStoredUser,
+  isPriestUser,
+  isPrivilegedUser,
   updateClassProblem,
+  type AuthUser,
   type ClassItem,
   type ClassProblemItem,
   type ClassProblemPriority,
@@ -145,6 +149,7 @@ export default function ClassProblemsPage() {
   const { locale } = useI18n();
   const s = locale === "ar" ? STR.ar : STR.en;
 
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [classId, setClassId] = useState("");
   const [category, setCategory] = useState("class_issue");
@@ -182,7 +187,8 @@ export default function ClassProblemsPage() {
   }, []);
 
   useEffect(() => {
-    void load("all");
+    void Promise.resolve().then(() => setCurrentUser(getStoredUser()));
+    void Promise.resolve().then(() => load("all"));
   }, [load]);
 
   const pickFilter = (next: ClassProblemStatus | "all") => {
@@ -242,6 +248,11 @@ export default function ClassProblemsPage() {
     }
   };
 
+  const isPriest = isPriestUser(currentUser);
+  const isAdmin = isPrivilegedUser(currentUser) && !isPriest;
+  const canUpdateReport = (report: ClassProblemItem) =>
+    isAdmin || (isPriest && report.assignedToMe === true);
+
   const counts = useMemo(() => {
     const all = reports.length;
     const byStatus: Record<string, number> = { new: 0, in_progress: 0, resolved: 0, closed: 0 };
@@ -270,6 +281,12 @@ export default function ClassProblemsPage() {
 
         <div className="grid gap-5 lg:grid-cols-[380px_minmax(0,1fr)]">
           {/* Report form */}
+          {isPriest ? (
+            <div className="notice h-fit">
+              <ClipboardList size={18} aria-hidden="true" />
+              <span>{locale === "ar" ? "أنت تستعرض البلاغات المسندة إليك فقط. إرسال البلاغات متاح لخدام الفصل." : "You are viewing only issues assigned to you. Sending issues is limited to class servants."}</span>
+            </div>
+          ) : (
           <section className="card h-fit bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 rounded-3xl p-5" aria-label={s.reportTitle}>
             <h2 className="flex items-center gap-2 text-base font-bold text-slate-800 dark:text-slate-100 mb-4">
               <Plus className="h-4 w-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
@@ -351,6 +368,7 @@ export default function ClassProblemsPage() {
               </button>
             </form>
           </section>
+          )}
 
           {/* Reports list */}
           <section aria-label={s.listTitle}>
@@ -424,35 +442,39 @@ export default function ClassProblemsPage() {
                           {report.resolutionNote}
                         </p>
                       )}
-                      <div className="flex flex-wrap gap-2 pt-2">
-                        {STATUS_ORDER.filter((status) => status !== report.status).map((status) => (
+                      {canUpdateReport(report) ? (
+                        <>
+                          <div className="flex flex-wrap gap-2 pt-2">
+                            {STATUS_ORDER.filter((status) => status !== report.status).map((status) => (
+                              <button
+                                key={status}
+                                type="button"
+                                disabled={saving === report.id}
+                                onClick={() => void changeStatus(report, status)}
+                                className="btn ghost sm"
+                              >
+                                {s.statuses[status]}
+                              </button>
+                            ))}
+                          </div>
+                          <textarea
+                            aria-label={s.notePlaceholder}
+                            value={notes[report.id] ?? report.resolutionNote ?? ""}
+                            onChange={(event) => setNotes((prev) => ({ ...prev, [report.id]: event.target.value }))}
+                            placeholder={s.notePlaceholder}
+                            rows={2}
+                            className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
+                          />
                           <button
-                            key={status}
                             type="button"
                             disabled={saving === report.id}
-                            onClick={() => void changeStatus(report, status)}
-                            className="btn ghost sm"
+                            onClick={() => void saveNote(report)}
+                            className="btn sm"
                           >
-                            {s.statuses[status]}
+                            {saving === report.id ? s.submitting : s.saveNote}
                           </button>
-                        ))}
-                      </div>
-                      <textarea
-                        aria-label={s.notePlaceholder}
-                        value={notes[report.id] ?? report.resolutionNote ?? ""}
-                        onChange={(event) => setNotes((prev) => ({ ...prev, [report.id]: event.target.value }))}
-                        placeholder={s.notePlaceholder}
-                        rows={2}
-                        className="w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800 px-3 py-2 text-sm"
-                      />
-                      <button
-                        type="button"
-                        disabled={saving === report.id}
-                        onClick={() => void saveNote(report)}
-                        className="btn sm"
-                      >
-                        {saving === report.id ? s.submitting : s.saveNote}
-                      </button>
+                        </>
+                      ) : null}
                     </div>
                   </details>
                 ))}

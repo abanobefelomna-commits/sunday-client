@@ -4,7 +4,6 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  AlertTriangle,
   Bell,
   BarChart3,
   BookOpen,
@@ -38,7 +37,6 @@ const MENU_LINKS: Array<{ href: string; key: AppMessageKey; icon: typeof LayoutD
   { href: "/children", key: "nav.children", icon: Baby },
   { href: "/attendance", key: "nav.attendance", icon: CalendarCheck },
   { href: "/follow-ups", key: "nav.followUps", icon: HeartHandshake },
-  { href: "/class-problems", key: "nav.problems", icon: AlertTriangle },
   { href: "/analytics", key: "nav.analytics", icon: BarChart3 },
   { href: "/classes", key: "nav.classes", icon: BookOpen },
   { href: "/servants", key: "nav.servants", icon: Users },
@@ -57,7 +55,7 @@ export default function AppHeader() {
   const { t, locale, setLocale } = useI18n();
 
   useEffect(() => {
-    setUser(getStoredUser());
+    Promise.resolve().then(() => setUser(getStoredUser()));
     const storedTheme = localStorage.getItem("ss_theme");
     const initial =
       storedTheme === "dark" || storedTheme === "light"
@@ -65,7 +63,7 @@ export default function AppHeader() {
         : window.matchMedia?.("(prefers-color-scheme: dark)").matches
           ? "dark"
           : "light";
-    setTheme(initial);
+    Promise.resolve().then(() => setTheme(initial));
     document.documentElement.setAttribute("data-theme", initial);
   }, []);
 
@@ -82,7 +80,7 @@ export default function AppHeader() {
   }, [loadUnread, pathname]);
 
   useEffect(() => {
-    setMenuOpen(false);
+    Promise.resolve().then(() => setMenuOpen(false));
   }, [pathname]);
 
   const toggleTheme = () => {

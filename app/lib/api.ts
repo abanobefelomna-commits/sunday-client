@@ -69,6 +69,12 @@ export function isPrivilegedUser(user: AuthUser | null | undefined): boolean {
 }
 
 /** True when the account is a class leader, even before a class is assigned. */
+/** True when the account is a priest account or linked to the priest roster. */
+export function isPriestUser(user: AuthUser | null | undefined): boolean {
+  if (!user) return false;
+  return user.role === "priest" || user.servantRole === "أب كاهن";
+}
+
 export function isClassLeaderUser(user: AuthUser | null | undefined): boolean {
   if (!user) return false;
   return (
@@ -151,6 +157,8 @@ export interface ClassItem {
     id: string;
     name: string;
   } | null;
+  priests?: Array<{ id: string; name: string }>;
+  canManagePriests?: boolean;
   servants?: Array<{
     id: string;
     name: string;
@@ -1675,11 +1683,13 @@ export interface AppNotification {
     | 'follow_up_overdue'
     | 'follow_up_completed'
     | 'attendance_alert'
-    | 'church_code';
+    | 'church_code'
+    | 'class_problem_new';
   title: string;
   body: string | null;
   entityType: string | null;
   entityId: string | null;
+  link: string | null;
   readAt: string | null;
   createdAt: string;
 }
@@ -1711,6 +1721,7 @@ export interface NotificationPreferences {
   followUpCompleted: boolean;
   attendanceAlert: boolean;
   churchCode: boolean;
+  classProblems: boolean;
   pushEnabled: boolean;
   newsPublished: boolean;
   weeklyReminder: boolean;
@@ -1803,6 +1814,17 @@ export interface ClassProblemItem {
   updatedAt: string;
   class: { id: string; name: string | null } | null;
   reporter: { id: string; name: string | null } | null;
+  assignedToMe?: boolean;
+  replies?: ClassProblemReply[];
+}
+
+export interface ClassProblemReply {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorRole: string;
+  body: string;
+  createdAt: string;
 }
 
 export interface ClassProblemListResponse {
@@ -1828,6 +1850,10 @@ export async function getClassProblems(paramsObj?: {
   return request(`/api/class-problems?${params.toString()}`, { cache: 'no-store' });
 }
 
+export async function getClassProblem(id: string): Promise<{ report: ClassProblemItem }> {
+  return request(`/api/class-problems/${id}`, { cache: 'no-store' });
+}
+
 export async function createClassProblem(data: {
   classId: string;
   category: ClassProblemCategory;
@@ -1847,10 +1873,126 @@ export async function updateClassProblem(
     status?: ClassProblemStatus;
     priority?: ClassProblemPriority;
     resolutionNote?: string | null;
+    reply?: string;
   },
 ): Promise<{ report: ClassProblemItem }> {
   return request(`/api/class-problems/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(data),
   });
+}
+// ======================== CLASS PRIESTS ========================
+
+export interface ClassPriest {
+  id: string;
+  name: string;
+}
+
+export async function getClassPriests(classId: string): Promise<{
+  assigned: ClassPriest[];
+  candidates: ClassPriest[];
+  canManage: boolean;
+}> {
+  return request(`/api/classes/${classId}/priests`, { cache: 'no-store' });
+}
+
+export async function updateClassPriests(
+  classId: string,
+  userIds: string[],
+): Promise<{ priests: ClassPriest[] }> {
+  return request(`/api/classes/${classId}/priests`, {
+    method: 'PUT',
+    body: JSON.stringify({ userIds }),
+  });
+}
+
+// ======================== CLASS LIBRARY ========================
+
+export const CLASS_LIBRARY_CATEGORIES = [
+  'lesson',
+  'worksheet',
+  'activity',
+  'exam',
+  'reference',
+  'other',
+] as const;
+
+export type ClassLibraryCategory = (typeof CLASS_LIBRARY_CATEGORIES)[number];
+
+export interface ClassLibraryFile {
+  id: string;
+  classId: string;
+  title: string;
+  description: string | null;
+  category: ClassLibraryCategory;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  uploadedById: string | null;
+  uploadedByName: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function getClassLibrary(
+  classId: string,
+  paramsObj?: { search?: string; category?: ClassLibraryCategory },
+): Promise<{ data: ClassLibraryFile[] }> {
+  const params = new URLSearchParams();
+  if (paramsObj?.search) params.append('search', paramsObj.search);
+  if (paramsObj?.category) params.append('category', paramsObj.category);
+  return request(`/api/classes/${classId}/library?${params.toString()}`, { cache: 'no-store' });
+}
+
+export async function uploadClassLibraryFile(
+  classId: string,
+  data: { file: File; title: string; description?: string; category: ClassLibraryCategory },
+): Promise<{ file: ClassLibraryFile; message: string }> {
+  const form = new FormData();
+  form.append('file', data.file);
+  form.append('title', data.title);
+  form.append('description', data.description ?? '');
+  form.append('category', data.category);
+  return request(`/api/classes/${classId}/library`, {
+    method: 'POST',
+    body: form,
+  });
+}
+
+export async function deleteClassLibraryFile(classId: string, fileId: string): Promise<{ message: string }> {
+  return request(`/api/classes/${classId}/library/${fileId}`, { method: 'DELETE' });
+}
+
+export function classLibraryFileUrl(classId: string, fileId: string, inline = false): string {
+  return `/api/classes/${classId}/library/${fileId}/download${inline ? '?inline=1' : ''}`;
+}
+
+/**
+ * Library downloads need the bearer token, so a plain <a href> would 401.
+ * Fetch the bytes through the authenticated client and hand back a Blob.
+ */
+export async function fetchClassLibraryFileBlob(
+  classId: string,
+  fileId: string,
+): Promise<Blob> {
+  const token = getStoredToken();
+  const send = (authToken: string | null) =>
+    fetch(`${API_BASE}/api/classes/${classId}/library/${fileId}/download`, {
+      headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+      cache: 'no-store',
+    });
+  let res = await send(token);
+  if (res.status === 401) {
+    const refreshed = await refreshAccessToken();
+    if (refreshed) res = await send(refreshed);
+    else handleExpiredSession();
+  }
+  if (!res.ok) {
+    const data = (await res.json().catch(() => ({}))) as { message?: unknown };
+    throw new ApiError(
+      typeof data.message === 'string' ? data.message : 'تعذّر تحميل الملف',
+      res.status,
+    );
+  }
+  return res.blob();
 }
