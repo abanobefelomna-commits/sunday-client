@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { BellRing, Loader2, Send } from "lucide-react";
 import { Notice } from "./ui";
-import { sendTestPush } from "../lib/api";
+import {
+  getPushSettings,
+  sendTestPush,
+  updatePushSettings,
+  type ReminderSettings,
+} from "../lib/api";
 import { useI18n } from "../lib/app-i18n";
 import {
   currentPushPermission,
@@ -43,7 +48,7 @@ function notifyPushStateChanged() {
 }
 
 export default function PushSettings({ onToast }: { onToast: (message: string) => void }) {
-  const { t } = useI18n();
+  const { t, tag } = useI18n();
   const supported = useSyncExternalStore(subscribePushState, isPushSupported, () => false);
   const configured = useSyncExternalStore(subscribePushState, isPushConfigured, () => false);
   const permission = useSyncExternalStore(
@@ -57,6 +62,25 @@ export default function PushSettings({ onToast }: { onToast: (message: string) =
     () => false,
   );
   const [busy, setBusy] = useState<"enable" | "disable" | "test" | null>(null);
+  const [canManage, setCanManage] = useState(false);
+  const [reminder, setReminder] = useState<ReminderSettings | null>(null);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+
+  // The reminder schedule is church-wide. Loading it is asynchronous, so the
+  // editor appears only after we know whether this user may change it.
+  useEffect(() => {
+    let cancelled = false;
+    getPushSettings()
+      .then((response) => {
+        if (cancelled) return;
+        setCanManage(response.canManage);
+        setReminder(response.settings);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     let unsubscribe: (() => void) | null = null;
@@ -122,6 +146,27 @@ export default function PushSettings({ onToast }: { onToast: (message: string) =
       setBusy(null);
     }
   }, [onToast, t]);
+
+  const saveSchedule = useCallback(async () => {
+    if (!reminder) return;
+    setSavingSchedule(true);
+    try {
+      // The scheduler runs hourly at minute 0, so the reminder starts at the
+      // beginning of the chosen hour; saving minute 0 keeps the UI honest.
+      const response = await updatePushSettings({ ...reminder, minute: 0 });
+      setReminder(response.settings);
+      onToast(t("notifications.pushScheduleSaved"));
+    } catch (error) {
+      onToast(error instanceof Error ? error.message : t("notifications.pushScheduleFailed"));
+    } finally {
+      setSavingSchedule(false);
+    }
+  }, [onToast, reminder, t]);
+
+  const weekdayLabel = (day: number) =>
+    new Intl.DateTimeFormat(tag, { weekday: "long", timeZone: "UTC" }).format(
+      new Date(Date.UTC(2024, 0, 7 + day)),
+    );
 
   const test = useCallback(async () => {
     setBusy("test");
@@ -189,6 +234,75 @@ export default function PushSettings({ onToast }: { onToast: (message: string) =
         <p style={{ color: "var(--mute)", fontSize: ".8rem" }}>{t("notifications.pushSoundNote")}</p>
         <p style={{ color: "var(--mute)", fontSize: ".8rem" }}>{t("notifications.pushIosNote")}</p>
         <p style={{ color: "var(--mute)", fontSize: ".8rem" }}>{t("notifications.pushFrequencyNote")}</p>
+
+        {canManage && reminder ? (
+          <div style={{ borderTop: "1px solid var(--line)", marginTop: 4, paddingTop: 12 }}>
+            <b style={{ display: "block", fontSize: ".9rem" }}>
+              {t("notifications.pushReminderTitle")}
+            </b>
+            <p style={{ color: "var(--mute)", fontSize: ".8rem" }}>
+              {t("notifications.pushReminderHint")}
+            </p>
+            <label className="grow-wrap" style={{ alignItems: "center", gap: 8, fontSize: ".85rem" }}>
+              <input
+                type="checkbox"
+                checked={reminder.enabled}
+                onChange={(event) =>
+                  setReminder({ ...reminder, enabled: event.target.checked })
+                }
+              />
+              <span>{t("notifications.pushReminderEnabled")}</span>
+            </label>
+            <div className="filters" style={{ marginTop: 10 }}>
+              <label className="fld">
+                <span>{t("notifications.pushDay")}</span>
+                <select
+                  value={reminder.dayOfWeek}
+                  onChange={(event) =>
+                    setReminder({ ...reminder, dayOfWeek: Number(event.target.value) })
+                  }
+                >
+                  {[0, 1, 2, 3, 4, 5, 6].map((day) => (
+                    <option key={day} value={day}>
+                      {weekdayLabel(day)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="fld">
+                <span>{t("notifications.pushHour")}</span>
+                <select
+                  value={reminder.hour}
+                  onChange={(event) =>
+                    setReminder({ ...reminder, hour: Number(event.target.value) })
+                  }
+                >
+                  {Array.from({ length: 24 }, (_, hour) => hour).map((hour) => (
+                    <option key={hour} value={hour}>
+                      {String(hour).padStart(2, "0")}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="grow-wrap" style={{ alignItems: "center", gap: 10, marginTop: 10 }}>
+              <button
+                type="button"
+                className="btn sm"
+                onClick={saveSchedule}
+                disabled={savingSchedule}
+              >
+                {savingSchedule ? (
+                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                ) : null}
+                {t("notifications.pushSaveSchedule")}
+              </button>
+              <small style={{ color: "var(--mute)" }}>
+                {t("notifications.pushTimezoneNote", { timezone: reminder.timezone })}
+              </small>
+            </div>
+          </div>
+        ) : null}
 
         {permission === "denied" ? <Notice tone="warn">{t("notifications.pushDeniedHint")}</Notice> : null}
         {supported && !configured ? <Notice tone="warn">{t("notifications.pushStatusNotConfigured")}</Notice> : null}

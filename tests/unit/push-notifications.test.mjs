@@ -483,6 +483,27 @@ test('a stored device token is bound to the signed-in account', () => {
   );
 });
 
+test('notification settings API is privileged and validates values', () => {
+  const route = read('app/api/notifications/settings/route.ts');
+  assert.match(route, /if \(!access\.privileged\)/);
+  assert.match(route, /forbidden\(/);
+  assert.match(route, /clampReminderDay\(body\.dayOfWeek\)/);
+  assert.match(route, /clampReminderHour\(body\.hour\)/);
+  assert.match(route, /clampReminderMinute\(body\.minute\)/);
+  assert.match(route, /isSupportedTimezone\(body\.timezone\)/);
+  assert.match(route, /saveSettings\(tenant\.churchId, next\)/);
+  assert.match(route, /canManage: access\.privileged/);
+
+  assert.equal(core.clampReminderDay(5), 5);
+  assert.equal(core.clampReminderDay(7), null);
+  assert.equal(core.clampReminderHour(23), 23);
+  assert.equal(core.clampReminderHour(24), null);
+  assert.equal(core.clampReminderMinute(59), 59);
+  assert.equal(core.clampReminderMinute(-1), null);
+  assert.equal(core.isSupportedTimezone('Africa/Cairo'), true);
+  assert.equal(core.isSupportedTimezone('Mars/Olympus'), false);
+});
+
 test('settings page exposes enable, disable and test controls', () => {
   const component = read('app/components/PushSettings.tsx');
   assert.match(component, /enablePushNotifications/);
@@ -490,6 +511,10 @@ test('settings page exposes enable, disable and test controls', () => {
   assert.match(component, /sendTestPush/);
   assert.match(component, /currentPushPermission/);
   assert.match(component, /pushSoundNote/);
+  assert.match(component, /canManage && reminder/);
+  assert.match(component, /updatePushSettings/);
+  assert.match(component, /pushSaveSchedule/);
+  assert.match(component, /dayOfWeek/);
   const page = read('app/notifications/page.tsx');
   assert.match(page, /PushSettings/);
   assert.match(page, /pushEnabled/);

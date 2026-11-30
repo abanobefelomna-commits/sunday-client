@@ -5,10 +5,11 @@ Out-of-app notifications for the Sunday School app: a push when an announcement 
 ## What is implemented
 
 - **Publishing**: `POST /api/news` inserts the post, then calls `sendNewsPublished`. Delivery is best-effort: a push failure is logged and never fails publishing.
-- **Weekly reminder**: `GET /api/cron/weekly-reminder` runs hourly and evaluates every active church in its own timezone via `runWithTenant`. A reminder is sent only when the church's local day/hour/minute match `notification_settings`, and only once per local date thanks to the `(churchId, dedupeKey)` unique index.
-- **Unsubscribe**: `notification_preferences.pushEnabled` is the master switch; `newsPublished` and `weeklyReminder` are per-topic. Turning the master switch off stops every push for that user without deleting in-app alerts. Disabling on a device deletes its token row.
+- **Weekly reminder**: `GET /api/cron/weekly-reminder` runs hourly and evaluates every active church in its own timezone via `runWithTenant`. A reminder is sent only when the church's local day matches `dayOfWeek` and the local hour matches `hour` (the cron fires at minute 0, so precision is one hour), and only once per local date thanks to the `(churchId, dedupeKey)` unique index.
+- **Unsubscribe**: `notification_preferences.pushEnabled` is the master switch; `newsPublished` and `weeklyReminder` are per-topic. Turning the master switch off stops every push for that user without deleting in-app alerts. Disabling on a device deletes its token row, and signing out unregisters the current device before the session is cleared, so a shared browser stops receiving the previous account's pushes.
 - **Device registration**: `POST /api/push/tokens` (upsert, per user + church) and `DELETE /api/push/tokens` (unsubscribe this device). A token that moves to another account is invalidated for the previous owner (`invalidReason = 'reassigned'`).
 - **Token hygiene**: permanent FCM errors (`registration-token-not-registered`, `invalid-registration-token`, `mismatched-credential`) disable the token; transient transport failures never do.
+- **Settings UI**: `app/components/PushSettings.tsx` on the notifications page shows the real browser permission, enable/disable and a test send; privileged users also get the weekly reminder day/hour editor backed by `/api/notifications/settings`.
 - **Foreground/background/closed**: the service worker (`public/sw.js`) shows the notification when the page is not focused, and `onMessage` shows an in-app toast when it is. Background/closed delivery is performed by the browser's push service, not by the page.
 
 ## Payload safety
@@ -30,7 +31,7 @@ The migration was **written but not executed**. Apply it through the normal tena
 | --- | --- | --- | --- |
 | `/api/push/tokens` | POST / DELETE | session, tenant, App Check (when enforced) | Register/unregister this device. Rate limited. |
 | `/api/push/test` | POST | session, tenant, App Check (when enforced) | Sends only to the caller's own devices, at most one per minute. |
-| `/api/notifications/settings` | GET / PATCH | session; PATCH privileged only | Weekly reminder time. |
+| `/api/notifications/settings` | GET / PATCH | session; PATCH privileged only | Weekly reminder day/hour and enabled flag. |
 | `/api/notifications/preferences` | GET / PATCH | session | Now includes the three push toggles. |
 | `/api/cron/weekly-reminder` | GET | `Authorization: Bearer $CRON_SECRET` | Hourly; idempotent per local day. |
 
