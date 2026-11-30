@@ -29,6 +29,9 @@ const KEYS: Array<keyof NotificationPreferences> = [
   'followUpCompleted',
   'attendanceAlert',
   'churchCode',
+  'pushEnabled',
+  'newsPublished',
+  'weeklyReminder',
 ];
 
 async function PATCHHandler(req: Request) {

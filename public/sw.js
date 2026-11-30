@@ -176,3 +176,70 @@ self.addEventListener("fetch", (event) => {
     );
   }
 });
+// ── Push ─────────────────────────────────────────────────────────────────────
+//
+// The payload is built on the server from fixed, generic copy: no child name,
+// phone number, or announcement body ever travels through the push service.
+// The service worker therefore renders only what it is given and never reads
+// page state (which does not exist while the app is closed).
+
+function safeNotificationLink(raw) {
+  if (typeof raw !== "string") return "/notifications";
+  if (!raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\")) {
+    return "/notifications";
+  }
+  if (/[\u0000-\u001f\u007f\s]/.test(raw) || raw.length > 200) return "/notifications";
+  return raw;
+}
+
+self.addEventListener("push", (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch {
+    payload = {};
+  }
+
+  const notification = payload.notification || {};
+  const data = payload.data || {};
+  const title = typeof notification.title === "string" && notification.title ? notification.title : "إشعار جديد";
+  const body =
+    typeof notification.body === "string" && notification.body
+      ? notification.body
+      : "لديك تحديث جديد في التطبيق.";
+  const url = safeNotificationLink(data.url);
+  const tag = typeof data.kind === "string" ? `ss-${data.kind.slice(0, 32)}` : "ss-push";
+
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      tag,
+      renotify: false,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      data: { url },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = safeNotificationLink(
+    event.notification.data && event.notification.data.url,
+  );
+
+  event.waitUntil(
+    self.clients
+      .matchAll({ type: "window", includeUncontrolled: true })
+      .then((clientList) => {
+        for (const client of clientList) {
+          if (new URL(client.url).origin === self.location.origin) {
+            client.focus();
+            if ("navigate" in client) return client.navigate(target);
+            return undefined;
+          }
+        }
+        return self.clients.openWindow(target);
+      }),
+  );
+});

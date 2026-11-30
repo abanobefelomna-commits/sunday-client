@@ -1,0 +1,461 @@
+import {
+  DEFAULT_REMINDER_SETTINGS,
+  FCM_MAX_TOKENS_PER_REQUEST,
+  buildPushPayload,
+  isPermanentFcmError,
+  newsDedupeKey,
+  reminderSlot,
+  weeklyDedupeKey,
+  type DevicePlatform,
+  type PushKind,
+  type ReminderSettings,
+} from './core';
+
+export interface PushDb {
+  query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
+  queryOne<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T | null>;
+}
+
+export type AudiencePreference = 'newsPublished' | 'weeklyReminder';
+
+export interface RegisterTokenInput {
+  userId: string;
+  churchId: string;
+  token: string;
+  platform: DevicePlatform;
+  deviceId: string | null;
+}
+
+export interface DeliveryPatch {
+  status: 'sent' | 'partial' | 'failed' | 'skipped';
+  targetCount: number;
+  sentCount: number;
+  failedCount: number;
+  invalidatedCount: number;
+  errorSummary?: string | null;
+}
+
+export interface PushStore {
+  registerToken(input: RegisterTokenInput): Promise<void>;
+  removeToken(userId: string, token: string): Promise<boolean>;
+  claimDelivery(input: {
+    churchId: string;
+    scope: 'user' | 'news' | 'weekly';
+    dedupeKey: string | null;
+  }): Promise<string | null>;
+  finishDelivery(id: string, patch: DeliveryPatch): Promise<void>;
+  activeTokens(churchId: string, userIds: string[]): Promise<string[]>;
+  invalidateTokens(churchId: string, tokens: string[], reason: string): Promise<number>;
+  audience(churchId: string, preference: AudiencePreference): Promise<string[]>;
+  getSettings(churchId: string): Promise<ReminderSettings>;
+  saveSettings(churchId: string, settings: ReminderSettings): Promise<void>;
+}
+
+export interface MessagingResponse {
+  success: boolean;
+  error?: { code?: string };
+}
+
+export interface MessagingLike {
+  sendEachForMulticast(message: {
+    tokens: string[];
+    notification: { title: string; body: string };
+    data?: Record<string, string>;
+    webpush?: { fcmOptions?: { link?: string } };
+  }): Promise<{
+    successCount: number;
+    failureCount: number;
+    responses: MessagingResponse[];
+  }>;
+}
+
+export interface PushDeps {
+  store: PushStore;
+  messaging: MessagingLike;
+  now?: () => Date;
+}
+
+export interface SendResult {
+  status: 'sent' | 'partial' | 'failed' | 'skipped';
+  targetCount: number;
+  sent: number;
+  failed: number;
+  invalidated: number;
+  reason?: string;
+}
+
+const PREFERENCE_COLUMNS: Record<AudiencePreference, string> = {
+  newsPublished: '"newsPublished"',
+  weeklyReminder: '"weeklyReminder"',
+};
+
+function chunk<T>(values: T[], size: number): T[][] {
+  const result: T[][] = [];
+  for (let index = 0; index < values.length; index += size) {
+    result.push(values.slice(index, index + size));
+  }
+  return result;
+}
+
+/**
+ * Production store. Every dynamic value is a bound parameter; the only
+ * interpolated identifiers come from a closed whitelist.
+ */
+export function createPushStore(db: PushDb): PushStore {
+  return {
+    async registerToken(input) {
+      // A physical browser/device holds one token. Reassigning it must revoke
+      // any previous owner so a shared device cannot receive another account.
+      await db.query(
+        `UPDATE "push_device_tokens"
+         SET "enabled" = false, "invalidatedAt" = now(),
+             "invalidReason" = 'reassigned', "updatedAt" = now()
+         WHERE "token" = $1 AND "userId" <> $2`,
+        [input.token, input.userId],
+      );
+      await db.query(
+        `INSERT INTO "push_device_tokens"
+           ("id", "userId", "churchId", "token", "platform", "deviceId",
+            "enabled", "lastSeenAt", "createdAt", "updatedAt")
+         VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, true, now(), now(), now())
+         ON CONFLICT ("token") DO UPDATE SET
+           "userId" = EXCLUDED."userId",
+           "churchId" = EXCLUDED."churchId",
+           "platform" = EXCLUDED."platform",
+           "deviceId" = EXCLUDED."deviceId",
+           "enabled" = true,
+           "invalidatedAt" = NULL,
+           "invalidReason" = NULL,
+           "lastSeenAt" = now(),
+           "updatedAt" = now()`,
+        [input.userId, input.churchId, input.token, input.platform, input.deviceId],
+      );
+    },
+
+    async removeToken(userId, token) {
+      const rows = await db.query<{ token: string }>(
+        `DELETE FROM "push_device_tokens"
+         WHERE "userId" = $1 AND "token" = $2
+         RETURNING "token"`,
+        [userId, token],
+      );
+      return rows.length > 0;
+    },
+
+    async claimDelivery(input) {
+      const inserted = await db.query<{ id: string }>(
+        `INSERT INTO "push_delivery_logs"
+           ("id", "churchId", "scope", "status", "dedupeKey", "createdAt")
+         VALUES (uuid_generate_v4(), $1, $2, 'sending', $3, now())
+         ON CONFLICT ("churchId", "dedupeKey") WHERE "dedupeKey" IS NOT NULL DO NOTHING
+         RETURNING "id"`,
+        [input.churchId, input.scope, input.dedupeKey],
+      );
+      return inserted[0]?.id ?? null;
+    },
+
+    async finishDelivery(id, patch) {
+      await db.query(
+        `UPDATE "push_delivery_logs"
+         SET "status" = $2, "targetCount" = $3, "sentCount" = $4,
+             "failedCount" = $5, "invalidatedCount" = $6, "errorSummary" = $7
+         WHERE "id" = $1`,
+        [
+          id,
+          patch.status,
+          patch.targetCount,
+          patch.sentCount,
+          patch.failedCount,
+          patch.invalidatedCount,
+          patch.errorSummary ?? null,
+        ],
+      );
+    },
+
+    async activeTokens(churchId, userIds) {
+      if (userIds.length === 0) return [];
+      const rows = await db.query<{ token: string }>(
+        `SELECT "token" FROM "push_device_tokens"
+         WHERE "churchId" = $1
+           AND "userId" = ANY($2::uuid[])
+           AND "enabled" = true
+           AND "invalidatedAt" IS NULL
+         LIMIT 5000`,
+        [churchId, userIds],
+      );
+      return rows.map((row) => row.token);
+    },
+
+    async invalidateTokens(churchId, tokens, reason) {
+      if (tokens.length === 0) return 0;
+      const rows = await db.query<{ token: string }>(
+        `UPDATE "push_device_tokens"
+         SET "enabled" = false, "invalidatedAt" = now(),
+             "invalidReason" = $3, "updatedAt" = now()
+         WHERE "churchId" = $1 AND "token" = ANY($2::text[])
+         RETURNING "token"`,
+        [churchId, tokens, reason],
+      );
+      return rows.length;
+    },
+
+    async audience(churchId, preference) {
+      const column = PREFERENCE_COLUMNS[preference];
+      const rows = await db.query<{ id: string }>(
+        `SELECT u."id"
+         FROM "users" u
+         LEFT JOIN "notification_preferences" p ON p."userId" = u."id"
+         WHERE u."isActive" = true
+           AND COALESCE(p."pushEnabled", true) = true
+           AND COALESCE(p.${column}, true) = true
+           AND u."role" <> 'system'
+         LIMIT 5000`,
+        [],
+      );
+      return rows.map((row) => row.id);
+    },
+
+    async getSettings(churchId) {
+      const row = await db.queryOne<{
+        enabled: boolean;
+        dayOfWeek: number;
+        hour: number;
+        minute: number;
+        timezone: string;
+      }>(
+        `SELECT "enabled", "dayOfWeek", "hour", "minute", "timezone"
+         FROM "notification_settings" WHERE "churchId" = $1 LIMIT 1`,
+        [churchId],
+      );
+      if (!row) return { ...DEFAULT_REMINDER_SETTINGS };
+      return {
+        enabled: row.enabled,
+        dayOfWeek: row.dayOfWeek,
+        hour: row.hour,
+        minute: row.minute,
+        timezone: row.timezone,
+      };
+    },
+
+    async saveSettings(churchId, settings) {
+      await db.query(
+        `INSERT INTO "notification_settings"
+           ("churchId", "enabled", "dayOfWeek", "hour", "minute", "timezone", "updatedAt")
+         VALUES ($1, $2, $3, $4, $5, $6, now())
+         ON CONFLICT ("churchId") DO UPDATE SET
+           "enabled" = EXCLUDED."enabled",
+           "dayOfWeek" = EXCLUDED."dayOfWeek",
+           "hour" = EXCLUDED."hour",
+           "minute" = EXCLUDED."minute",
+           "timezone" = EXCLUDED."timezone",
+           "updatedAt" = now()`,
+        [
+          churchId,
+          settings.enabled,
+          settings.dayOfWeek,
+          settings.hour,
+          settings.minute,
+          settings.timezone,
+        ],
+      );
+    },
+  };
+}
+
+export async function sendPushToUsers(
+  input: {
+    churchId: string;
+    userIds: string[];
+    kind: PushKind;
+    scope: 'user' | 'news' | 'weekly';
+    dedupeKey: string | null;
+    link?: string;
+  },
+  deps: PushDeps,
+): Promise<SendResult> {
+  const payload = buildPushPayload(input.kind, input.link);
+  const claimId = await deps.store.claimDelivery({
+    churchId: input.churchId,
+    scope: input.scope,
+    dedupeKey: input.dedupeKey,
+  });
+  if (!claimId) {
+    return {
+      status: 'skipped',
+      targetCount: 0,
+      sent: 0,
+      failed: 0,
+      invalidated: 0,
+      reason: 'duplicate',
+    };
+  }
+
+  try {
+    const tokens = await deps.store.activeTokens(input.churchId, input.userIds);
+    if (tokens.length === 0) {
+      await deps.store.finishDelivery(claimId, {
+        status: 'skipped',
+        targetCount: 0,
+        sentCount: 0,
+        failedCount: 0,
+        invalidatedCount: 0,
+        errorSummary: 'no_tokens',
+      });
+      return {
+        status: 'skipped',
+        targetCount: 0,
+        sent: 0,
+        failed: 0,
+        invalidated: 0,
+        reason: 'no_tokens',
+      };
+    }
+
+    let sent = 0;
+    let failed = 0;
+    let invalidated = 0;
+
+    for (const batch of chunk(tokens, FCM_MAX_TOKENS_PER_REQUEST)) {
+      try {
+        const response = await deps.messaging.sendEachForMulticast({
+          tokens: batch,
+          notification: payload.notification,
+          data: payload.data,
+          webpush: { fcmOptions: { link: payload.link } },
+        });
+        sent += response.successCount;
+        failed += response.failureCount;
+        const deadTokens: string[] = [];
+        response.responses.forEach((result, index) => {
+          if (!result.success && isPermanentFcmError(result.error?.code)) {
+            const token = batch[index];
+            if (token) deadTokens.push(token);
+          }
+        });
+        if (deadTokens.length > 0) {
+          invalidated += await deps.store.invalidateTokens(
+            input.churchId,
+            deadTokens,
+            'unregistered',
+          );
+        }
+      } catch {
+        // A transport failure is retried by the next scheduled run; it must
+        // never invalidate a healthy token or leak provider details to logs.
+        failed += batch.length;
+      }
+    }
+
+    const status: SendResult['status'] =
+      failed === 0 ? 'sent' : sent > 0 ? 'partial' : 'failed';
+    await deps.store.finishDelivery(claimId, {
+      status,
+      targetCount: tokens.length,
+      sentCount: sent,
+      failedCount: failed,
+      invalidatedCount: invalidated,
+      errorSummary: failed > 0 ? 'some_devices_failed' : null,
+    });
+    return { status, targetCount: tokens.length, sent, failed, invalidated };
+  } catch {
+    await deps.store.finishDelivery(claimId, {
+      status: 'failed',
+      targetCount: 0,
+      sentCount: 0,
+      failedCount: 0,
+      invalidatedCount: 0,
+      errorSummary: 'delivery_error',
+    });
+    return {
+      status: 'failed',
+      targetCount: 0,
+      sent: 0,
+      failed: 0,
+      invalidated: 0,
+      reason: 'delivery_error',
+    };
+  }
+}
+
+export async function sendNewsPublished(
+  input: { churchId: string; postId: string },
+  deps: PushDeps,
+): Promise<SendResult> {
+  const userIds = await deps.store.audience(input.churchId, 'newsPublished');
+  return sendPushToUsers(
+    {
+      churchId: input.churchId,
+      userIds,
+      kind: 'news',
+      scope: 'news',
+      dedupeKey: newsDedupeKey(input.churchId, input.postId),
+      link: '/news',
+    },
+    deps,
+  );
+}
+
+export async function sendWeeklyReminder(
+  input: { churchId: string; force?: boolean },
+  deps: PushDeps,
+): Promise<SendResult & { slotKey?: string; localHour?: number }> {
+  const settings = await deps.store.getSettings(input.churchId);
+  const now = deps.now ? deps.now() : new Date();
+  const slot = reminderSlot(now, settings);
+  if (!settings.enabled) {
+    return {
+      status: 'skipped',
+      targetCount: 0,
+      sent: 0,
+      failed: 0,
+      invalidated: 0,
+      reason: 'disabled',
+      slotKey: slot.slotKey,
+      localHour: slot.localHour,
+    };
+  }
+  if (!slot.due && !input.force) {
+    return {
+      status: 'skipped',
+      targetCount: 0,
+      sent: 0,
+      failed: 0,
+      invalidated: 0,
+      reason: 'not_due',
+      slotKey: slot.slotKey,
+      localHour: slot.localHour,
+    };
+  }
+  const userIds = await deps.store.audience(input.churchId, 'weeklyReminder');
+  const result = await sendPushToUsers(
+    {
+      churchId: input.churchId,
+      userIds,
+      kind: 'weekly',
+      scope: 'weekly',
+      dedupeKey: weeklyDedupeKey(input.churchId, slot.slotKey),
+      link: '/dashboard',
+    },
+    deps,
+  );
+  return { ...result, slotKey: slot.slotKey, localHour: slot.localHour };
+}
+
+export async function sendTestPush(
+  input: { churchId: string; userId: string },
+  deps: PushDeps,
+): Promise<SendResult> {
+  const now = deps.now ? deps.now() : new Date();
+  const minuteKey = Math.floor(now.getTime() / 60_000);
+  return sendPushToUsers(
+    {
+      churchId: input.churchId,
+      userIds: [input.userId],
+      kind: 'test',
+      scope: 'user',
+      dedupeKey: `test:${input.userId}:${minuteKey}`,
+      link: '/notifications',
+    },
+    deps,
+  );
+}

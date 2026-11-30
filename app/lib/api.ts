@@ -455,6 +455,21 @@ async function request<T>(
     headers['Authorization'] = `Bearer ${authToken}`;
   }
 
+  // App Check is opt-in and only attached to same-origin API calls. A failure
+  // to obtain a token is ignored here; the server decides which routes require
+  // it, and authentication/authorization remain mandatory regardless.
+  if (
+    endpoint.startsWith('/api/') &&
+    process.env.NEXT_PUBLIC_FIREBASE_APP_CHECK_ENABLED === 'true'
+  ) {
+    try {
+      const { getAppCheckHeaders } = await import('@/src/lib/firebase/app-check');
+      Object.assign(headers, await getAppCheckHeaders());
+    } catch {
+      // App Check unavailable; the request proceeds without the header.
+    }
+  }
+
   const url = `${API_BASE}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
   const send = () =>
     fetch(url, {
@@ -1696,6 +1711,55 @@ export interface NotificationPreferences {
   followUpCompleted: boolean;
   attendanceAlert: boolean;
   churchCode: boolean;
+  pushEnabled: boolean;
+  newsPublished: boolean;
+  weeklyReminder: boolean;
+}
+
+export interface ReminderSettings {
+  enabled: boolean;
+  dayOfWeek: number;
+  hour: number;
+  minute: number;
+  timezone: string;
+}
+
+export interface PushSettingsResponse {
+  settings: ReminderSettings;
+  canManage: boolean;
+  pushConfigured: boolean;
+  timezone: string;
+}
+
+export async function registerPushToken(token: string, deviceId?: string): Promise<void> {
+  await request('/api/push/tokens', {
+    method: 'POST',
+    body: JSON.stringify({ token, platform: 'web', deviceId }),
+  });
+}
+
+export async function unregisterPushToken(token: string): Promise<void> {
+  await request('/api/push/tokens', {
+    method: 'DELETE',
+    body: JSON.stringify({ token }),
+  });
+}
+
+export async function sendTestPush(): Promise<{ ok: boolean; sent: number; failed: number; code?: string; message?: string }> {
+  return request('/api/push/test', { method: 'POST' });
+}
+
+export async function getPushSettings(): Promise<PushSettingsResponse> {
+  return request('/api/notifications/settings', { cache: 'no-store' });
+}
+
+export async function updatePushSettings(
+  patch: Partial<ReminderSettings>,
+): Promise<{ settings: ReminderSettings }> {
+  return request('/api/notifications/settings', {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
 }
 
 export async function getNotificationPreferences(): Promise<NotificationPreferences> {

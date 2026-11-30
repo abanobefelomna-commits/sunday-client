@@ -13,6 +13,12 @@ export interface NotificationPreferences {
   followUpCompleted: boolean;
   attendanceAlert: boolean;
   churchCode: boolean;
+  /** Master switch for device push notifications. */
+  pushEnabled: boolean;
+  /** Push when a new announcement/post is published. */
+  newsPublished: boolean;
+  /** Push for the weekly Friday reminder. */
+  weeklyReminder: boolean;
 }
 
 const DEFAULT_PREFERENCES: NotificationPreferences = {
@@ -21,6 +27,9 @@ const DEFAULT_PREFERENCES: NotificationPreferences = {
   followUpCompleted: true,
   attendanceAlert: true,
   churchCode: true,
+  pushEnabled: true,
+  newsPublished: true,
+  weeklyReminder: true,
 };
 
 const TYPE_TO_PREFERENCE: Record<NotificationType, keyof NotificationPreferences> = {
@@ -33,7 +42,8 @@ const TYPE_TO_PREFERENCE: Record<NotificationType, keyof NotificationPreferences
 
 export async function getNotificationPreferences(userId: string): Promise<NotificationPreferences> {
   const row = await queryOne<NotificationPreferences>(
-    `SELECT "followUpAssigned", "followUpOverdue", "followUpCompleted", "attendanceAlert", "churchCode"
+    `SELECT "followUpAssigned", "followUpOverdue", "followUpCompleted", "attendanceAlert", "churchCode",
+            "pushEnabled", "newsPublished", "weeklyReminder"
      FROM "notification_preferences" WHERE "userId" = $1 LIMIT 1`,
     [userId],
   );
@@ -48,14 +58,18 @@ export async function updateNotificationPreferences(
   const next = { ...current, ...patch };
   await query(
     `INSERT INTO "notification_preferences"
-       ("userId", "followUpAssigned", "followUpOverdue", "followUpCompleted", "attendanceAlert", "churchCode", "updatedAt")
-     VALUES ($1, $2, $3, $4, $5, $6, now())
+       ("userId", "followUpAssigned", "followUpOverdue", "followUpCompleted", "attendanceAlert", "churchCode",
+        "pushEnabled", "newsPublished", "weeklyReminder", "updatedAt")
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now())
      ON CONFLICT ("userId") DO UPDATE SET
        "followUpAssigned" = EXCLUDED."followUpAssigned",
        "followUpOverdue" = EXCLUDED."followUpOverdue",
        "followUpCompleted" = EXCLUDED."followUpCompleted",
        "attendanceAlert" = EXCLUDED."attendanceAlert",
        "churchCode" = EXCLUDED."churchCode",
+       "pushEnabled" = EXCLUDED."pushEnabled",
+       "newsPublished" = EXCLUDED."newsPublished",
+       "weeklyReminder" = EXCLUDED."weeklyReminder",
        "updatedAt" = now()`,
     [
       userId,
@@ -64,6 +78,9 @@ export async function updateNotificationPreferences(
       next.followUpCompleted,
       next.attendanceAlert,
       next.churchCode,
+      next.pushEnabled,
+      next.newsPublished,
+      next.weeklyReminder,
     ],
   );
   return next;

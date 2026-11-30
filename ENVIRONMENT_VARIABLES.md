@@ -36,7 +36,7 @@ The current Next-side Preview helper references `PLATFORM_MODE`, `PLATFORM_LAUNC
 
 ## Firebase Authentication (supporting identity layer)
 
-Firebase is optional and only proves the email/password credential; the tenant Postgres database stays authoritative for users, roles, class scope and business data. With `NEXT_PUBLIC_FIREBASE_AUTH_ENABLED` unset or not `true`, the built-in login and registration are unchanged. No Firestore, FCM, Analytics or other Firebase product is required, so the free Spark plan is sufficient.
+Firebase is optional and only proves the email/password credential; the tenant Postgres database stays authoritative for users, roles, class scope and business data. With `NEXT_PUBLIC_FIREBASE_AUTH_ENABLED` unset or not `true`, the built-in login and registration are unchanged. Firestore and Analytics are not used. Push notifications (below) are a separate, opt-in feature; with their variables unset the app behaves exactly as before.
 
 Public Web App config for project `sunday-school-5e9b2` (safe to expose): `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID`, and optionally `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` / `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`.
 
@@ -66,6 +66,33 @@ Phone Authentication is not used: no route, UI or environment variable depends o
 
 Class leadership: registration records the intent, but the class slot is claimed only after the email is verified (`src/server/class-leader.ts`), so an unverified registration can no longer block a class. Accounts that are already allowed to sign in (legacy rows, and deployments that do not enforce verification) complete the pending claim on their next sign-in, and an administrator can always assign the class through `PATCH /api/classes/{id}`.
 
+
+## Push notifications (optional)
+
+Out-of-app delivery uses Firebase Cloud Messaging (Web Push) and is disabled until every value below is configured. Without them the in-app notification list keeps working and the settings card reports the feature as not configured; no request fails.
+
+| Variable | Scope | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_FIREBASE_VAPID_KEY` | public | Web Push certificate key from Firebase Console → Project settings → Cloud Messaging → Web Push certificates. Without it the browser cannot obtain a token. |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | server only | Full (or base64) service-account JSON, already used by Firebase Auth. Required for the Admin SDK to send messages and verify App Check. |
+| `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` | server only | Split alternative to the JSON above. |
+| `CRON_SECRET` | server only | Bearer secret for `/api/cron/weekly-reminder`. The job answers 503 while unset. |
+
+Setup steps that require the Firebase/Vercel consoles (not performed by this change): enable Cloud Messaging for project `sunday-school-5e9b2`, generate a Web Push certificate/key pair, add the VAPID key to the deployment environment, add `CRON_SECRET`, and add the hourly schedule described in `docs/PUSH_NOTIFICATIONS.md`. Verify that the project's billing plan permits Cloud Messaging before turning the feature on; no paid service was purchased or enabled here.
+
+Sound is not guaranteed. Whether a notification makes a sound depends on the device and browser (silent mode, Focus/Do Not Disturb, per-site sound settings, installed-PWA status). The app can request permission and deliver a notification; it cannot force audio. On iOS/iPadOS, Web Push requires iOS 16.4+ and the site added to the Home Screen.
+
+## Firebase App Check (optional, gradual)
+
+App Check attests that a request comes from our own app build. It is **not** authentication and **not** an authorization layer: `getAuthUser`/`getAccessContext` still gate every protected route. Rollout is staged so a half-configured setup cannot lock users out:
+
+| Variable | Scope | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_FIREBASE_APP_CHECK_ENABLED` | public | `true` starts the client SDK. Unset/`false` keeps the app unchanged. |
+| `NEXT_PUBLIC_FIREBASE_APP_CHECK_SITE_KEY` | public | reCAPTCHA v3 site key registered for App Check in Firebase Console. |
+| `FIREBASE_APP_CHECK_ENFORCED` | server only | `true` makes the selected routes reject requests without a valid token. Keep unset until client traffic shows valid tokens in Firebase metrics. |
+
+Enforcement fails closed: missing token → 401 `APP_CHECK_REQUIRED`, invalid token → 401 `APP_CHECK_INVALID`, enforcement without Admin credentials → 503 `APP_CHECK_NOT_CONFIGURED`. Protected today: `POST /api/push/tokens`, `DELETE /api/push/tokens`, `POST /api/push/test`. App Check is deliberately absent from login, refresh, password reset and the cron route, because those either precede a session or are not browser traffic.
 ## Setup and validation
 
 Set only values required by the service being run, using local ignored environment files or a secret manager. Do not print or copy values when debugging. Validate production secrets at startup, enforce secure cookies, and keep provisioning credentials separate from runtime tenant credentials. The current frontend build succeeds without enabling the public platform API; the registration/directory/join actions remain unavailable until the API URL and Nest endpoints are configured.

@@ -93,6 +93,15 @@ export default function AppHeader() {
   };
 
   const handleLogout = async () => {
+    // Stop this device from receiving further pushes before the session is
+    // cleared. Generic payloads are still a signal on a shared phone, so the
+    // registration is removed rather than left behind for the next account.
+    try {
+      const { disablePushNotifications } = await import("@/src/lib/firebase/messaging");
+      await disablePushNotifications();
+    } catch {
+      // Push is optional; logout must succeed even when it is unavailable.
+    }
     await clearStoredAuthAsync();
     // Server route clears the httpOnly session + refresh cookies, then redirects
     // to the public landing page. This avoids a stale proxy session loop.

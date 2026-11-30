@@ -1,0 +1,497 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const read = (path) => readFileSync(resolve(process.cwd(), path), 'utf8');
+
+const core = await import('../../src/server/push/core.ts');
+const service = await import('../../src/server/push/service.ts');
+const appCheck = await import('../../src/server/push/app-check.ts');
+const admin = await import('../../src/server/firebase/admin.ts');
+
+const CHURCH_A = '11111111-1111-4111-8111-111111111111';
+const CHURCH_B = '22222222-2222-4222-8222-222222222222';
+const USER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const USER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+function tokenFor(index) {
+  return `fcm-token-${String(index).padStart(8, '0')}-${'x'.repeat(40)}`;
+}
+
+function fakeStore(options = {}) {
+  const settings = options.settings ?? { ...core.DEFAULT_REMINDER_SETTINGS };
+  const calls = { claim: [], finish: [], invalidate: [], active: [], audience: [], removed: [] };
+  let claims = options.claims ?? 1;
+  return {
+    calls,
+    store: {
+      async registerToken() {},
+      async removeToken(userId, token) {
+        calls.removed.push({ userId, token });
+        return options.removeResult ?? true;
+      },
+      async claimDelivery(input) {
+        calls.claim.push(input);
+        if (options.claimAlways === false) return null;
+        if (claims <= 0) return null;
+        claims -= 1;
+        return `claim-${calls.claim.length}`;
+      },
+      async finishDelivery(id, patch) {
+        calls.finish.push({ id, patch });
+      },
+      async activeTokens(churchId, userIds) {
+        calls.active.push({ churchId, userIds });
+        return options.tokens ?? [tokenFor(1)];
+      },
+      async invalidateTokens(churchId, tokens, reason) {
+        calls.invalidate.push({ churchId, tokens, reason });
+        return tokens.length;
+      },
+      async audience(churchId, preference) {
+        calls.audience.push({ churchId, preference });
+        return options.audienceIds ?? [USER_A];
+      },
+      async getSettings() { return settings; },
+      async saveSettings() {},
+    },
+  };
+}
+
+function fakeMessaging(handler) {
+  const calls = [];
+  return {
+    calls,
+    messaging: {
+      async sendEachForMulticast(message) {
+        calls.push(message);
+        if (handler) return handler(message);
+        return {
+          successCount: message.tokens.length,
+          failureCount: 0,
+          responses: message.tokens.map(() => ({ success: true })),
+        };
+      },
+    },
+  };
+}
+
+test('push payloads use fixed generic copy and never user text', () => {
+  for (const kind of ['news', 'weekly', 'test']) {
+    const payload = core.buildPushPayload(kind);
+    assert.equal(payload.notification.title, core.PUSH_COPY[kind].title);
+    assert.equal(payload.notification.body, core.PUSH_COPY[kind].body);
+    assert.equal(payload.data.kind, kind);
+    assert.ok(core.isSafeInternalLink(payload.data.url));
+    assert.doesNotMatch(payload.notification.body, /\{.*\}/);
+  }
+  const injected = core.buildPushPayload('news', '/news/../admin');
+  assert.equal(injected.notification.title, core.PUSH_COPY.news.title);
+});
+
+test('external, protocol-relative and control-character links are rejected', () => {
+  for (const link of [
+    'https://evil.example',
+    '//evil.example/news',
+    '/\\evil',
+    '/news path',
+    '/news\n',
+    'javascript:alert(1)',
+    '',
+    '/'.repeat(201),
+  ]) {
+    assert.equal(core.isSafeInternalLink(link), false, `must reject ${JSON.stringify(link)}`);
+  }
+  assert.equal(core.isSafeInternalLink('/news'), true);
+  assert.equal(core.buildPushPayload('news', 'https://evil.example').data.url, '/news');
+});
+
+test('sanitizePushText removes control characters and markup', () => {
+  assert.equal(core.sanitizePushText('a\u0000b\n<c>'), 'a b c');
+  assert.equal(core.sanitizePushText(42), '');
+  assert.ok(core.sanitizePushText('x'.repeat(500)).length <= 180);
+});
+
+test('device tokens are validated and masked', () => {
+  assert.equal(core.isValidFcmTokenFormat('short'), false);
+  assert.equal(core.isValidFcmTokenFormat(tokenFor(1)), true);
+  assert.equal(core.isValidFcmTokenFormat(`${tokenFor(1)} with-space`), false);
+  assert.equal(core.isValidFcmTokenFormat(null), false);
+  assert.equal(core.maskDeviceToken(tokenFor(1)).includes(tokenFor(1)), false);
+});
+
+test('platforms are restricted to web/android/ios', () => {
+  assert.equal(core.normalizePlatform(undefined), 'web');
+  assert.equal(core.normalizePlatform('WEB'), 'web');
+  assert.equal(core.normalizePlatform('ios'), 'ios');
+  assert.equal(core.normalizePlatform('desktop'), null);
+});
+
+test('only permanent FCM errors invalidate a token', () => {
+  assert.equal(core.isPermanentFcmError('messaging/registration-token-not-registered'), true);
+  assert.equal(core.isPermanentFcmError('messaging/invalid-registration-token'), true);
+  assert.equal(core.isPermanentFcmError('messaging/mismatched-credential'), true);
+  assert.equal(core.isPermanentFcmError('messaging/server-unavailable'), false);
+  assert.equal(core.isPermanentFcmError(undefined), false);
+});
+
+test('weekly reminder matches the church local Friday 18:00 in Cairo', () => {
+  // 2026-11-27 is a Friday; Cairo is UTC+2 in November, so 16:00Z = 18:00 local.
+  const fridayEvening = new Date('2026-11-27T16:00:00Z');
+  const slot = core.reminderSlot(fridayEvening, { ...core.DEFAULT_REMINDER_SETTINGS });
+  assert.equal(slot.slotKey, '2026-11-27');
+  assert.equal(slot.localDayOfWeek, 5);
+  assert.equal(slot.localHour, 18);
+  assert.equal(slot.due, true);
+
+  assert.equal(
+    core.reminderSlot(new Date('2026-11-27T15:00:00Z'), { ...core.DEFAULT_REMINDER_SETTINGS }).due,
+    false,
+  );
+  assert.equal(
+    core.reminderSlot(new Date('2026-11-26T16:00:00Z'), { ...core.DEFAULT_REMINDER_SETTINGS }).due,
+    false,
+  );
+  assert.equal(
+    core.reminderSlot(fridayEvening, { ...core.DEFAULT_REMINDER_SETTINGS, enabled: false }).due,
+    false,
+  );
+});
+
+test('invalid timezone falls back to Cairo and is reported', () => {
+  const slot = core.reminderSlot(new Date('2026-11-27T16:00:00Z'), {
+    ...core.DEFAULT_REMINDER_SETTINGS,
+    timezone: 'Mars/Olympus',
+  });
+  assert.equal(slot.timezone, 'Africa/Cairo');
+  assert.equal(slot.timezoneFallback, true);
+  assert.equal(slot.due, true);
+  assert.equal(core.isSupportedTimezone('Africa/Cairo'), true);
+  assert.equal(core.isSupportedTimezone('Mars/Olympus'), false);
+});
+
+test('dedupe keys are unique per church and per event', () => {
+  assert.notEqual(core.weeklyDedupeKey(CHURCH_A, '2026-11-27'), core.weeklyDedupeKey(CHURCH_B, '2026-11-27'));
+  assert.notEqual(core.newsDedupeKey(CHURCH_A, 'p1'), core.newsDedupeKey(CHURCH_A, 'p2'));
+  assert.equal(core.weeklyDedupeKey(CHURCH_A, '2026-11-27'), `weekly:${CHURCH_A}:2026-11-27`);
+});
+
+test('only privileged roles or news.write may push to the church', () => {
+  assert.equal(core.canSendChurchPush({ privileged: true, permissions: [] }), true);
+  assert.equal(core.canSendChurchPush({ privileged: false, permissions: ['news.write'] }), true);
+  assert.equal(core.canSendChurchPush({ privileged: false, permissions: ['news.read'] }), false);
+  assert.equal(core.canSendChurchPush({ privileged: false, permissions: null }), false);
+});
+
+test('a duplicate claim is skipped without sending', async () => {
+  const fake = fakeStore({ claimAlways: false });
+  const msg = fakeMessaging();
+  const result = await service.sendNewsPublished(
+    { churchId: CHURCH_A, postId: 'post-1' },
+    { store: fake.store, messaging: msg.messaging },
+  );
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'duplicate');
+  assert.equal(msg.calls.length, 0);
+  assert.equal(fake.calls.active.length, 0);
+  assert.equal(fake.calls.claim[0].dedupeKey, core.newsDedupeKey(CHURCH_A, 'post-1'));
+});
+
+test('a user with no registered device is skipped, not failed', async () => {
+  const fake = fakeStore({ tokens: [] });
+  const msg = fakeMessaging();
+  const result = await service.sendWeeklyReminder(
+    { churchId: CHURCH_A, force: true },
+    { store: fake.store, messaging: msg.messaging },
+  );
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'no_tokens');
+  assert.equal(fake.calls.finish[0].patch.status, 'skipped');
+  assert.equal(msg.calls.length, 0);
+});
+
+test('delivery stays inside one church and one audience', async () => {
+  const fake = fakeStore({ audienceIds: [USER_A, USER_B] });
+  const msg = fakeMessaging();
+  await service.sendNewsPublished(
+    { churchId: CHURCH_A, postId: 'post-2' },
+    { store: fake.store, messaging: msg.messaging },
+  );
+  assert.deepEqual(fake.calls.audience[0], { churchId: CHURCH_A, preference: 'newsPublished' });
+  assert.deepEqual(fake.calls.active[0], { churchId: CHURCH_A, userIds: [USER_A, USER_B] });
+});
+
+test('more than 400 tokens are split into multiple FCM batches', async () => {
+  const tokens = Array.from({ length: 401 }, (_, index) => tokenFor(index));
+  const fake = fakeStore({ tokens });
+  const msg = fakeMessaging();
+  const result = await service.sendNewsPublished(
+    { churchId: CHURCH_A, postId: 'post-3' },
+    { store: fake.store, messaging: msg.messaging },
+  );
+  assert.equal(msg.calls.length, 2);
+  assert.equal(msg.calls[0].tokens.length, 400);
+  assert.equal(msg.calls[1].tokens.length, 1);
+  assert.equal(result.sent, 401);
+  assert.equal(result.status, 'sent');
+});
+
+test('permanent failures invalidate only the dead token', async () => {
+  const tokens = [tokenFor(1), tokenFor(2), tokenFor(3)];
+  const fake = fakeStore({ tokens });
+  const msg = fakeMessaging((message) => ({
+    successCount: 2,
+    failureCount: 1,
+    responses: message.tokens.map((token, index) =>
+      index === 1
+        ? { success: false, error: { code: 'messaging/registration-token-not-registered' } }
+        : { success: true },
+    ),
+  }));
+  const result = await service.sendNewsPublished(
+    { churchId: CHURCH_A, postId: 'post-4' },
+    { store: fake.store, messaging: msg.messaging },
+  );
+  assert.equal(result.status, 'partial');
+  assert.equal(result.sent, 2);
+  assert.equal(result.failed, 1);
+  assert.deepEqual(fake.calls.invalidate[0].tokens, [tokens[1]]);
+  assert.equal(fake.calls.invalidate[0].reason, 'unregistered');
+});
+
+test('transient FCM errors fail the batch without invalidating healthy tokens', async () => {
+  const fake = fakeStore({ tokens: [tokenFor(1), tokenFor(2)] });
+  const msg = fakeMessaging((message) => ({
+    successCount: 0,
+    failureCount: message.tokens.length,
+    responses: message.tokens.map(() => ({ success: false, error: { code: 'messaging/server-unavailable' } })),
+  }));
+  const result = await service.sendNewsPublished(
+    { churchId: CHURCH_A, postId: 'post-5' },
+    { store: fake.store, messaging: msg.messaging },
+  );
+  assert.equal(result.status, 'failed');
+  assert.equal(fake.calls.invalidate.length, 0);
+  assert.equal(fake.calls.finish[0].patch.status, 'failed');
+});
+
+test('a thrown transport error is recorded as failed, not thrown', async () => {
+  const fake = fakeStore();
+  const msg = {
+    calls: [],
+    messaging: {
+      async sendEachForMulticast() { throw new Error('network down'); },
+    },
+  };
+  const result = await service.sendNewsPublished(
+    { churchId: CHURCH_A, postId: 'post-6' },
+    { store: fake.store, messaging: msg.messaging },
+  );
+  assert.equal(result.status, 'failed');
+  assert.equal(fake.calls.invalidate.length, 0);
+});
+
+test('weekly reminder is skipped when not due and can be forced', async () => {
+  const settings = { ...core.DEFAULT_REMINDER_SETTINGS };
+  const fake = fakeStore({ settings });
+  const msg = fakeMessaging();
+  const now = new Date('2026-11-25T12:00:00Z'); // Wednesday
+  const skipped = await service.sendWeeklyReminder(
+    { churchId: CHURCH_A },
+    { store: fake.store, messaging: msg.messaging, now: () => now },
+  );
+  assert.equal(skipped.status, 'skipped');
+  assert.equal(skipped.reason, 'not_due');
+  assert.equal(msg.calls.length, 0);
+
+  const forced = await service.sendWeeklyReminder(
+    { churchId: CHURCH_A, force: true },
+    { store: fake.store, messaging: msg.messaging, now: () => now },
+  );
+  assert.equal(forced.status, 'sent');
+  assert.equal(fake.calls.claim[0].dedupeKey, core.weeklyDedupeKey(CHURCH_A, forced.slotKey));
+});
+
+test('a disabled weekly reminder never sends even when forced', async () => {
+  const fake = fakeStore({ settings: { ...core.DEFAULT_REMINDER_SETTINGS, enabled: false } });
+  const msg = fakeMessaging();
+  const result = await service.sendWeeklyReminder(
+    { churchId: CHURCH_A, force: true },
+    { store: fake.store, messaging: msg.messaging },
+  );
+  assert.equal(result.status, 'skipped');
+  assert.equal(result.reason, 'disabled');
+  assert.equal(msg.calls.length, 0);
+});
+
+test('test pushes target the caller only and dedupe per minute', async () => {
+  const fake = fakeStore();
+  const msg = fakeMessaging();
+  const now = new Date('2026-11-27T16:00:10Z');
+  await service.sendTestPush(
+    { churchId: CHURCH_A, userId: USER_A },
+    { store: fake.store, messaging: msg.messaging, now: () => now },
+  );
+  assert.deepEqual(fake.calls.active[0].userIds, [USER_A]);
+  assert.equal(fake.calls.claim[0].dedupeKey, `test:${USER_A}:${Math.floor(now.getTime() / 60000)}`);
+  assert.equal(fake.calls.claim[0].scope, 'user');
+});
+
+test('the store scopes tokens by church and user and revokes moved tokens', () => {
+  const source = read('src/server/push/service.ts');
+  assert.match(source, /WHERE "churchId" = \$1[\s\S]*"userId" = ANY\(\$2::uuid\[\]\)/);
+  assert.match(source, /"invalidReason" = 'reassigned'/);
+  assert.match(source, /ON CONFLICT \("token"\) DO UPDATE SET/);
+  assert.match(source, /DELETE FROM "push_device_tokens"/);
+  assert.match(source, /COALESCE\(p\."pushEnabled", true\) = true/);
+  assert.match(source, /u\."isActive" = true/);
+});
+
+test('App Check is a no-op until enforcement is enabled', async () => {
+  const previous = process.env.FIREBASE_APP_CHECK_ENFORCED;
+  delete process.env.FIREBASE_APP_CHECK_ENFORCED;
+  try {
+    assert.equal(appCheck.isAppCheckEnforced(), false);
+    const result = await appCheck.verifyAppCheckRequest(new Request('https://example.test/api/push/test'));
+    assert.equal(result.ok, true);
+  } finally {
+    if (previous !== undefined) process.env.FIREBASE_APP_CHECK_ENFORCED = previous;
+  }
+});
+
+test('enforced App Check rejects missing and invalid tokens', async () => {
+  const previous = process.env.FIREBASE_APP_CHECK_ENFORCED;
+  process.env.FIREBASE_APP_CHECK_ENFORCED = 'true';
+  try {
+    const missing = await appCheck.verifyAppCheckRequest(new Request('https://example.test/api/push/test'));
+    assert.equal(missing.ok, false);
+    assert.equal(missing.status, 401);
+    assert.equal(missing.code, 'APP_CHECK_REQUIRED');
+
+    const invalid = await appCheck.verifyAppCheckRequest(
+      new Request('https://example.test/api/push/test', {
+        headers: { 'X-Firebase-AppCheck': 'not-a-real-token' },
+      }),
+      async () => { throw new Error('invalid'); },
+    );
+    assert.equal(invalid.ok, false);
+    assert.equal(invalid.code, 'APP_CHECK_INVALID');
+
+    let seen = null;
+    const valid = await appCheck.verifyAppCheckRequest(
+      new Request('https://example.test/api/push/test', {
+        headers: { 'X-Firebase-AppCheck': 'verified-token' },
+      }),
+      async (token) => { seen = token; },
+    );
+    assert.equal(valid.ok, true);
+    assert.equal(seen, 'verified-token');
+  } finally {
+    if (previous === undefined) delete process.env.FIREBASE_APP_CHECK_ENFORCED;
+    else process.env.FIREBASE_APP_CHECK_ENFORCED = previous;
+  }
+});
+
+test('enforced App Check fails closed when the Admin SDK is not configured', async () => {
+  const keys = ['FIREBASE_APP_CHECK_ENFORCED', 'FIREBASE_SERVICE_ACCOUNT_JSON', 'FIREBASE_CLIENT_EMAIL', 'FIREBASE_PRIVATE_KEY', 'GOOGLE_APPLICATION_CREDENTIALS'];
+  const saved = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+  process.env.FIREBASE_APP_CHECK_ENFORCED = 'true';
+  delete process.env.FIREBASE_SERVICE_ACCOUNT_JSON;
+  delete process.env.FIREBASE_CLIENT_EMAIL;
+  delete process.env.FIREBASE_PRIVATE_KEY;
+  delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+  try {
+    assert.equal(admin.isFirebaseAdminConfigured(), false);
+    const result = await appCheck.verifyAppCheckRequest(
+      new Request('https://example.test/api/push/test', {
+        headers: { 'X-Firebase-AppCheck': 'token' },
+      }),
+    );
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 503);
+    assert.equal(result.code, 'APP_CHECK_NOT_CONFIGURED');
+  } finally {
+    for (const key of keys) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  }
+});
+
+test('news publishing notifies after insert and never fails the post', () => {
+  const route = read('app/api/news/route.ts');
+  const insert = route.indexOf('RETURNING *');
+  const notify = route.indexOf('await sendNewsPublished(');
+  assert.ok(insert > -1 && notify > insert, 'push must run after the insert');
+  assert.match(route, /const createdId = \(created as \{ id\?: string \} \| null\)\?\.id/);
+  assert.match(route, /isPushDeliveryConfigured\(\)/);
+  assert.match(route, /catch \(pushError\)/);
+});
+
+test('cron route is secret-guarded and tenant-scoped', () => {
+  const route = read('app/api/cron/weekly-reminder/route.ts');
+  assert.match(route, /safeEqual\(token, secret\)/);
+  assert.match(route, /listActiveTenants\(\)/);
+  assert.match(route, /runWithTenant\(tenant/);
+  assert.match(route, /sendWeeklyReminder/);
+  assert.match(route, /status: 503/);
+  assert.match(route, /status: 401/);
+});
+
+test('service worker shows generic notifications and validates links', () => {
+  const sw = read('public/sw.js');
+  assert.match(sw, /addEventListener\("push"/);
+  assert.match(sw, /addEventListener\("notificationclick"/);
+  assert.match(sw, /showNotification\(title, \{/);
+  assert.match(sw, /safeNotificationLink\(data\.url\)/);
+  assert.match(sw, /startsWith\("\/\/"\)/);
+});
+
+test('migration is additive and dedupes per church and event', () => {
+  const sql = read('db/tenant/014_push_notifications.sql');
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS "push_device_tokens"/);
+  assert.match(sql, /CREATE UNIQUE INDEX IF NOT EXISTS "UQ_push_delivery_logs_dedupe"/);
+  assert.match(sql, /ON "push_delivery_logs" \("churchId", "dedupeKey"\)/);
+  assert.match(sql, /WHERE "dedupeKey" IS NOT NULL/);
+  assert.match(sql, /ADD COLUMN IF NOT EXISTS "pushEnabled" boolean NOT NULL DEFAULT true/);
+  assert.match(sql, /CREATE TABLE IF NOT EXISTS "notification_settings"/);
+  assert.match(sql, /'Africa\/Cairo'/);
+});
+
+test('client requests attach App Check only to API calls', () => {
+  const api = read('app/lib/api.ts');
+  assert.match(api, /getAppCheckHeaders\(\)/);
+  assert.match(api, /endpoint\.startsWith\('\/api\/'\)/);
+  const client = read('src/lib/firebase/app-check.ts');
+  assert.match(client, /NEXT_PUBLIC_FIREBASE_APP_CHECK_ENABLED/);
+  assert.match(client, /X-Firebase-AppCheck/);
+});
+
+test('a stored device token is bound to the signed-in account', () => {
+  const messaging = read('src/lib/firebase/messaging.ts');
+  assert.match(messaging, /OWNER_STORAGE_KEY/);
+  assert.match(messaging, /owner === getStoredUser\(\)\?\.id/);
+  assert.match(messaging, /registerPushToken\(token, deviceId\(\)\)/);
+  assert.match(messaging, /unregisterPushToken\(token\)/);
+
+  const header = read('app/components/AppHeader.tsx');
+  assert.match(header, /disablePushNotifications/);
+  assert.ok(
+    header.indexOf('disablePushNotifications') < header.indexOf('clearStoredAuthAsync()'),
+    'the device must be unregistered before the session is cleared',
+  );
+});
+
+test('settings page exposes enable, disable and test controls', () => {
+  const component = read('app/components/PushSettings.tsx');
+  assert.match(component, /enablePushNotifications/);
+  assert.match(component, /disablePushNotifications/);
+  assert.match(component, /sendTestPush/);
+  assert.match(component, /currentPushPermission/);
+  assert.match(component, /pushSoundNote/);
+  const page = read('app/notifications/page.tsx');
+  assert.match(page, /PushSettings/);
+  assert.match(page, /pushEnabled/);
+  assert.match(page, /weeklyReminder/);
+});

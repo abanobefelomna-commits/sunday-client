@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
+import PushSettings from "../components/PushSettings";
 import { MotionGroup, MotionItem, MotionInView } from "../components/motion";
 import {
   Badge,
@@ -77,6 +78,9 @@ const PREFERENCES: Array<{
   { key: "followUpCompleted", labelKey: "notifications.typeCompleted", hintKey: "notifications.prefCompletedHint" },
   { key: "attendanceAlert", labelKey: "notifications.typeAttendance", hintKey: "notifications.prefAttendanceHint" },
   { key: "churchCode", labelKey: "notifications.typeChurchCode", hintKey: "notifications.prefChurchCodeHint" },
+  { key: "pushEnabled", labelKey: "notifications.pushTitle", hintKey: "notifications.prefPushHint" },
+  { key: "newsPublished", labelKey: "notifications.typeNews", hintKey: "notifications.prefNewsHint" },
+  { key: "weeklyReminder", labelKey: "notifications.typeWeekly", hintKey: "notifications.prefWeeklyHint" },
 ];
 
 export default function NotificationsPage() {
@@ -202,6 +206,8 @@ export default function NotificationsPage() {
             </>
           }
         />
+
+        <PushSettings onToast={showToast} />
 
         <div className="two-col">
           <MotionInView as="section" className="surface surface-pad" ariaLabel={t("notifications.listAria")}>

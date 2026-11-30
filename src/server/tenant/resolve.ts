@@ -1,4 +1,4 @@
-import { platformQueryOne } from '../platform/db';
+import { platformQuery, platformQueryOne } from '../platform/db';
 import { decryptSecret } from '../platform/crypto';
 import {
   getPlatformRootDomain,
@@ -157,6 +157,23 @@ function hostToTenantSlug(host: string): string | null {
  * `church_id`. The resolved connection is verified against the tenant's own
  * identity table and cached briefly.
  */
+/**
+ * Every active church with a usable tenant connection, for platform-level
+ * scheduled work (weekly reminders, maintenance). Archived, pending and failed
+ * churches are excluded; the caller must run tenant queries inside
+ * `runWithTenant` so each church reads only its own database.
+ */
+export async function listActiveTenants(): Promise<TenantContext[]> {
+  const rows = await platformQuery<ChurchConnectionRow>(
+    `SELECT ${SELECT_COLUMNS}
+     FROM "churches" c
+     JOIN "tenant_connections" tc ON tc."churchId" = c."id"
+     WHERE c."status" = 'active'
+     ORDER BY c."createdAt" ASC`,
+  );
+  return rows.map(toTenant);
+}
+
 export async function resolveTenantRequest(
   request: Request,
   explicitSlug?: string | null,

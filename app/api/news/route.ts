@@ -10,6 +10,9 @@ import {
   unauthorized,
 } from '@/src/server/middleware';
 import { processUploadedImage, UploadValidationError } from '@/src/server/upload';
+import { requireTenantContext } from '@/src/server/tenant/context';
+import { isPushDeliveryConfigured, pushDeps } from '@/src/server/push/runtime';
+import { sendNewsPublished } from '@/src/server/push/service';
 
 async function GETHandler(req: Request) {
   try {
@@ -167,6 +170,25 @@ async function POSTHandler(req: Request) {
        RETURNING *`,
       [title, content, imageUrl, isPinned, authorName, authorRole, authorId],
     );
+
+    // A published announcement reaches the church's own members only. The
+    // payload is a fixed generic text + internal link, so no announcement body,
+    // child name or personal data leaves the app.
+    const createdId = (created as { id?: string } | null)?.id;
+    if (createdId && isPushDeliveryConfigured()) {
+      try {
+        await sendNewsPublished(
+          { churchId: requireTenantContext().churchId, postId: createdId },
+          pushDeps(),
+        );
+      } catch (pushError) {
+        // Publishing must succeed even when push delivery is unavailable.
+        console.warn(
+          '[news] push delivery skipped:',
+          pushError instanceof Error ? pushError.message : 'error',
+        );
+      }
+    }
 
     return jsonResponse(created, 201);
   } catch (error: unknown) {
