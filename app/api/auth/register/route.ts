@@ -374,7 +374,7 @@ export async function POST(req: Request) {
       };
 
       // The leadership slot is claimed only after the account proves ownership
-      // of its email or phone (see claimPendingClassLeadership), so an
+      // of its email (see claimPendingClassLeadership), so an
       // unverified registration can never block a class.
       if (classLeaderTarget && (syncFailed || !servantRecord)) {
         await rollbackRegistration();

@@ -1,6 +1,6 @@
 import nodemailer from 'nodemailer';
 
-export type EmailPurpose = 'password_reset' | 'email_verification';
+export type EmailPurpose = 'password_reset' | 'email_verification' | 'login_2fa';
 
 export async function sendOtpEmail(
   toEmail: string,
@@ -25,11 +25,21 @@ export async function sendOtpEmail(
     return false;
   }
 
-  const isVerification = purpose === 'email_verification';
-  const heading = isVerification ? 'تأكيد البريد الإلكتروني' : 'استعادة كلمة المرور';
-  const description = isVerification
-    ? 'استخدم الكود التالي لتأكيد بريدك الإلكتروني وتفعيل حسابك:'
-    : 'استخدم الكود التالي لإكمال عملية استعادة كلمة المرور:';
+  const copy: Record<EmailPurpose, { heading: string; description: string }> = {
+    email_verification: {
+      heading: 'تأكيد البريد الإلكتروني',
+      description: 'استخدم الكود التالي لتأكيد بريدك الإلكتروني وتفعيل حسابك:',
+    },
+    password_reset: {
+      heading: 'استعادة كلمة المرور',
+      description: 'استخدم الكود التالي لإكمال عملية استعادة كلمة المرور:',
+    },
+    login_2fa: {
+      heading: 'تأكيد تسجيل الدخول',
+      description: 'استخدم الكود التالي لإكمال تسجيل الدخول. كلمة المرور وحدها لا تكفي:',
+    },
+  };
+  const { heading, description } = copy[purpose];
 
   const transporter = nodemailer.createTransport({
     host,

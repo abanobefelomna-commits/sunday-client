@@ -121,6 +121,20 @@ export async function issueRefreshToken(userId: string): Promise<{ token: string
   return { token, expiresAt };
 }
 
+/**
+ * Deployment cut-off for cookie sessions. Once a deployment turns on the login
+ * second factor, sessions created before it were never challenged by that
+ * factor; refusing them forces one fresh, fully verified sign-in instead of
+ * letting an old cookie bypass the new requirement. Unset (the default) keeps
+ * every existing session valid.
+ */
+function sessionEpoch(): Date | null {
+  const raw = (process.env.SESSION_INVALID_BEFORE || '').trim();
+  if (!raw) return null;
+  const at = new Date(raw);
+  return Number.isNaN(at.getTime()) ? null : at;
+}
+
 export async function verifyAndRotateRefreshToken(
   rawToken: string,
 ): Promise<{ userId: string; churchId: string } | null> {
@@ -129,13 +143,15 @@ export async function verifyAndRotateRefreshToken(
 
   // Claim the token with a single conditional update. Two concurrent refreshes
   // cannot both succeed, because only one can flip revokedAt from NULL.
+  const epoch = sessionEpoch();
   const claimed = await queryOne<{ userId: string; churchId: string }>(
     `UPDATE "refresh_tokens"
      SET "revokedAt" = now()
      WHERE "tokenHash" = $1 AND "revokedAt" IS NULL AND "expiresAt" > now()
        AND "audience" = 'tenant' AND "churchId" = $2
+       ${epoch ? 'AND "createdAt" >= $3' : ''}
      RETURNING "userId", "churchId"`,
-    [tokenHash, tenant.churchId],
+    epoch ? [tokenHash, tenant.churchId, epoch] : [tokenHash, tenant.churchId],
   );
 
   if (claimed) {

@@ -28,6 +28,11 @@ import { findFirebaseUserId, linkFirebaseUser } from '@/src/server/firebase/iden
 import { secureFirstFirebaseLink } from '@/src/server/firebase/first-link';
 import { claimPendingClassLeadership } from '@/src/server/class-leader';
 import { emailVerificationAllowsSignIn } from '@/src/server/email-verification';
+import {
+  isLoginTwoFactorRequired,
+  issueLoginCode,
+  verifyLoginCode,
+} from '@/src/server/login-two-factor';
 
 /**
  * Exchange a Firebase ID token for the application's own session.
@@ -50,6 +55,8 @@ export async function POST(req: Request) {
 
   let body: {
     idToken?: string;
+    /** Second-factor code for the local account's email. */
+    code?: string;
     church?: string;
     churchSlug?: string;
     churchCode?: string;
@@ -172,6 +179,39 @@ export async function POST(req: Request) {
             },
             { status: 403 },
           );
+        }
+
+        // Same second factor as the password login: a Firebase email/password
+        // token is only the first factor. The code is sent to the local
+        // account's address, so a linked Firebase account cannot skip it.
+        if (isLoginTwoFactorRequired()) {
+          const code = typeof body.code === 'string' ? body.code.trim() : '';
+
+          if (!code) {
+            const sent = await issueLoginCode(user.id, user.email);
+            if (!sent) {
+              return serverError('تعذر إرسال كود التحقق الآن. حاول مرة أخرى بعد قليل.');
+            }
+            return NextResponse.json({
+              requiresTwoFactor: true,
+              email: user.email,
+              message: 'أرسلنا كود تحقق إلى بريدك الإلكتروني. أدخل الكود لإكمال الدخول.',
+              church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
+            });
+          }
+
+          const validation = await verifyLoginCode(user.id, code);
+          if (!validation.valid) {
+            return NextResponse.json(
+              {
+                error: 'two_factor_invalid',
+                message: validation.message ?? 'كود التحقق غير صحيح',
+                requiresTwoFactor: true,
+                email: user.email,
+              },
+              { status: 403 },
+            );
+          }
         }
 
         // First link by verified email. If the local account never verified

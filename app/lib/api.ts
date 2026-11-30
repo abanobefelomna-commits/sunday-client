@@ -503,12 +503,32 @@ async function request<T>(
 
 // ======================== AUTH ========================
 
+/**
+ * A correct password is only the first factor. The server replies with this
+ * challenge instead of a session until the emailed code is submitted.
+ */
+export interface TwoFactorChallenge {
+  requiresTwoFactor: true;
+  email: string;
+  message?: string;
+  church?: { id: string; slug: string; name: string };
+}
+
+export type LoginResult =
+  | { accessToken: string; user: AuthUser }
+  | TwoFactorChallenge;
+
+export function isTwoFactorChallenge(result: LoginResult): result is TwoFactorChallenge {
+  return (result as TwoFactorChallenge).requiresTwoFactor === true;
+}
+
 export async function loginUser(
   identifier: string,
   password: string,
   churchCode?: string,
   churchSlug?: string,
-): Promise<{ accessToken: string; user: AuthUser }> {
+  code?: string,
+): Promise<LoginResult> {
   const isEmail = identifier.includes('@');
   const church = churchSlug?.trim().toLowerCase() || undefined;
 
@@ -520,17 +540,21 @@ export async function loginUser(
     );
     const idToken = await signInWithFirebaseEmail(identifier, password);
     try {
-      const data = await request<{ accessToken: string; user: AuthUser }>(
+      const data = await request<LoginResult>(
         '/api/auth/firebase/session',
         {
           method: 'POST',
           body: JSON.stringify({
             idToken,
+            ...(code?.trim() ? { code: code.trim() } : {}),
             ...(church ? { church } : {}),
             ...(churchCode?.trim() ? { churchCode: churchCode.trim() } : {}),
           }),
         },
       );
+      if (isTwoFactorChallenge(data)) {
+        return data;
+      }
       setStoredAuth(data.accessToken, data.user);
       return data;
     } catch (error) {
@@ -545,17 +569,22 @@ export async function loginUser(
   const payload = {
     ...(isEmail ? { email: identifier } : { phone: identifier }),
     password,
+    ...(code?.trim() ? { code: code.trim() } : {}),
     ...(church ? { church } : {}),
     ...(churchCode?.trim() ? { churchCode: churchCode.trim() } : {}),
   };
 
-  const data = await request<{ accessToken: string; user: AuthUser }>(
+  const data = await request<LoginResult>(
     '/api/auth/login',
     {
       method: 'POST',
       body: JSON.stringify(payload),
     },
   );
+
+  if (isTwoFactorChallenge(data)) {
+    return data;
+  }
 
   setStoredAuth(data.accessToken, data.user);
   return data;

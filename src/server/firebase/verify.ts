@@ -27,8 +27,6 @@ export interface VerifiedFirebaseUser {
   emailVerified: boolean;
   displayName: string | null;
   signInProvider: string | null;
-  /** E.164 number proven by Firebase Phone Auth, when the token carries one. */
-  phoneNumber: string | null;
 }
 
 export class FirebaseTokenError extends Error {
@@ -49,7 +47,6 @@ function toVerifiedUser(payload: JWTPayload): VerifiedFirebaseUser {
     emailVerified: payload.email_verified === true,
     displayName: typeof payload.name === "string" ? payload.name : null,
     signInProvider: firebase?.sign_in_provider ?? null,
-    phoneNumber: typeof payload.phone_number === "string" ? payload.phone_number : null,
   };
 }
 

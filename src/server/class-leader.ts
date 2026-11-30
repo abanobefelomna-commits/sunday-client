@@ -5,8 +5,8 @@ import { claimClassLeadership } from './servants';
  * Claim the class-leadership slot recorded at registration.
  *
  * Registration records the intent, but the slot is taken only after the account
- * proves ownership of its email or phone. An unverified registration therefore
- * cannot block a class, and a verified leader still ends up leading it.
+ * proves ownership of its email. An unverified registration therefore cannot
+ * block a class, and a verified leader still ends up leading it.
  * Failures are non-fatal: an administrator can always assign the class.
  */
 export async function claimPendingClassLeadership(userId: string): Promise<boolean> {

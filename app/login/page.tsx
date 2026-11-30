@@ -8,6 +8,7 @@ import {
   clearStoredAuthAsync,
   getStoredToken,
   getStoredUser,
+  isTwoFactorChallenge,
   loginUser,
   resendVerificationEmail,
 } from "../lib/api";
@@ -15,7 +16,7 @@ import { safeNextPath } from "../lib/safe-next";
 import { toast } from "sonner";
 import { useI18n } from "../lib/app-i18n";
 import { FloatingLabelInput } from "../components/ui/FloatingInput";
-import { Languages, Lock, User, KeyRound, ArrowLeft, ArrowRight } from "lucide-react";
+import { Languages, Lock, User, KeyRound, ArrowLeft, ArrowRight, ShieldCheck } from "lucide-react";
 import { MotionInView } from "../components/motion";
 import {
   ChurchContextBar,
@@ -38,6 +39,9 @@ function LoginForm() {
   const [churchCode, setChurchCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [step, setStep] = useState<"credentials" | "code">("credentials");
+  const [code, setCode] = useState("");
+  const [otpEmail, setOtpEmail] = useState("");
   const searchParams = useSearchParams();
   const router = useRouter();
   const { t, locale, setLocale, direction } = useI18n();
@@ -59,6 +63,11 @@ function LoginForm() {
       return;
     }
 
+    if (step === "code" && !/^\d{6}$/.test(code.trim())) {
+      setError(t("login.twoFactorInvalid"));
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
@@ -68,7 +77,20 @@ function LoginForm() {
         password,
         churchCode,
         church.slug ?? undefined,
+        step === "code" ? code.trim() : undefined,
       );
+
+      // The password was accepted; the mailbox code is still missing. No token
+      // and no cookie exists at this point, so nothing is persisted.
+      if (isTwoFactorChallenge(res)) {
+        setStep("code");
+        setCode("");
+        setOtpEmail(res.email);
+        setLoading(false);
+        toast.info(res.message || t("login.twoFactorSent"));
+        return;
+      }
+
       const name = res.user.name || t("login.defaultUser");
       toast.success(t("login.welcome", { name }));
       window.location.href = nextDestination(searchParams.get("next"));
@@ -86,6 +108,14 @@ function LoginForm() {
             church.slug ?? null,
           ),
         );
+        return;
+      }
+
+      if (err instanceof ApiError && err.code === "two_factor_invalid") {
+        setError(err.message);
+        setCode("");
+        setLoading(false);
+        toast.error(err.message);
         return;
       }
 
@@ -147,6 +177,42 @@ function LoginForm() {
           {church.state === "none" && <ChooseChurchCard />}
 
           <form onSubmit={handleSubmit} className="text-start space-y-3">
+            {step === "code" ? (
+              <>
+                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {t("login.twoFactorDesc", { email: otpEmail })}
+                </p>
+                <FloatingLabelInput
+                  id="code"
+                  label={t("login.twoFactorCode")}
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  dir="ltr"
+                  maxLength={6}
+                  required
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  disabled={loading}
+                  startIcon={<ShieldCheck className="h-4 w-4" />}
+                />
+                <div className="pt-1 text-end">
+                  <button
+                    type="button"
+                    className="auth-accent-link text-xs sm:text-sm font-semibold hover:underline"
+                    disabled={loading}
+                    onClick={() => {
+                      setStep("credentials");
+                      setCode("");
+                      setError(null);
+                    }}
+                  >
+                    {t("login.twoFactorBack")}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
             <FloatingLabelInput
               id="identifier"
               label={t("login.identifier")}
@@ -196,6 +262,8 @@ function LoginForm() {
                 {t("login.forgot")}
               </Link>
             </div>
+              </>
+            )}
 
             {error && (
               <div
@@ -236,7 +304,7 @@ function LoginForm() {
                   <span>{t("login.submitting")}</span>
                 </>
               ) : (
-                <span>{t("login.submit")}</span>
+                <span>{step === "code" ? t("login.twoFactorSubmit") : t("login.submit")}</span>
               )}
             </button>
           </form>
