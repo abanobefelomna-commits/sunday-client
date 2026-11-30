@@ -6,6 +6,7 @@ import {
   type App,
 } from "firebase-admin/app";
 import { getAuth, type Auth } from "firebase-admin/auth";
+import { getMessaging, type Messaging } from "firebase-admin/messaging";
 import { FIREBASE_PROJECT_ID } from "../../lib/firebase/config";
 
 /**
@@ -24,7 +25,9 @@ const ADMIN_APP_NAME = "sunday-school-admin";
 const CACHE_KEY = "__ssFirebaseAdmin";
 
 interface AdminCache {
+  app: App;
   auth: Auth;
+  messaging: Messaging;
 }
 
 type AdminGlobal = typeof globalThis & { [CACHE_KEY]?: AdminCache };
@@ -136,14 +139,28 @@ function adminCache(): AdminCache {
   if (cached) return cached;
 
   const app = createAdminApp();
-  const created: AdminCache = { auth: getAuth(app) };
+  const created: AdminCache = {
+    app,
+    auth: getAuth(app),
+    messaging: getMessaging(app),
+  };
   adminGlobal[CACHE_KEY] = created;
   return created;
+}
+
+export function getFirebaseAdminApp(): App {
+  if (!isFirebaseAdminConfigured()) throw new FirebaseAdminNotConfiguredError();
+  return adminCache().app;
 }
 
 export function getFirebaseAdminAuth(): Auth {
   if (!isFirebaseAdminConfigured()) throw new FirebaseAdminNotConfiguredError();
   return adminCache().auth;
+}
+
+export function getFirebaseAdminMessaging(): Messaging {
+  if (!isFirebaseAdminConfigured()) throw new FirebaseAdminNotConfiguredError();
+  return adminCache().messaging;
 }
 
 

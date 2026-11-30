@@ -9,8 +9,19 @@ import {
 } from '@/src/server/auth';
 import { createOtp, verifyOtp } from '@/src/server/otp';
 import { sendVerificationEmail } from '@/src/server/email';
+import {
+  buildVerificationLink,
+  createEmailVerificationToken,
+  verifyEmailVerificationToken,
+} from '@/src/server/email-verification';
 import { syncServantFromUser } from '@/src/server/servants';
-import { badRequest, serverError, getAccessContext } from '@/src/server/middleware';
+import {
+  badRequest,
+  forbidden,
+  serverError,
+  getAccessContext,
+  getAuthUser,
+} from '@/src/server/middleware';
 import { applyTenantCookie, withResolvedTenant } from '@/src/server/tenant/route';
 import {
   getRequestIp,
@@ -19,6 +30,16 @@ import {
   requireSameOrigin,
 } from '@/src/server/security';
 
+function resolveOrigin(req: Request): string {
+  const originHeader = req.headers.get('origin');
+  if (originHeader) return originHeader;
+  try {
+    return new URL(req.url).origin;
+  } catch {
+    return 'http://localhost:3000';
+  }
+}
+
 export async function POST(req: Request) {
   const originError = requireSameOrigin(req);
   if (originError) return originError;
@@ -26,6 +47,7 @@ export async function POST(req: Request) {
   let body: {
     email?: string;
     code?: string;
+    token?: string;
     action?: string;
     church?: string;
     churchSlug?: string;
@@ -37,12 +59,13 @@ export async function POST(req: Request) {
   }
 
   const rawEmail = String(body.email || '').trim();
-  const email = normalizeEmail(rawEmail);
+  const email = rawEmail ? normalizeEmail(rawEmail) : '';
   const code = String(body.code || '').trim();
+  const linkToken = String(body.token || '').trim();
   const action = String(body.action || '').trim().toLowerCase();
   const explicitSlug = (body.church || body.churchSlug || '').trim().toLowerCase() || null;
 
-  if (!email) {
+  if (!email && !linkToken) {
     return badRequest('البريد الإلكتروني مطلوب');
   }
 
@@ -51,9 +74,18 @@ export async function POST(req: Request) {
   return withResolvedTenant(req, explicitSlug, async (_req, tenant) => {
     try {
       // -----------------------------------------------------------------------
-      // Resend verification code
+      // Resend verification code & link
       // -----------------------------------------------------------------------
       if (action === 'resend') {
+        if (!email) {
+          return badRequest('البريد الإلكتروني مطلوب');
+        }
+
+        const auth = await getAuthUser(req);
+        if (auth?.email && normalizeEmail(auth.email) !== email) {
+          return forbidden('لا يمكنك إعادة إرسال تأكيد لبريد مستخدم آخر');
+        }
+
         const resendLimit = rateLimit(`resend-verify:${ip}:${email}`, 3, 10 * 60);
         if (!resendLimit.allowed) {
           return rateLimitedResponse(resendLimit.retryAfterSeconds);
@@ -67,26 +99,61 @@ export async function POST(req: Request) {
 
         if (unverifiedUser && !unverifiedUser.emailVerified) {
           const { code: newCode } = await createOtp(unverifiedUser.id, 'email_verification');
-          await sendVerificationEmail(unverifiedUser.email, newCode);
+          const { token } = await createEmailVerificationToken({
+            userId: unverifiedUser.id,
+            email: unverifiedUser.email,
+            churchId: tenant.churchId,
+          });
+          const verificationUrl = buildVerificationLink(
+            resolveOrigin(req),
+            token,
+            tenant.slug,
+          );
+          await sendVerificationEmail(unverifiedUser.email, newCode, { verificationUrl });
         }
 
         // Generic response to avoid account enumeration
         return NextResponse.json({
           success: true,
-          message: 'إذا كان الحساب مسجلاً وبحاجة إلى تأكيد، تم إرسال رمز تحقق جديد إلى بريدك الإلكتروني.',
+          message: 'إذا كان الحساب مسجلاً وبحاجة إلى تأكيد، تم إرسال رمز ورابط تحقق جديد إلى بريدك الإلكتروني.',
         });
       }
 
       // -----------------------------------------------------------------------
-      // Verify email with 6-digit OTP
+      // Verify email with signed link token OR 6-digit OTP
       // -----------------------------------------------------------------------
-      const verifyLimit = rateLimit(`verify-email:${ip}:${email}`, 10, 15 * 60);
+      const rateKey = email ? `verify-email:${ip}:${email}` : `verify-email:${ip}:token`;
+      const verifyLimit = rateLimit(rateKey, 10, 15 * 60);
       if (!verifyLimit.allowed) {
         return rateLimitedResponse(verifyLimit.retryAfterSeconds);
       }
 
-      if (!code) {
+      let targetEmail = email;
+      let verifiedUserIdFromToken: string | null = null;
+
+      if (linkToken) {
+        const tokenCheck = await verifyEmailVerificationToken(linkToken, tenant.churchId);
+        if (!tokenCheck.valid) {
+          if (tokenCheck.reason === 'expired') {
+            return badRequest('انتهت صلاحية رابط التأكيد، اطلب رابطًا جديدًا');
+          }
+          if (tokenCheck.reason === 'already_used') {
+            return badRequest('تم استخدام رابط التأكيد مسبقًا أو انتهت صلاحيته');
+          }
+          return badRequest('رابط تأكيد البريد الإلكتروني غير صالح');
+        }
+        if (targetEmail && targetEmail !== tokenCheck.email) {
+          return forbidden('رابط التأكيد لا يطابق هذا البريد الإلكتروني');
+        }
+        targetEmail = tokenCheck.email;
+        verifiedUserIdFromToken = tokenCheck.userId;
+      } else if (!code) {
         return badRequest('رمز التحقق مطلوب');
+      }
+
+      const auth = await getAuthUser(req);
+      if (auth?.email && normalizeEmail(auth.email) !== targetEmail) {
+        return forbidden('لا يمكنك تأكيد بريد مستخدم آخر');
       }
 
       const user = await queryOne<{
@@ -105,10 +172,10 @@ export async function POST(req: Request) {
          FROM "users"
          WHERE lower("email") = $1
          LIMIT 1`,
-        [email],
+        [targetEmail],
       );
 
-      if (!user) {
+      if (!user || (verifiedUserIdFromToken && user.id !== verifiedUserIdFromToken)) {
         return badRequest('البريد الإلكتروني أو رمز التحقق غير صالح');
       }
 
@@ -116,12 +183,14 @@ export async function POST(req: Request) {
         return badRequest('تم تأكيد الحساب بالفعل، يمكنك تسجيل الدخول مباشرة');
       }
 
-      const otpResult = await verifyOtp(user.id, code, 'email_verification');
-      if (!otpResult.valid) {
-        return badRequest(otpResult.message || 'رمز التحقق غير صحيح');
+      if (!linkToken) {
+        const otpResult = await verifyOtp(user.id, code, 'email_verification');
+        if (!otpResult.valid) {
+          return badRequest(otpResult.message || 'رمز التحقق غير صحيح');
+        }
       }
 
-      // Activate user account
+      // Activate user account and mark email verified
       const activatedUser = await queryOne<{
         id: string;
         name: string;
@@ -131,13 +200,14 @@ export async function POST(req: Request) {
         servantRole: string | null;
         grades: string[];
         avatar: string | null;
+        emailVerified: boolean;
       }>(
         `UPDATE "users"
          SET "emailVerified" = true,
              "isActive" = true,
              "updatedAt" = now()
          WHERE "id" = $1
-         RETURNING "id", "name", "email", "phone", "role", "servantRole", "grades", "avatar"`,
+         RETURNING "id", "name", "email", "phone", "role", "servantRole", "grades", "avatar", "emailVerified"`,
         [user.id],
       );
 
@@ -145,9 +215,6 @@ export async function POST(req: Request) {
         return serverError('فشل تفعيل الحساب');
       }
 
-      // Sync the servant record and establish an unambiguous userId link.
-      // A conflicting legacy phone/email must not block an already verified
-      // account from signing in; an administrator can resolve the duplicate.
       try {
         await syncServantFromUser({
           userId: activatedUser.id,
@@ -171,10 +238,7 @@ export async function POST(req: Request) {
         tid: tenant.churchId,
       };
       const access = await getAccessContext(payload);
-
-      // Sign tokens and set cookies
       const accessToken = await signAccessToken(payload);
-
       const refreshToken = await issueRefreshToken(activatedUser.id);
 
       const res = NextResponse.json({

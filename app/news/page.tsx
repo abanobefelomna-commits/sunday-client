@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import Link from "next/link";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
 import {
@@ -359,12 +360,22 @@ export default function NewsPage() {
                   <div className="px-4 py-2">
                     {item.title && (
                       <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">
-                        {item.title}
+                        <Link href={`/news/${item.id}`} className="hover:text-blue-600 dark:hover:text-blue-400 transition">
+                          {item.title}
+                        </Link>
                       </h3>
                     )}
                     <p className="text-sm sm:text-base text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed font-normal">
                       {item.content}
                     </p>
+                    <div className="mt-2">
+                      <Link
+                        href={`/news/${item.id}`}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline"
+                      >
+                        {t("newsDetail.readMore")}
+                      </Link>
+                    </div>
                   </div>
 
                   {/* Post Media (Facebook Style Full Width Image) */}

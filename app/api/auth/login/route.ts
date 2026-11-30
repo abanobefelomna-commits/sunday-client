@@ -76,11 +76,12 @@ export async function POST(req: Request) {
         avatar: string | null;
         password: string;
         isActive: boolean;
+        emailVerified: boolean;
       }>(
         isEmail
-          ? `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive"
+          ? `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive", "emailVerified"
              FROM "users" WHERE lower("email") = $1 LIMIT 1`
-          : `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive"
+          : `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive", "emailVerified"
              FROM "users" WHERE "phone" = $1 LIMIT 1`,
         [identifier],
       );

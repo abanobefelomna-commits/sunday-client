@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
 import { getStoredToken } from "../lib/api";
+import { useI18n } from "../lib/app-i18n";
 
 type ClassRow = {
   id: string;
@@ -35,6 +36,7 @@ type HistoryRow = {
 };
 
 export default function PromotionPage() {
+  const { t, number, direction } = useI18n();
   const [classes, setClasses] = useState<ClassRow[]>([]);
   const [children, setChildren] = useState<ChildRow[]>([]);
   const [history, setHistory] = useState<HistoryRow[]>([]);
@@ -63,16 +65,16 @@ export default function PromotionPage() {
         history?: HistoryRow[];
         message?: string;
       };
-      if (!response.ok) throw new Error(body.message || "تعذر جلب بيانات الترقية");
+      if (!response.ok) throw new Error(body.message || t("promotion.loadError"));
       setClasses(body.classes || []);
       setHistory(body.history || []);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر جلب بيانات الترقية");
+      setError(err instanceof Error ? err.message : t("promotion.loadError"));
     } finally {
       setLoading(false);
     }
-  }, [authHeaders]);
+  }, [authHeaders, t]);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -96,14 +98,14 @@ export default function PromotionPage() {
           children?: ChildRow[];
           message?: string;
         };
-        if (!response.ok) throw new Error(body.message || "تعذر جلب أطفال الفصل");
+        if (!response.ok) throw new Error(body.message || t("promotion.loadChildrenError"));
         setChildren(body.children || []);
         setSelected(new Set());
       } catch (err) {
-        toast.error(err instanceof Error ? err.message : "تعذر جلب أطفال الفصل");
+        toast.error(err instanceof Error ? err.message : t("promotion.loadChildrenError"));
       }
     },
-    [authHeaders],
+    [authHeaders, t],
   );
 
   useEffect(() => {
@@ -135,15 +137,15 @@ export default function PromotionPage() {
 
   const submit = async () => {
     if (!academicYear.trim()) {
-      toast.error("اكتب العام الدراسي");
+      toast.error(t("promotion.academicYear"));
       return;
     }
     if (!toClassId) {
-      toast.error("اختر الفصل المستقبل");
+      toast.error(t("promotion.pickToError"));
       return;
     }
     if (selectedChildren.length === 0) {
-      toast.error("اختر طفلًا واحدًا على الأقل");
+      toast.error(t("promotion.pickChildError"));
       return;
     }
 
@@ -161,36 +163,38 @@ export default function PromotionPage() {
         }),
       });
       const body = (await response.json()) as { message?: string };
-      if (!response.ok) throw new Error(body.message || "تعذر تنفيذ الترقية");
-      toast.success(body.message || "تمت الترقية بنجاح");
+      if (!response.ok) throw new Error(body.message || t("promotion.failed"));
+      toast.success(body.message || t("promotion.success", { count: number(selectedChildren.length) }));
       setSelected(new Set());
       await loadBase();
       if (fromClassId) await loadChildren(fromClassId);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذر تنفيذ الترقية");
+      toast.error(err instanceof Error ? err.message : t("promotion.failed"));
     } finally {
       setSaving(false);
     }
   };
 
   const destinationClass = classes.find((item) => item.id === toClassId) || null;
+  const backArrow = direction === "rtl" ? "→" : "←";
+  const flowArrow = direction === "rtl" ? "←" : "→";
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-32">
       <AppHeader />
       <main className="pg">
         <Link href="/classes" className="hint inline-block mb-1">
-          ← العودة إلى الفصول
+          {backArrow} {t("promotion.backToClasses")}
         </Link>
 
         <div className="card">
           <div className="ch">
             <div>
               <h1 className="text-xl font-extrabold text-slate-900 dark:text-slate-100">
-                ترقية الفصول السنوية
+                {t("promotion.title")}
               </h1>
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                اختر الأطفال ثم الفصل المستقبل. تبقى سجلات الحضور السابقة محفوظة.
+                {t("promotion.subtitle")}
               </p>
             </div>
           </div>
@@ -202,20 +206,20 @@ export default function PromotionPage() {
           )}
 
           {loading ? (
-            <div className="text-center py-10 text-slate-400">جارٍ التحميل...</div>
+            <div className="text-center py-10 text-slate-400">{t("common.loading")}</div>
           ) : (
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="fld">
                   <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    من الفصل
+                    {t("promotion.fromClass")}
                   </label>
                   <select
                     value={fromClassId}
                     onChange={(event) => setFromClassId(event.target.value)}
                     className="h-12 rounded-xl border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60"
                   >
-                    <option value="">اختر الفصل الحالي</option>
+                    <option value="">{t("promotion.fromPlaceholder")}</option>
                     {classes.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.name}
@@ -226,14 +230,14 @@ export default function PromotionPage() {
 
                 <div className="fld">
                   <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    إلى الفصل
+                    {t("promotion.toClass")}
                   </label>
                   <select
                     value={toClassId}
                     onChange={(event) => setToClassId(event.target.value)}
                     className="h-12 rounded-xl border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60"
                   >
-                    <option value="">اختر الفصل المستقبل</option>
+                    <option value="">{t("promotion.toPlaceholder")}</option>
                     {classes
                       .filter((item) => item.id !== fromClassId)
                       .map((item) => (
@@ -247,12 +251,12 @@ export default function PromotionPage() {
 
               <div className="fld">
                 <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  العام الدراسي
+                  {t("promotion.academicYear")}
                 </label>
                 <input
                   value={academicYear}
                   onChange={(event) => setAcademicYear(event.target.value)}
-                  placeholder="مثال: 2026/2027"
+                  placeholder={t("promotion.academicYearPlaceholder")}
                   className="h-12 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 px-3 text-sm"
                 />
               </div>
@@ -261,17 +265,17 @@ export default function PromotionPage() {
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-3">
                   <div className="flex items-center justify-between mb-2">
                     <b className="text-sm text-slate-800 dark:text-slate-100">
-                      أطفال الفصل ({children.length})
+                      {t("promotion.classChildren", { count: number(children.length) })}
                     </b>
                     <button type="button" onClick={toggleAll} className="btn ghost sm">
                       {selected.size === children.length && children.length > 0
-                        ? "إلغاء الكل"
-                        : "تحديد الكل"}
+                        ? t("promotion.deselectAll")
+                        : t("promotion.selectAll")}
                     </button>
                   </div>
                   {children.length === 0 ? (
                     <p className="text-sm text-slate-400 text-center py-6">
-                      لا يوجد أطفال في هذا الفصل.
+                      {t("promotion.noChildren")}
                     </p>
                   ) : (
                     <div className="space-y-1.5 max-h-72 overflow-auto">
@@ -299,20 +303,20 @@ export default function PromotionPage() {
               {selectedChildren.length > 0 && (
                 <div className="rounded-2xl border border-blue-200 dark:border-blue-900/60 bg-blue-50/60 dark:bg-blue-950/20 p-3">
                   <b className="block text-sm text-blue-800 dark:text-blue-200 mb-1">
-                    معاينة الترقية ({selectedChildren.length})
+                    {t("promotion.previewTitle", { count: number(selectedChildren.length) })}
                   </b>
                   <p className="text-xs text-blue-700 dark:text-blue-300 mb-2">
                     {destinationClass
-                      ? `إلى: ${destinationClass.name}`
-                      : "اختر الفصل المستقبل لعرض المعاينة"}
+                      ? t("promotion.previewTo", { name: destinationClass.name })
+                      : t("promotion.previewPickTo")}
                   </p>
                   <ul className="text-xs space-y-1 max-h-40 overflow-auto">
                     {selectedChildren.map((child) => (
                       <li key={child.id} className="flex justify-between gap-2">
                         <span>{child.name}</span>
                         <span className="text-blue-700 dark:text-blue-300">
-                          {child.className || "بدون فصل"}
-                          {destinationClass ? ` ← ${destinationClass.name}` : ""}
+                          {child.className || t("promotion.noClass")}
+                          {destinationClass ? ` ${flowArrow} ${destinationClass.name}` : ""}
                         </span>
                       </li>
                     ))}
@@ -326,7 +330,7 @@ export default function PromotionPage() {
                 disabled={saving || selectedChildren.length === 0 || !toClassId}
                 className="btn big w-full"
               >
-                {saving ? "جارٍ تنفيذ الترقية..." : "تأكيد الترقية"}
+                {saving ? t("promotion.submitting") : t("promotion.submit")}
               </button>
             </div>
           )}
@@ -336,18 +340,18 @@ export default function PromotionPage() {
           <div className="card">
             <div className="ch">
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                سجل الترقيات
+                {t("promotion.historyTitle")}
               </h2>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="text-right text-xs text-slate-500">
-                    <th className="py-2">الطفل</th>
-                    <th className="py-2">من</th>
-                    <th className="py-2">إلى</th>
-                    <th className="py-2">العام</th>
-                    <th className="py-2">بواسطة</th>
+                  <tr className="text-start text-xs text-slate-500">
+                    <th className="py-2 text-start">{t("promotion.colChild")}</th>
+                    <th className="py-2 text-start">{t("promotion.colFrom")}</th>
+                    <th className="py-2 text-start">{t("promotion.colTo")}</th>
+                    <th className="py-2 text-start">{t("promotion.colYear")}</th>
+                    <th className="py-2 text-start">{t("promotion.colBy")}</th>
                   </tr>
                 </thead>
                 <tbody>

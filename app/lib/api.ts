@@ -787,6 +787,10 @@ export async function getNews(
   return request(`/api/news?${params.toString()}`, { cache: 'no-store' });
 }
 
+export async function getNewsItem(id: string): Promise<NewsItem> {
+  return request(`/api/news/${encodeURIComponent(id)}`, { cache: 'no-store' });
+}
+
 export async function createNews(
   data: {
     content: string;

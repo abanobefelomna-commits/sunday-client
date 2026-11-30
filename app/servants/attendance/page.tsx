@@ -7,6 +7,7 @@ import AppHeader from "../../components/AppHeader";
 import BottomNav from "../../components/BottomNav";
 import { getClass, getStoredToken, type ClassItem } from "../../lib/api";
 import { shiftIso, todayIso } from "../../lib/format";
+import { useI18n, type AppMessageKey } from "../../lib/app-i18n";
 
 type Status = "present" | "absent" | "late" | "excused";
 
@@ -40,18 +41,18 @@ type ServantStat = {
 
 const EMPTY_SUMMARY: Summary = { total: 0, present: 0, absent: 0, late: 0, excused: 0 };
 
-const STATUSES: Array<{ value: Status; label: string; className: string }> = [
-  { value: "present", label: "حاضر", className: "bg-emerald-600 text-white" },
-  { value: "absent", label: "غائب", className: "bg-red-600 text-white" },
-  { value: "late", label: "متأخر", className: "bg-amber-500 text-white" },
-  { value: "excused", label: "بعذر", className: "bg-violet-600 text-white" },
+const STATUSES: Array<{ value: Status; labelKey: AppMessageKey; className: string }> = [
+  { value: "present", labelKey: "attendance.present", className: "bg-emerald-600 text-white" },
+  { value: "absent", labelKey: "attendance.absent", className: "bg-red-600 text-white" },
+  { value: "late", labelKey: "attendance.late", className: "bg-amber-500 text-white" },
+  { value: "excused", labelKey: "attendance.excused", className: "bg-violet-600 text-white" },
 ];
 
-const STATUS_LABELS: Record<Status, string> = {
-  present: "حاضر",
-  absent: "غائب",
-  late: "متأخر",
-  excused: "بعذر",
+const STATUS_KEYS: Record<Status, AppMessageKey> = {
+  present: "attendance.present",
+  absent: "attendance.absent",
+  late: "attendance.late",
+  excused: "attendance.excused",
 };
 
 const STATUS_TEXT: Record<Status, string> = {
@@ -67,6 +68,7 @@ function attendanceRate(stat: ServantStat): number {
 }
 
 export default function ServantAttendancePage() {
+  const { t, number, direction } = useI18n();
   const [classId, setClassId] = useState("");
   const [classData, setClassData] = useState<ClassItem | null>(null);
   const [date, setDate] = useState(todayIso());
@@ -101,7 +103,7 @@ export default function ServantAttendancePage() {
           if (active) setClassData(data);
         })
         .catch((err: unknown) => {
-          if (active) setError(err instanceof Error ? err.message : "تعذر جلب الفصل");
+          if (active) setError(err instanceof Error ? err.message : t("servantsAttendance.loadFailed"));
         })
         .finally(() => {
           if (active) setLoading(false);
@@ -111,7 +113,7 @@ export default function ServantAttendancePage() {
       active = false;
       cancelAnimationFrame(frame);
     };
-  }, [classId]);
+  }, [classId, t]);
 
   const loadAttendance = useCallback(async () => {
     if (!classId) return;
@@ -125,15 +127,15 @@ export default function ServantAttendancePage() {
         data?: AttendanceRow[];
         message?: string;
       };
-      if (!response.ok) throw new Error(body.message || "تعذر جلب سجلات الحضور");
+      if (!response.ok) throw new Error(body.message || t("servantsAttendance.loadFailed"));
       const next: Record<string, AttendanceRow> = {};
       for (const row of body.data || []) next[row.servantId] = row;
       setRecords(next);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "تعذر جلب سجلات الحضور");
+      setError(err instanceof Error ? err.message : t("servantsAttendance.loadFailed"));
     }
-  }, [classId, date]);
+  }, [classId, date, t]);
 
   useEffect(() => {
     void Promise.resolve().then(() => loadAttendance());
@@ -159,16 +161,16 @@ export default function ServantAttendancePage() {
         byServant?: ServantStat[];
         message?: string;
       };
-      if (!response.ok) throw new Error(body.message || "تعذر جلب سجل الحضور");
+      if (!response.ok) throw new Error(body.message || t("servantsAttendance.historyFailed"));
       setHistoryRows(body.data || []);
       setHistorySummary(body.summary || EMPTY_SUMMARY);
       setByServant(body.byServant || []);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "تعذر جلب سجل الحضور");
+      toast.error(err instanceof Error ? err.message : t("servantsAttendance.historyFailed"));
     } finally {
       setHistoryLoading(false);
     }
-  }, [classId, historyFrom, historyTo]);
+  }, [classId, historyFrom, historyTo, t]);
 
   useEffect(() => {
     void Promise.resolve().then(() => loadHistory());
@@ -219,34 +221,37 @@ export default function ServantAttendancePage() {
         ),
       });
       const body = (await response.json().catch(() => ({}))) as { message?: string };
-      if (!response.ok) throw new Error(body.message || "تعذر حفظ الحضور");
-      toast.success("تم حفظ الحضور");
+      if (!response.ok) throw new Error(body.message || t("servantsAttendance.saveFailed"));
+      const servantName = servants.find((s) => s.id === servantId)?.name || "";
+      toast.success(t("servantsAttendance.saved", { status: t(STATUS_KEYS[status]), name: servantName }));
       await loadAttendance();
       await loadHistory();
     } catch (err) {
       setRecords(previous);
-      toast.error(err instanceof Error ? err.message : "تعذر حفظ الحضور");
+      toast.error(err instanceof Error ? err.message : t("servantsAttendance.saveFailed"));
     } finally {
       setSavingId(null);
     }
   };
+
+  const backArrow = direction === "rtl" ? "→" : "←";
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-32">
       <AppHeader />
       <main className="pg">
         <Link href={classId ? `/classes/${classId}` : "/classes"} className="hint inline-block mb-1">
-          ← العودة إلى الفصل
+          {backArrow} {t("servantsAttendance.backToClass")}
         </Link>
 
         <div className="card">
           <div className="ch">
             <div>
               <h1 className="text-xl font-extrabold text-slate-900 dark:text-slate-100">
-                حضور الخدام
+                {t("servantsAttendance.title")}
               </h1>
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                {classData?.name || "اختر فصلًا من صفحة الفصل"}
+                {classData?.name || t("servantsAttendance.subtitle")}
               </p>
             </div>
             <input
@@ -254,7 +259,7 @@ export default function ServantAttendancePage() {
               value={date}
               onChange={(event) => setDate(event.target.value)}
               className="h-11 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/60 px-3 text-sm"
-              aria-label="تاريخ الحضور"
+              aria-label={t("servantsAttendance.dateLabel")}
             />
           </div>
 
@@ -266,25 +271,25 @@ export default function ServantAttendancePage() {
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4 text-center">
             {[
-              { label: "حاضر", value: counts.present, color: "text-emerald-600" },
-              { label: "غائب", value: counts.absent, color: "text-red-600" },
-              { label: "متأخر", value: counts.late, color: "text-amber-600" },
-              { label: "بعذر", value: counts.excused, color: "text-violet-600" },
-              { label: "لم يُسجّل", value: counts.pending, color: "text-slate-500" },
+              { label: t("attendance.present"), value: counts.present, color: "text-emerald-600" },
+              { label: t("attendance.absent"), value: counts.absent, color: "text-red-600" },
+              { label: t("attendance.late"), value: counts.late, color: "text-amber-600" },
+              { label: t("attendance.excused"), value: counts.excused, color: "text-violet-600" },
+              { label: t("servantsAttendance.pending"), value: counts.pending, color: "text-slate-500" },
             ].map((item) => (
               <div key={item.label} className="rounded-xl bg-slate-50 dark:bg-slate-800/40 p-2">
-                <span className={`block text-lg font-extrabold ${item.color}`}>{item.value}</span>
+                <span className={`block text-lg font-extrabold ${item.color}`}>{number(item.value)}</span>
                 <span className="text-xs text-slate-500">{item.label}</span>
               </div>
             ))}
           </div>
 
           {loading ? (
-            <div className="text-center py-10 text-slate-400">جارٍ التحميل...</div>
+            <div className="text-center py-10 text-slate-400">{t("common.loading")}</div>
           ) : !classId ? (
-            <div className="text-center py-10 text-slate-400">اختر فصلًا من صفحة الفصل أولًا.</div>
+            <div className="text-center py-10 text-slate-400">{t("servantsAttendance.chooseClass")}</div>
           ) : servants.length === 0 ? (
-            <div className="text-center py-10 text-slate-400">لا يوجد خدام معيّنون لهذا الفصل.</div>
+            <div className="text-center py-10 text-slate-400">{t("servantsAttendance.noServants")}</div>
           ) : (
             <div className="space-y-2">
               {servants.map((servant) => {
@@ -304,7 +309,7 @@ export default function ServantAttendancePage() {
                     <div className="min-w-0 flex-1">
                       <b className="text-slate-900 dark:text-slate-100">{servant.name}</b>
                       <span className="block text-xs text-slate-500">
-                        {isLeader ? "قائد الفصل" : servant.role}
+                        {isLeader ? t("servantsAttendance.classLeader") : servant.role}
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
@@ -320,7 +325,7 @@ export default function ServantAttendancePage() {
                               : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
                           } disabled:opacity-60`}
                         >
-                          {status.label}
+                          {t(status.labelKey)}
                         </button>
                       ))}
                     </div>
@@ -335,10 +340,10 @@ export default function ServantAttendancePage() {
           <div className="ch">
             <div>
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-                سجل وإحصاءات الحضور
+                {t("servantsAttendance.historyTitle")}
               </h2>
               <p className="text-sm text-slate-500 dark:text-slate-400">
-                احتساب الحضور والغياب خلال الفترة المحددة.
+                {t("servantsAttendance.historySubtitle")}
               </p>
             </div>
           </div>
@@ -346,7 +351,7 @@ export default function ServantAttendancePage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
             <div className="fld">
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                من تاريخ
+                {t("servantsAttendance.fromDate")}
               </label>
               <input
                 type="date"
@@ -357,7 +362,7 @@ export default function ServantAttendancePage() {
             </div>
             <div className="fld">
               <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                إلى تاريخ
+                {t("servantsAttendance.toDate")}
               </label>
               <input
                 type="date"
@@ -370,41 +375,41 @@ export default function ServantAttendancePage() {
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 mb-4 text-center">
             {[
-              { label: "إجمالي السجلات", value: historySummary.total, color: "text-slate-700 dark:text-slate-200" },
-              { label: "حاضر", value: historySummary.present, color: "text-emerald-600" },
-              { label: "غائب", value: historySummary.absent, color: "text-red-600" },
-              { label: "متأخر", value: historySummary.late, color: "text-amber-600" },
-              { label: "بعذر", value: historySummary.excused, color: "text-violet-600" },
+              { label: t("servantsAttendance.totalRecords"), value: historySummary.total, color: "text-slate-700 dark:text-slate-200" },
+              { label: t("attendance.present"), value: historySummary.present, color: "text-emerald-600" },
+              { label: t("attendance.absent"), value: historySummary.absent, color: "text-red-600" },
+              { label: t("attendance.late"), value: historySummary.late, color: "text-amber-600" },
+              { label: t("attendance.excused"), value: historySummary.excused, color: "text-violet-600" },
             ].map((item) => (
               <div key={item.label} className="rounded-xl bg-slate-50 dark:bg-slate-800/40 p-2">
-                <span className={`block text-lg font-extrabold ${item.color}`}>{item.value}</span>
+                <span className={`block text-lg font-extrabold ${item.color}`}>{number(item.value)}</span>
                 <span className="text-xs text-slate-500">{item.label}</span>
               </div>
             ))}
           </div>
 
           {historyLoading ? (
-            <div className="text-center py-8 text-slate-400">جارٍ تحميل السجل...</div>
+            <div className="text-center py-8 text-slate-400">{t("servantsAttendance.loadingHistory")}</div>
           ) : (
             <>
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto mb-4">
                 <table className="w-full text-sm min-w-[36rem]">
                   <thead>
-                    <tr className="text-right text-xs text-slate-500 bg-slate-50 dark:bg-slate-800/40">
-                      <th className="px-3 py-2">الخادم</th>
-                      <th className="px-3 py-2">السجلات</th>
-                      <th className="px-3 py-2">حاضر</th>
-                      <th className="px-3 py-2">غائب</th>
-                      <th className="px-3 py-2">متأخر</th>
-                      <th className="px-3 py-2">بعذر</th>
-                      <th className="px-3 py-2">نسبة الحضور</th>
+                    <tr className="text-start text-xs text-slate-500 bg-slate-50 dark:bg-slate-800/40">
+                      <th className="px-3 py-2 text-start">{t("servantsAttendance.colServant")}</th>
+                      <th className="px-3 py-2 text-start">{t("servantsAttendance.colRecords")}</th>
+                      <th className="px-3 py-2 text-start">{t("attendance.present")}</th>
+                      <th className="px-3 py-2 text-start">{t("attendance.absent")}</th>
+                      <th className="px-3 py-2 text-start">{t("attendance.late")}</th>
+                      <th className="px-3 py-2 text-start">{t("attendance.excused")}</th>
+                      <th className="px-3 py-2 text-start">{t("servantsAttendance.colRate")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {byServant.length === 0 ? (
                       <tr>
                         <td colSpan={7} className="px-3 py-6 text-center text-slate-400">
-                          لا توجد سجلات في هذه الفترة.
+                          {t("servantsAttendance.noRecords")}
                         </td>
                       </tr>
                     ) : (
@@ -413,12 +418,12 @@ export default function ServantAttendancePage() {
                           <td className="px-3 py-2 font-semibold text-slate-800 dark:text-slate-100">
                             {stat.servantName}
                           </td>
-                          <td className="px-3 py-2">{stat.total}</td>
-                          <td className="px-3 py-2 text-emerald-600">{stat.present}</td>
-                          <td className="px-3 py-2 text-red-600">{stat.absent}</td>
-                          <td className="px-3 py-2 text-amber-600">{stat.late}</td>
-                          <td className="px-3 py-2 text-violet-600">{stat.excused}</td>
-                          <td className="px-3 py-2 font-bold">{attendanceRate(stat)}%</td>
+                          <td className="px-3 py-2">{number(stat.total)}</td>
+                          <td className="px-3 py-2 text-emerald-600">{number(stat.present)}</td>
+                          <td className="px-3 py-2 text-red-600">{number(stat.absent)}</td>
+                          <td className="px-3 py-2 text-amber-600">{number(stat.late)}</td>
+                          <td className="px-3 py-2 text-violet-600">{number(stat.excused)}</td>
+                          <td className="px-3 py-2 font-bold">{number(attendanceRate(stat))}%</td>
                         </tr>
                       ))
                     )}
@@ -427,23 +432,23 @@ export default function ServantAttendancePage() {
               </div>
 
               <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100 mb-2">
-                آخر السجلات
+                {t("servantsAttendance.recentTitle")}
               </h3>
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
                 <table className="w-full text-sm min-w-[32rem]">
                   <thead>
-                    <tr className="text-right text-xs text-slate-500 bg-slate-50 dark:bg-slate-800/40">
-                      <th className="px-3 py-2">التاريخ</th>
-                      <th className="px-3 py-2">الخادم</th>
-                      <th className="px-3 py-2">الحالة</th>
-                      <th className="px-3 py-2">سجّلها</th>
+                    <tr className="text-start text-xs text-slate-500 bg-slate-50 dark:bg-slate-800/40">
+                      <th className="px-3 py-2 text-start">{t("servantsAttendance.colDate")}</th>
+                      <th className="px-3 py-2 text-start">{t("servantsAttendance.colServant")}</th>
+                      <th className="px-3 py-2 text-start">{t("servantsAttendance.colStatus")}</th>
+                      <th className="px-3 py-2 text-start">{t("servantsAttendance.colRecordedBy")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {historyRows.length === 0 ? (
                       <tr>
                         <td colSpan={4} className="px-3 py-6 text-center text-slate-400">
-                          لا توجد سجلات في هذه الفترة.
+                          {t("servantsAttendance.noRecords")}
                         </td>
                       </tr>
                     ) : (
@@ -454,7 +459,7 @@ export default function ServantAttendancePage() {
                           </td>
                           <td className="px-3 py-2 font-semibold">{row.servant.name}</td>
                           <td className={`px-3 py-2 font-bold ${STATUS_TEXT[row.status]}`}>
-                            {STATUS_LABELS[row.status]}
+                            {t(STATUS_KEYS[row.status])}
                           </td>
                           <td className="px-3 py-2 text-slate-500">
                             {row.recordedByName || "—"}

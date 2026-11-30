@@ -10,6 +10,8 @@ import {
   passwordPolicyMessageKey,
 } from "../lib/password-policy";
 import { useI18n, type AppMessageKey } from "../lib/app-i18n";
+import { FloatingLabelInput } from "../components/ui/FloatingInput";
+import { ArrowLeft, ArrowRight, KeyRound, Languages, Lock, Mail } from "lucide-react";
 import { ChurchContextBar, useChurchContext } from "../components/auth/ChurchContextBar";
 import { withChurchParam } from "../lib/church-context";
 
@@ -104,10 +106,10 @@ function ResetPasswordForm() {
           </Link>
         </>
       ) : (
-        <form onSubmit={handleSubmit} className="f text-start">
-          <label htmlFor="email">{t("register.email")}</label>
-          <input
+        <form onSubmit={handleSubmit} className="text-start space-y-3">
+          <FloatingLabelInput
             id="email"
+            label={t("register.email")}
             type="email"
             required
             autoComplete="email"
@@ -115,26 +117,27 @@ function ResetPasswordForm() {
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             disabled={loading}
+            startIcon={<Mail className="h-4 w-4" />}
           />
 
-          <label htmlFor="code">{t("reset.codeLabel")}</label>
-          <input
+          <FloatingLabelInput
             id="code"
+            label={t("reset.codeLabel")}
             type="text"
             inputMode="numeric"
             maxLength={6}
             required
             dir="ltr"
-            placeholder="000000"
-            className="text-center text-3xl tracking-widest font-mono font-bold"
+            className="text-center tracking-widest font-mono font-bold"
             value={code}
             onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
             disabled={loading}
+            startIcon={<KeyRound className="h-4 w-4" />}
           />
 
-          <label htmlFor="password">{t("reset.newPasswordLabel")}</label>
-          <input
+          <FloatingLabelInput
             id="password"
+            label={t("reset.newPasswordLabel")}
             type="password"
             required
             minLength={PASSWORD_MIN_LENGTH}
@@ -142,11 +145,13 @@ function ResetPasswordForm() {
             value={password}
             onChange={(event) => setPassword(event.target.value)}
             disabled={loading}
+            showPasswordToggle
+            startIcon={<Lock className="h-4 w-4" />}
           />
 
-          <label htmlFor="confirmPassword">{t("reset.confirmLabel")}</label>
-          <input
+          <FloatingLabelInput
             id="confirmPassword"
+            label={t("reset.confirmLabel")}
             type="password"
             required
             minLength={PASSWORD_MIN_LENGTH}
@@ -154,13 +159,19 @@ function ResetPasswordForm() {
             value={confirmPassword}
             onChange={(event) => setConfirmPassword(event.target.value)}
             disabled={loading}
+            showPasswordToggle
+            startIcon={<Lock className="h-4 w-4" />}
           />
 
-          {error && <p className="msg err mt-3 text-center">{error}</p>}
+          {error && (
+            <p role="alert" className="msg err mt-3 text-center">
+              {error}
+            </p>
+          )}
 
           <button
             type="submit"
-            className="btn big w-full mt-6"
+            className="btn big w-full mt-4"
             disabled={loading || code.length !== 6}
           >
             {loading ? t("reset.changing") : t("reset.saveNew")}
@@ -182,7 +193,7 @@ function ResetPasswordForm() {
       )}
 
       <Link
-        href="/login"
+        href={withChurchParam("/login", church.slug)}
         className="inline-block mt-6 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
       >
         {t("auth.backToLogin")}
@@ -192,19 +203,36 @@ function ResetPasswordForm() {
 }
 
 export default function ResetPasswordPage() {
-  const { t } = useI18n();
+  const { t, locale, setLocale, direction } = useI18n();
+  const BackIcon = direction === "rtl" ? ArrowRight : ArrowLeft;
 
   return (
-    <div className="auth-page relative min-h-screen grid place-items-center p-4">
-      <div className="absolute top-6 left-6 z-20 flex items-center gap-3">
-        <Link href="/" className="btn ghost sm">
-          {t("common.backHome")}
+    <div className="auth-page relative min-h-screen grid place-items-center p-4 sm:p-6">
+      <header className="absolute top-4 sm:top-6 inset-x-4 sm:inset-x-8 z-20 flex items-center justify-between pointer-events-auto">
+        <Link
+          href="/"
+          className="btn ghost sm inline-flex items-center gap-2 backdrop-blur-md bg-white/60 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800/60"
+        >
+          <BackIcon className="h-4 w-4" aria-hidden="true" />
+          <span>{t("common.backHome")}</span>
         </Link>
-      </div>
 
-      <Suspense fallback={<div className="text-center py-10">{t("common.loading")}</div>}>
-        <ResetPasswordForm />
-      </Suspense>
+        <button
+          type="button"
+          onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
+          className="btn ghost sm inline-flex items-center gap-1.5 backdrop-blur-md bg-white/60 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800/60"
+          aria-label={locale === "ar" ? "Switch to English" : "التبديل إلى العربية"}
+        >
+          <Languages className="h-4 w-4" aria-hidden="true" />
+          <span className="font-semibold text-xs">{locale === "ar" ? "English" : "العربية"}</span>
+        </button>
+      </header>
+
+      <div className="w-full max-w-md z-10 my-14">
+        <Suspense fallback={<div className="text-center py-10">{t("common.loading")}</div>}>
+          <ResetPasswordForm />
+        </Suspense>
+      </div>
     </div>
   );
 }

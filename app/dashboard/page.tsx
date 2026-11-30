@@ -477,7 +477,7 @@ export default function DashboardPage() {
               {news.length > 0 ? (
                 <div className="stack-sm">
                   {news.map((item) => (
-                    <Link key={item.id} href="/news" className="listrow">
+                    <Link key={item.id} href={`/news/${item.id}`} className="listrow">
                       <span className="avatar-md" aria-hidden="true">
                         📰
                       </span>

@@ -1,4 +1,6 @@
 import { query, queryOne } from './db';
+import { getTenantContext } from './tenant/context';
+import { sendToUsersInternal } from './notifications/fcm';
 
 export type NotificationType =
   | 'follow_up_assigned'
@@ -165,6 +167,7 @@ export async function notifyFollowUpStakeholders(input: {
   }
 
   let created = 0;
+  const pushRecipients: string[] = [];
   for (const userId of recipients) {
     const inserted = await createNotification({
       userId,
@@ -175,8 +178,34 @@ export async function notifyFollowUpStakeholders(input: {
       entityId: input.followUpId,
       dedupeKey: input.dedupeKey,
     });
-    if (inserted) created += 1;
+    if (inserted) {
+      created += 1;
+      pushRecipients.push(userId);
+    }
   }
+
+  const tenant = getTenantContext();
+  if (tenant && pushRecipients.length > 0) {
+    try {
+      await sendToUsersInternal(
+        pushRecipients,
+        tenant.churchId,
+        {
+          title: 'تحديث في متابعة افتقاد',
+          body: 'لديك إشعار جديد بخصوص متابعة افتقاد.',
+          link: `/follow-ups/${input.followUpId}`,
+          data: { type: input.type, entityType: 'follow_up', entityId: input.followUpId },
+        },
+        {
+          dedupeKey: `fcm:${input.dedupeKey}`,
+          eventType: input.type,
+        },
+      );
+    } catch (pushError) {
+      console.warn('[notifications] Follow-up push skipped:', pushError);
+    }
+  }
+
   return created;
 }
 
@@ -190,6 +219,9 @@ export async function notifyAttendanceAlert(input: {
 }): Promise<number> {
   const recipients = await classUserIds(input.classId);
   let created = 0;
+  const pushRecipients: string[] = [];
+  const dedupeKey = `attendance-absent:${input.childId}:${input.date}`;
+
   for (const userId of recipients) {
     const inserted = await createNotification({
       userId,
@@ -198,9 +230,36 @@ export async function notifyAttendanceAlert(input: {
       body: `تم تسجيل غياب في ${input.date}، ليصبح إجمالي الغياب ${input.absences} مرة خلال الفترة (الحد المفعّل: ${input.threshold}).`,
       entityType: 'child',
       entityId: input.childId,
-      dedupeKey: `attendance-absent:${input.childId}:${input.date}`,
+      dedupeKey,
     });
-    if (inserted) created += 1;
+    if (inserted) {
+      created += 1;
+      pushRecipients.push(userId);
+    }
   }
+
+  const tenant = getTenantContext();
+  if (tenant && pushRecipients.length > 0) {
+    try {
+      // Do not include child's name or personal details in external push relays.
+      await sendToUsersInternal(
+        pushRecipients,
+        tenant.churchId,
+        {
+          title: 'تنبيه حضور جديد',
+          body: 'يوجد تنبيه حضور جديد في فصلك يحتاج إلى متابعة.',
+          link: '/follow-ups',
+          data: { type: 'attendance_alert', entityType: 'class', entityId: input.classId },
+        },
+        {
+          dedupeKey: `fcm:${dedupeKey}`,
+          eventType: 'attendance_alert',
+        },
+      );
+    } catch (pushError) {
+      console.warn('[notifications] Attendance push skipped:', pushError);
+    }
+  }
+
   return created;
 }

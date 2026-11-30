@@ -10,6 +10,8 @@ import {
   unauthorized,
 } from '@/src/server/middleware';
 import { processUploadedImage, UploadValidationError } from '@/src/server/upload';
+import { requireTenantContext } from '@/src/server/tenant/context';
+import { sendToChurch } from '@/src/server/notifications/fcm';
 
 async function GETHandler(req: Request) {
   try {
@@ -159,7 +161,11 @@ async function POSTHandler(req: Request) {
       }
     }
 
-    const created = await queryOne(
+    const created = await queryOne<{
+      id: string;
+      title: string | null;
+      content: string;
+    }>(
       `INSERT INTO "news" (
          "id", "title", "content", "image", "isPinned", "authorName", "authorRole", "authorId", "createdAt", "updatedAt"
        )
@@ -167,6 +173,25 @@ async function POSTHandler(req: Request) {
        RETURNING *`,
       [title, content, imageUrl, isPinned, authorName, authorRole, authorId],
     );
+
+    if (created?.id) {
+      try {
+        const tenant = requireTenantContext();
+        await sendToChurch(
+          tenant.churchId,
+          {
+            title: created.title?.trim() || 'خبر جديد في مدارس الأحد',
+            body: created.content.trim().slice(0, 180),
+            link: `/news/${created.id}`,
+            data: { type: 'news', newsId: created.id },
+          },
+          access,
+          { dedupeKey: `news:${created.id}`, eventType: 'news_published' },
+        );
+      } catch (pushError) {
+        console.warn('News push notification skipped:', pushError);
+      }
+    }
 
     return jsonResponse(created, 201);
   } catch (error: unknown) {

@@ -70,6 +70,8 @@
 html {
   scroll-behavior: smooth;
   scroll-padding-top: env(safe-area-inset-top, 0px);
+  overflow-x: clip;
+  max-width: 100%;
 }
 
 body {
@@ -80,14 +82,19 @@ body {
   line-height: 1.8;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
+  overflow-x: clip;
+  max-width: 100%;
 }
 
-/* Background ambient glow */
+/* Coptic Orthodox ambient backdrop: calm ivory/navy glow + subtle Coptic cross lattice */
 body.in-app {
-  background:
-    radial-gradient(60% 45% at 92% -8%, color-mix(in srgb, var(--pri) 14%, transparent), transparent),
-    radial-gradient(45% 35% at 5% 30%, color-mix(in srgb, #e8a317 8%, transparent), transparent),
-    var(--bg);
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(58% 42% at 92% -6%, color-mix(in srgb, var(--pri) 11%, transparent), transparent),
+    radial-gradient(46% 34% at 6% 24%, color-mix(in srgb, #c9973b 9%, transparent), transparent),
+    radial-gradient(40% 30% at 80% 85%, color-mix(in srgb, var(--accent) 7%, transparent), transparent),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cg fill='none' stroke='%239b7b3e' stroke-opacity='0.065' stroke-width='1'%3E%3Cpath d='M32 14v36M14 32h36'/%3E%3Ccircle cx='32' cy='32' r='6'/%3E%3Cpath d='M28 14h8M28 50h8M14 28v8M50 28v8'/%3E%3C/g%3E%3C/svg%3E");
+  background-attachment: fixed;
 }
 
 a {
@@ -339,13 +346,14 @@ h1.hero-title {
   }
 }
 
-/* Auth screens */
+/* Auth screens — Coptic Orthodox sanctuary atmosphere */
 .auth-page {
   isolation: isolate;
-  background:
-    radial-gradient(ellipse at 12% 18%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 32%),
-    radial-gradient(ellipse at 88% 78%, color-mix(in srgb, var(--pri) 13%, transparent), transparent 38%),
-    var(--bg);
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(ellipse at 12% 18%, color-mix(in srgb, #c9973b 16%, transparent), transparent 36%),
+    radial-gradient(ellipse at 88% 78%, color-mix(in srgb, var(--pri) 14%, transparent), transparent 40%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='72' height='72' viewBox='0 0 72 72'%3E%3Cg fill='none' stroke='%239b7b3e' stroke-opacity='0.06' stroke-width='1'%3E%3Cpath d='M36 16v40M16 36h40'/%3E%3Ccircle cx='36' cy='36' r='7'/%3E%3C/g%3E%3C/svg%3E");
 }
 
 .auth-page::before,
@@ -3142,4 +3150,63 @@ table.data tbody tr:hover { background: color-mix(in srgb, var(--pri) 4%, transp
   border-radius: 8px;
   object-fit: cover;
   border: 1px solid var(--line);
+}
+
+/* Mobile-first overflow & touch target safeguards (320px - 1440px) */
+.pg > * {
+  min-width: 0;
+}
+
+.coptic-motif-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.coptic-motif-card::after {
+  content: "";
+  position: absolute;
+  inset-block-start: -18px;
+  inset-inline-end: -18px;
+  width: 96px;
+  height: 96px;
+  pointer-events: none;
+  opacity: 0.08;
+  background-repeat: no-repeat;
+  background-size: contain;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none' stroke='%23c5963e' stroke-width='2.5'%3E%3Cpath d='M32 8v48M8 32h48'/%3E%3Ccircle cx='32' cy='32' r='10'/%3E%3Cpath d='M26 8h12M26 56h12M8 26v12M56 26v12'/%3E%3C/svg%3E");
+}
+
+@media (max-width: 640px) {
+  .pg {
+    padding-inline: 12px;
+    padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .bible-widget-root {
+    inset-inline-end: 12px !important;
+    bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .fab {
+    width: 48px;
+    height: 48px;
+  }
+
+  .fi {
+    font-size: 1.25rem;
+  }
+
+  .btn,
+  .ib {
+    min-height: 40px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-page::before,
+  .auth-page::after,
+  .auth-card,
+  .fr {
+    animation: none !important;
+  }
 }

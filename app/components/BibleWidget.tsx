@@ -1,7 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useI18n } from "../lib/app-i18n";
+
+const HIDDEN_ROUTES = [
+  "/",
+  "/churches",
+  "/join",
+  "/login",
+  "/register",
+  "/forgot-password",
+  "/reset-password",
+  "/verify-otp",
+  "/verify-email",
+  "/assistant",
+  "/privacy",
+  "/terms",
+];
 
 const VERSE_KEYS = [1, 2, 3, 4, 5, 6, 7] as const;
 
@@ -16,7 +32,13 @@ type DragState = {
 const VIEWPORT_MARGIN = 8;
 
 export default function BibleWidget() {
+  const pathname = usePathname();
   const { t } = useI18n();
+  const isHiddenRoute =
+    !pathname ||
+    HIDDEN_ROUTES.some((route) =>
+      route === "/" ? pathname === "/" : pathname === route || pathname.startsWith(`${route}/`),
+    );
   const [isOpen, setIsOpen] = useState(false);
   const [index, setIndex] = useState(0);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -130,6 +152,8 @@ export default function BibleWidget() {
   };
 
   const verseNumber = VERSE_KEYS[index];
+
+  if (isHiddenRoute) return null;
 
   return (
     <div

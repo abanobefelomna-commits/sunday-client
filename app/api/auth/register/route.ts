@@ -307,11 +307,12 @@ export async function POST(req: Request) {
         servantRole: string | null;
         grades: string[];
         avatar: string | null;
+        emailVerified: boolean;
       }>(
         `INSERT INTO "users"
            ("id", "name", "email", "emailVerified", "isActive", "phone", "password", "role", "servantRole", "grades", "firebaseUid", "createdAt", "updatedAt")
          VALUES (uuid_generate_v4(), $1, $2, $8, true, $3, $4, $5, $6, $7::users_grades_enum[], $9, now(), now())
-         RETURNING "id", "name", "email", "phone", "role", "servantRole", "grades", "avatar"`,
+         RETURNING "id", "name", "email", "phone", "role", "servantRole", "grades", "avatar", "emailVerified"`,
         [
           name,
           email,
