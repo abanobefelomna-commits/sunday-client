@@ -17,6 +17,8 @@ import {
   rateLimitedResponse,
   requireSameOrigin,
 } from '@/src/server/security';
+import { emailVerificationAllowsSignIn } from '@/src/server/email-verification';
+import { claimPendingClassLeadership } from '@/src/server/class-leader';
 
 export async function POST(req: Request) {
   const originError = requireSameOrigin(req);
@@ -76,11 +78,13 @@ export async function POST(req: Request) {
         avatar: string | null;
         password: string;
         isActive: boolean;
+        emailVerified: boolean;
+        createdAt: string | Date;
       }>(
         isEmail
-          ? `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive"
+          ? `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive", "emailVerified", "createdAt"
              FROM "users" WHERE lower("email") = $1 LIMIT 1`
-          : `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive"
+          : `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive", "emailVerified", "createdAt"
              FROM "users" WHERE "phone" = $1 LIMIT 1`,
         [identifier],
       );
@@ -96,6 +100,36 @@ export async function POST(req: Request) {
 
       if (!user.isActive) {
         return unauthorized('بيانات الدخول غير صحيحة');
+      }
+
+      // Email verification is the primary proof of mailbox ownership. The
+      // password was correct, so a specific code is safe to return: it tells the
+      // client to send the user to the verification page instead of the app.
+      if (
+        !emailVerificationAllowsSignIn({
+          emailVerified: user.emailVerified,
+          createdAt: user.createdAt,
+        })
+      ) {
+        return NextResponse.json(
+          {
+            error: 'email_not_verified',
+            message:
+              'أكّد بريدك الإلكتروني أولًا. أرسلنا كودًا إلى بريدك، ويمكنك طلب كود جديد من صفحة التأكيد.',
+            email: user.email,
+          },
+          { status: 403 },
+        );
+      }
+
+      // The pending class leadership is completed once the account is allowed
+      // to sign in. This also covers deployments that do not enforce email
+      // verification and legacy accounts that never pass a verification route;
+      // the helper only fills an empty slot in the account's own church.
+      try {
+        await claimPendingClassLeadership(user.id);
+      } catch (claimError) {
+        console.warn('[login] leadership claim skipped:', claimError);
       }
 
       const { password: _pw, isActive: _active, ...safeUser } = user;

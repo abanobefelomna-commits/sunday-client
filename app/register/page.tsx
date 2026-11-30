@@ -196,6 +196,18 @@ export default function RegisterPage() {
         churchSlug: churchSlug || requestedChurchSlug || church.slug || undefined,
       });
 
+      // The account exists but has no session until the email is confirmed.
+      if (result.requiresEmailVerification) {
+        toast.success(t("register.verificationSent"));
+        router.push(
+          withChurchParam(
+            `/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}`,
+            church.slug || churchSlug || requestedChurchSlug || null,
+          ),
+        );
+        return;
+      }
+
       if (!result.accessToken || !result.user) {
         throw new Error(t("register.sessionFailed"));
       }

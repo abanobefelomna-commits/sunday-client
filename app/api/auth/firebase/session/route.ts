@@ -26,6 +26,8 @@ import {
 import { verifyFirebaseIdToken } from '@/src/server/firebase/verify';
 import { findFirebaseUserId, linkFirebaseUser } from '@/src/server/firebase/identities';
 import { secureFirstFirebaseLink } from '@/src/server/firebase/first-link';
+import { claimPendingClassLeadership } from '@/src/server/class-leader';
+import { emailVerificationAllowsSignIn } from '@/src/server/email-verification';
 
 /**
  * Exchange a Firebase ID token for the application's own session.
@@ -97,7 +99,7 @@ export async function POST(req: Request) {
     explicitSlug,
     async (_req, tenant) => {
       try {
-        const columns = `"id", "name", "email", "phone", "role", "grades", "avatar", "isActive", "emailVerified"`;
+        const columns = `"id", "name", "email", "phone", "role", "grades", "avatar", "isActive", "emailVerified", "createdAt"`;
         type LocalUser = {
           id: string;
           name: string;
@@ -108,6 +110,7 @@ export async function POST(req: Request) {
           avatar: string | null;
           isActive: boolean;
           emailVerified: boolean;
+          createdAt: string | Date;
         };
 
         const linkedUserId = await findFirebaseUserId(firebaseUser.uid);
@@ -150,6 +153,27 @@ export async function POST(req: Request) {
           return unauthorized('بيانات الدخول غير صحيحة');
         }
 
+        // A Firebase email/password sign-in does not by itself prove mailbox
+        // ownership: Firebase lets unverified accounts sign in. A session is
+        // issued only after the address is proven, either by the app's own code
+        // or by Firebase's verification email (email_verified in the token).
+        const mailboxProven = user.emailVerified || firebaseUser.emailVerified;
+        if (
+          !emailVerificationAllowsSignIn({
+            emailVerified: mailboxProven,
+            createdAt: user.createdAt,
+          })
+        ) {
+          return NextResponse.json(
+            {
+              error: 'email_not_verified',
+              message: 'أكّد بريدك الإلكتروني أولًا من الرابط أو الكود المرسل إليك.',
+              email: user.email,
+            },
+            { status: 403 },
+          );
+        }
+
         // First link by verified email. If the local account never verified
         // its email, the row may belong to someone who registered the address
         // before the real owner signed in. Revoke the existing sessions and
@@ -180,6 +204,17 @@ export async function POST(req: Request) {
               error instanceof Error ? error.name : 'UnknownError',
             );
             return serverError('حدث خطأ أثناء تسجيل الدخول');
+          }
+        }
+
+        // A class leader takes the leadership slot only once the mailbox is
+        // proven. Repeats are harmless: the helper refuses when the servant
+        // already leads a class.
+        if (mailboxProven) {
+          try {
+            await claimPendingClassLeadership(user.id);
+          } catch (claimError) {
+            console.warn('[firebase-session] leadership claim skipped:', claimError);
           }
         }
 

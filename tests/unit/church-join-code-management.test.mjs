@@ -70,6 +70,13 @@ test('join and role codes are checked centrally and privileged roles have no gra
   assert.match(registerPage, /sessionStorage\.removeItem\("churchJoinCode"\)/);
   assert.match(registerPage, /churchSlug: churchSlug \|\| requestedChurchSlug/);
   assert.match(registerPage, /router\.push\("\/dashboard"\)/);
-  assert.doesNotMatch(registerPage, /verify-email\?email=/);
+  // An account that still has to prove its mailbox is routed to the
+  // verification page; the dashboard push stays for verified accounts.
+  assert.match(registerPage, /\/verify-email\?email=/);
+  assert.ok(
+    registerPage.search(/\/verify-email\?email=/) <
+      registerPage.search(/router\.push\("\/dashboard"\)/),
+    'the verification branch must come before the dashboard redirect',
+  );
 });
 

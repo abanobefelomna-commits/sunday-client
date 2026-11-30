@@ -20,10 +20,14 @@ import {
 } from '@/src/server/middleware';
 import { verifyFirebaseIdToken, type VerifiedFirebaseUser } from '@/src/server/firebase/verify';
 import { findFirebaseUserId } from '@/src/server/firebase/identities';
-import { claimClassLeadership, syncServantFromUser } from '@/src/server/servants';
+import { syncServantFromUser } from '@/src/server/servants';
 import { ensureDefaultClasses } from '@/src/server/classes';
 import { applyTenantCookie, withResolvedTenant } from '@/src/server/tenant/route';
 import { hostIdentifiesTenant } from '@/src/server/tenant/resolve';
+import {
+  isEmailVerificationRequired,
+  issueEmailVerificationCode,
+} from '@/src/server/email-verification';
 import {
   getRequestIp,
   rateLimit,
@@ -296,8 +300,9 @@ export async function POST(req: Request) {
         }
       }
 
-      // Activate immediately but keep emailVerified=false until the user proves
-      // mailbox access through the password-reset code flow.
+      // The row exists but stays unverified until the user proves mailbox
+      // ownership. The gate below decides whether a session is issued;
+      // emailVerified mirrors Firebase's claim when one is present.
       const user = await queryOne<{
         id: string;
         name: string;
@@ -368,16 +373,29 @@ export async function POST(req: Request) {
         }
       };
 
-      if (classLeaderTarget) {
-        if (syncFailed || !servantRecord) {
-          await rollbackRegistration();
-          return serverError('تعذر استكمال تسجيل قائد الفصل. حاول مرة أخرى.');
-        }
-        const claimed = await claimClassLeadership(servantRecord.id, classLeaderTarget.id);
-        if (!claimed) {
-          await rollbackRegistration();
-          return conflict('تم تعيين قائد لهذا الفصل بالفعل');
-        }
+      // The leadership slot is claimed only after the account proves ownership
+      // of its email or phone (see claimPendingClassLeadership), so an
+      // unverified registration can never block a class.
+      if (classLeaderTarget && (syncFailed || !servantRecord)) {
+        await rollbackRegistration();
+        return serverError('تعذر استكمال تسجيل قائد الفصل. حاول مرة أخرى.');
+      }
+
+      // Email verification gate: an unverified account must not receive a
+      // session, otherwise anyone could register an address they do not own and
+      // use the account. A code is sent now; the account signs in only after the
+      // mailbox is proven (by this code, or by Firebase's own verification).
+      if (isEmailVerificationRequired() && !(firebaseUser?.emailVerified ?? false)) {
+        const sent = await issueEmailVerificationCode(user.id, user.email);
+        const pending = NextResponse.json({
+          requiresEmailVerification: true,
+          email: user.email,
+          verificationEmailSent: sent,
+          message:
+            'تم إنشاء الحساب. أكّد بريدك الإلكتروني بالكود المرسل إليك ثم سجّل الدخول.',
+          church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
+        });
+        return applyTenantCookie(pending, tenant.slug);
       }
 
       // Issue tokens and log the user in immediately.

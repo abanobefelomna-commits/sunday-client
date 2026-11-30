@@ -10,6 +10,7 @@ import {
 import { createOtp, verifyOtp } from '@/src/server/otp';
 import { sendVerificationEmail } from '@/src/server/email';
 import { syncServantFromUser } from '@/src/server/servants';
+import { claimPendingClassLeadership } from '@/src/server/class-leader';
 import { badRequest, serverError, getAccessContext } from '@/src/server/middleware';
 import { applyTenantCookie, withResolvedTenant } from '@/src/server/tenant/route';
 import {
@@ -161,6 +162,14 @@ export async function POST(req: Request) {
         });
       } catch (syncError) {
         console.error('Servant sync after email verification failed:', syncError);
+      }
+
+      // A class leader takes the leadership slot only now that the mailbox is
+      // proven. A failed claim never blocks the account from signing in.
+      try {
+        await claimPendingClassLeadership(activatedUser.id);
+      } catch (claimError) {
+        console.warn('[verify-email] leadership claim skipped:', claimError);
       }
 
       const payload = {

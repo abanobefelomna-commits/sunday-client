@@ -2,8 +2,15 @@
 
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { clearStoredAuthAsync, getStoredToken, getStoredUser, loginUser } from "../lib/api";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  ApiError,
+  clearStoredAuthAsync,
+  getStoredToken,
+  getStoredUser,
+  loginUser,
+  resendVerificationEmail,
+} from "../lib/api";
 import { safeNextPath } from "../lib/safe-next";
 import { toast } from "sonner";
 import { useI18n } from "../lib/app-i18n";
@@ -32,6 +39,7 @@ function LoginForm() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const searchParams = useSearchParams();
+  const router = useRouter();
   const { t, locale, setLocale, direction } = useI18n();
   const church = useChurchContext();
 
@@ -65,6 +73,22 @@ function LoginForm() {
       toast.success(t("login.welcome", { name }));
       window.location.href = nextDestination(searchParams.get("next"));
     } catch (err: unknown) {
+      // The credentials were correct but the mailbox is not proven yet: send a
+      // fresh code and route to the verification page instead of the app.
+      if (err instanceof ApiError && err.code === "email_not_verified") {
+        const email =
+          typeof err.data.email === "string" ? err.data.email : identifier.trim().toLowerCase();
+        toast.error(err.message);
+        void resendVerificationEmail(email, church.slug ?? undefined).catch(() => null);
+        router.push(
+          withChurchParam(
+            `/verify-email?email=${encodeURIComponent(email)}`,
+            church.slug ?? null,
+          ),
+        );
+        return;
+      }
+
       const msg = err instanceof Error ? err.message : t("login.failed");
       setError(msg);
       toast.error(msg);

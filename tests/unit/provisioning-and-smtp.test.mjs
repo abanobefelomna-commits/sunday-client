@@ -49,7 +49,7 @@ test('new church registration starts provisioning immediately and keeps the cron
   assert.match(read('app/api/super-admin/provision/route.ts'), /process\.env\.CRON_SECRET/);
 });
 
-test('register route activates the account without sending email verification', () => {
+test('register route defers class leadership until the mailbox is proven', () => {
   const route = read('app/api/auth/register/route.ts');
 
   assert.match(route, /VALUES \(uuid_generate_v4\(\), \$1, \$2, \$8, true/);
@@ -58,7 +58,11 @@ test('register route activates the account without sending email verification', 
   assert.doesNotMatch(route, /sendVerificationEmail|createOtp/);
   // Guards registration may roll back a half-provisioned class-leader account.
   assert.match(route, /const rollbackRegistration = async \(\) => \{/);
-  assert.match(route, /claimClassLeadership/);
+  // The leadership slot is claimed only after the account proves ownership of
+  // its email or phone, so an unverified registration cannot block a class.
+  assert.doesNotMatch(route, /claimClassLeadership\(/);
+  assert.match(read('src/server/class-leader.ts'), /claimClassLeadership\(servant\.id, candidates\[0\]\.id\)/);
+  assert.match(read('app/api/auth/verify-email/route.ts'), /claimPendingClassLeadership\(activatedUser\.id\)/);
 });
 
 test('register route validates church code length before DB query', () => {
