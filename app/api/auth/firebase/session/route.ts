@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
-import { query, queryOne } from '@/src/server/db';
+import { randomBytes } from 'crypto';
+import { query, queryOne, transaction } from '@/src/server/db';
 import {
+  hashPassword,
   issueRefreshToken,
   normalizeEmail,
   refreshCookie,
@@ -23,6 +25,7 @@ import {
 } from '@/src/server/security';
 import { verifyFirebaseIdToken } from '@/src/server/firebase/verify';
 import { findFirebaseUserId, linkFirebaseUser } from '@/src/server/firebase/identities';
+import { secureFirstFirebaseLink } from '@/src/server/firebase/first-link';
 
 /**
  * Exchange a Firebase ID token for the application's own session.
@@ -120,10 +123,21 @@ export async function POST(req: Request) {
             return unauthorized('هذا الحساب لم يعد موجودًا. تواصل مع مسؤول الكنيسة.');
           }
         } else if (firebaseUser.email && firebaseUser.emailVerified) {
-          user = await queryOne<LocalUser>(
-            `SELECT ${columns} FROM "users" WHERE lower("email") = $1 LIMIT 1`,
+          // `users` has a case-insensitive unique index (UQ_users_email_ci), so
+          // at most one row can match. A fixed order plus an explicit ambiguity
+          // check keeps the result deterministic even on a damaged database.
+          const matches = await query<LocalUser>(
+            `SELECT ${columns} FROM "users" WHERE lower("email") = $1
+             ORDER BY "createdAt" ASC, "id" ASC LIMIT 2`,
             [normalizeEmail(firebaseUser.email)],
           );
+          if (matches.length > 1) {
+            console.warn('[firebase-session] ambiguous email match refused');
+            return unauthorized(
+              'لا يوجد حساب مطابق في هذه الكنيسة. أكمل التسجيل أولًا أو تواصل مع مسؤول الكنيسة.',
+            );
+          }
+          user = matches[0] ?? null;
         }
 
         if (!user) {
@@ -134,6 +148,39 @@ export async function POST(req: Request) {
 
         if (!user.isActive) {
           return unauthorized('بيانات الدخول غير صحيحة');
+        }
+
+        // First link by verified email. If the local account never verified
+        // its email, the row may belong to someone who registered the address
+        // before the real owner signed in. Revoke the existing sessions and
+        // poison the local password before linking, so the registrant's
+        // password cannot be used afterwards. See first-link.ts.
+        let firstLinkNeutralized = false;
+        if (!linkedUserId) {
+          try {
+            const secured = await secureFirstFirebaseLink(
+              {
+                userId: user.id,
+                churchId: tenant.churchId,
+                localEmailVerified: user.emailVerified,
+                firebaseEmailVerified: firebaseUser.emailVerified,
+              },
+              {
+                transaction,
+                hashPassword,
+                randomSecret: () => randomBytes(32).toString('hex'),
+              },
+            );
+            firstLinkNeutralized = secured.neutralized;
+          } catch (error) {
+            // Never continue a first link that could not be secured: the old
+            // password would stay valid. Keep the message generic.
+            console.error(
+              '[firebase-session] first-link hardening failed:',
+              error instanceof Error ? error.name : 'UnknownError',
+            );
+            return serverError('حدث خطأ أثناء تسجيل الدخول');
+          }
         }
 
         const payload = {
@@ -153,7 +200,11 @@ export async function POST(req: Request) {
         // Email verification state comes from the verified ID token only.
         try {
           if (!linkedUserId) await linkFirebaseUser(user.id, firebaseUser.uid);
-          if (firebaseUser.emailVerified && !user.emailVerified) {
+          if (
+            !firstLinkNeutralized &&
+            firebaseUser.emailVerified &&
+            !user.emailVerified
+          ) {
             await query(
               `UPDATE "users" SET "emailVerified" = true, "updatedAt" = now() WHERE "id" = $1`,
               [user.id],
