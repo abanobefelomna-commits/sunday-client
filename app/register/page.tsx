@@ -13,6 +13,11 @@ import { User, Mail, Phone, Lock, Languages, ArrowLeft, ArrowRight, KeyRound } f
 import { useI18n, type AppMessageKey } from "../lib/app-i18n";
 import { FloatingLabelInput } from "../components/ui/FloatingInput";
 import { MotionInView } from "../components/motion";
+import {
+  ChurchContextBar,
+  useChurchContext,
+} from "../components/auth/ChurchContextBar";
+import { withChurchParam } from "../lib/church-context";
 
 const GRADE_OPTIONS: Array<{ value: string; key: AppMessageKey }> = [
   { value: "first", key: "grade.first" },
@@ -48,6 +53,7 @@ export default function RegisterPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { t, locale, setLocale, direction } = useI18n();
+  const church = useChurchContext();
 
   const isPrivilegedRole = PRIVILEGED_ROLES.has(servantRole);
   // Without a church invitation code the servant joins as a plain servant and
@@ -187,7 +193,7 @@ export default function RegisterPage() {
         roleCode: isPrivilegedRole ? roleCode.trim() : undefined,
         grades: needsGrade ? [grade] : [],
         churchCode: churchCode.trim() || undefined,
-        churchSlug: churchSlug || requestedChurchSlug || undefined,
+        churchSlug: churchSlug || requestedChurchSlug || church.slug || undefined,
       });
 
       if (!result.accessToken || !result.user) {
@@ -236,6 +242,7 @@ export default function RegisterPage() {
 
       <MotionInView className="w-full max-w-lg z-10 my-auto py-8">
         <div className="auth-card w-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-800/90 rounded-3xl p-7 sm:p-10 shadow-2xl">
+          <ChurchContextBar context={church} />
           <div className="text-start mb-6">
             <div className="flex items-center gap-2 mb-2">
               <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold tracking-wide text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/60 dark:border-indigo-800/60">
@@ -498,7 +505,13 @@ export default function RegisterPage() {
 
             <p className="hint text-center mt-6 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
               {t("register.haveAccount")}{" "}
-              <Link href="/login" className="auth-accent-link font-bold hover:underline">
+              <Link
+                href={withChurchParam(
+                  "/login",
+                  churchSlug || requestedChurchSlug || church.slug,
+                )}
+                className="auth-accent-link font-bold hover:underline"
+              >
                 {t("register.loginNow")}
               </Link>
             </p>

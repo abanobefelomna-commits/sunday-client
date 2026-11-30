@@ -392,6 +392,71 @@ h1.hero-title {
   background: linear-gradient(90deg, var(--pri), var(--accent), #e8c77b);
 }
 
+.auth-churchBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 18px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  color: color-mix(in srgb, var(--ink) 76%, transparent);
+  font-size: 12px;
+  font-weight: 600;
+  text-align: start;
+}
+
+.auth-churchBarLabel {
+  opacity: 0.72;
+}
+
+.auth-churchBarName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 800;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.auth-churchBarChange {
+  flex: 0 0 auto;
+  color: var(--accent);
+  font-weight: 800;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.auth-churchPicker {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px dashed color-mix(in srgb, var(--ink) 18%, transparent);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+  text-align: center;
+}
+
+.auth-churchPicker h2 {
+  margin-bottom: 4px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.auth-churchPicker p {
+  margin-bottom: 10px;
+  color: color-mix(in srgb, var(--ink) 62%, transparent);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.auth-churchPicker a {
+  display: inline-flex;
+}
+
 .auth-mark {
   background: linear-gradient(135deg, var(--pri), #718ce8 55%, var(--accent));
   box-shadow: 0 14px 30px -14px color-mix(in srgb, var(--accent) 70%, transparent);

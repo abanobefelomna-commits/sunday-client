@@ -1,5 +1,18 @@
 import { isFirebaseAuthEnabled } from "@/src/lib/firebase/config";
 
+/**
+ * Tenant resolution failures are produced by the server before any route
+ * handler runs. Keep the raw English text out of the UI.
+ */
+const TENANT_ERROR_MESSAGES: Record<string, string> = {
+  TENANT_REQUIRED: "اختر كنيستك للمتابعة.",
+  TENANT_NOT_FOUND: "هذه الكنيسة غير مسجّلة أو غير مفعّلة.",
+  TENANT_MISMATCH: "الكنيسة المختارة لا تطابق هذا الرابط.",
+  PLATFORM_UNAVAILABLE: "خدمة المنصة غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.",
+  PLATFORM_CONFIGURATION_ERROR: "خدمة المنصة غير مهيأة حاليًا. تواصل مع إدارة المنصة.",
+  PLATFORM_SCHEMA_NOT_READY: "مخطط قاعدة بيانات المنصة غير جاهز. تواصل مع إدارة المنصة.",
+};
+
 export interface NewsItem {
   id: string;
   title: string | null;
@@ -466,14 +479,18 @@ async function request<T>(
     const rawMessage = Array.isArray(errorData.message)
       ? errorData.message.join(', ')
       : errorData.message;
-    const message =
-      (typeof rawMessage === 'string' && rawMessage) || `فشل الطلب (${res.status})`;
     const code =
       typeof errorData.error === 'string'
         ? errorData.error
         : typeof errorData.code === 'string'
           ? errorData.code
           : null;
+    // Tenant resolution errors are emitted by the server in English; show a
+    // clear Arabic message instead of leaking the raw string.
+    const message =
+      (code && TENANT_ERROR_MESSAGES[code]) ||
+      (typeof rawMessage === 'string' && rawMessage) ||
+      `فشل الطلب (${res.status})`;
     throw new ApiError(message, res.status, code, errorData);
   }
 
@@ -490,8 +507,10 @@ export async function loginUser(
   identifier: string,
   password: string,
   churchCode?: string,
+  churchSlug?: string,
 ): Promise<{ accessToken: string; user: AuthUser }> {
   const isEmail = identifier.includes('@');
+  const church = churchSlug?.trim().toLowerCase() || undefined;
 
   // Firebase Authentication is the credential store when enabled. The server
   // still issues the application's own session cookie (see the session route).
@@ -507,6 +526,7 @@ export async function loginUser(
           method: 'POST',
           body: JSON.stringify({
             idToken,
+            ...(church ? { church } : {}),
             ...(churchCode?.trim() ? { churchCode: churchCode.trim() } : {}),
           }),
         },
@@ -525,6 +545,7 @@ export async function loginUser(
   const payload = {
     ...(isEmail ? { email: identifier } : { phone: identifier }),
     password,
+    ...(church ? { church } : {}),
     ...(churchCode?.trim() ? { churchCode: churchCode.trim() } : {}),
   };
 
@@ -614,12 +635,17 @@ export async function registerUser(payload: {
 export async function verifyEmail(
   email: string,
   code: string,
+  churchSlug?: string,
 ): Promise<{ accessToken: string; user: AuthUser }> {
   const data = await request<{ accessToken: string; user: AuthUser }>(
     '/api/auth/verify-email',
     {
       method: 'POST',
-      body: JSON.stringify({ email, code }),
+      body: JSON.stringify({
+        email,
+        code,
+        ...(churchSlug ? { church: churchSlug } : {}),
+      }),
     },
   );
 
@@ -629,10 +655,15 @@ export async function verifyEmail(
 
 export async function resendVerificationEmail(
   email: string,
+  churchSlug?: string,
 ): Promise<{ success: boolean; message: string }> {
   return request<{ success: boolean; message: string }>('/api/auth/verify-email', {
     method: 'POST',
-    body: JSON.stringify({ email, action: 'resend' }),
+    body: JSON.stringify({
+      email,
+      action: 'resend',
+      ...(churchSlug ? { church: churchSlug } : {}),
+    }),
   });
 }
 
@@ -716,10 +747,16 @@ export async function changeUserPassword(
   });
 }
 
-export async function requestPasswordReset(email: string): Promise<{ message: string }> {
+export async function requestPasswordReset(
+  email: string,
+  churchSlug?: string,
+): Promise<{ message: string }> {
   return request('/api/auth/forgot-password', {
     method: 'POST',
-    body: JSON.stringify({ email }),
+    body: JSON.stringify({
+      email,
+      ...(churchSlug ? { church: churchSlug } : {}),
+    }),
   });
 }
 
@@ -727,6 +764,7 @@ export async function resetPassword(payload: {
   email: string;
   code: string;
   newPassword: string;
+  church?: string;
 }): Promise<{ message: string }> {
   return request('/api/auth/reset-password', {
     method: 'POST',
