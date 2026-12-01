@@ -10,6 +10,8 @@ const middleware = read('src/server/middleware.ts');
 const servantsRoute = read('app/api/servants/route.ts');
 const servantDetailRoute = read('app/api/servants/[id]/route.ts');
 const registerRoute = read('app/api/auth/register/route.ts');
+const verifyEmailRoute = read('app/api/auth/verify-email/route.ts');
+const resetPasswordRoute = read('app/api/auth/reset-password/route.ts');
 const classDetailRoute = read('app/api/classes/[id]/route.ts');
 const childrenDetailRoute = read('app/api/children/[id]/route.ts');
 const dashboardPage = read('app/dashboard/page.tsx');
@@ -74,7 +76,10 @@ test('class-leader registration claims exactly one vacant class and rolls back o
   assert.match(registerRoute, /assignedGrades\.length !== 1/);
   assert.match(registerRoute, /candidates\.length > 1/);
   assert.match(registerRoute, /classLeaderTarget/);
-  assert.match(registerRoute, /claimClassLeadership\(servantRecord\.id, classLeaderTarget\.id\)/);
+  // The slot is claimed only once the mailbox is proven, never at registration.
+  assert.doesNotMatch(registerRoute, /claimClassLeadership\(/);
+  assert.match(verifyEmailRoute, /claimPendingClassLeadership\(/);
+  assert.match(resetPasswordRoute, /claimPendingClassLeadership\(/);
   assert.match(registerRoute, /rollbackRegistration/);
   assert.match(registerRoute, /ledClassIds: access\.ledClassIds \?\? \[\]/);
 });
