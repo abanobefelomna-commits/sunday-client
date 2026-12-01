@@ -6,6 +6,7 @@ export async function sendOtpEmail(
   toEmail: string,
   code: string,
   purpose: EmailPurpose = 'password_reset',
+  link?: string,
 ): Promise<boolean> {
   const host = process.env.SMTP_HOST;
   const port = Number(process.env.SMTP_PORT || 465);
@@ -15,13 +16,7 @@ export async function sendOtpEmail(
   const ttlMinutes = Number(process.env.OTP_TTL_MINUTES || 10);
 
   if (!host || !user || !pass || !from) {
-    // Never print a live OTP in production. Local development keeps a
-    // convenience log so verification/reset can be exercised without SMTP.
     console.warn('[EmailService] SMTP is not fully configured; no email was sent.');
-    if (process.env.NODE_ENV !== 'production') {
-      console.warn(`[EmailService] Development OTP for ${toEmail} (${purpose}): ${code}`);
-      return true;
-    }
     return false;
   }
 
@@ -51,10 +46,14 @@ export async function sendOtpEmail(
   const text = [
     `مرحبًا،`,
     ``,
+    ...(link ? [`افتح رابط ${heading} التالي لإكمال العملية:`, link, ``] : []),
     `كود ${heading} هو: ${code}`,
+    link ? `يمكنك استخدام الرابط أو الكود، وكلاهما صالح مرة واحدة فقط.` : null,
     `صلاحية الكود ${ttlMinutes} دقائق.`,
     `إذا لم تطلب هذه العملية، يمكنك تجاهل الرسالة.`,
-  ].join('\n');
+  ]
+    .filter((line): line is string => line !== null)
+    .join('\n');
 
   const html = `
     <div dir="rtl" style="font-family:Arial,sans-serif;max-width:520px;margin:auto;line-height:1.8;padding:20px;border:1px solid #e5e7eb;border-radius:12px;background:#ffffff">
@@ -63,6 +62,14 @@ export async function sendOtpEmail(
       <div style="font-size:32px;font-weight:bold;letter-spacing:8px;padding:16px;background:#f3f4f6;text-align:center;border-radius:8px;color:#111827;margin:20px 0">
         ${code}
       </div>
+      ${
+        link
+          ? `<p style="text-align:center;margin:24px 0">
+               <a href="${link}" style="display:inline-block;background:#1e3a8a;color:#ffffff;text-decoration:none;padding:12px 28px;border-radius:8px;font-weight:bold">تأكيد البريد الإلكتروني</a>
+             </p>
+             <p style="color:#6b7280;font-size:13px;word-break:break-all;text-align:center">${link}</p>`
+          : ''
+      }
       <p style="color:#6b7280;font-size:14px">صلاحية الكود ${ttlMinutes} دقائق، ويمكن استخدامه مرة واحدة فقط.</p>
       <p style="color:#9ca3af;font-size:12px">إذا لم تطلب هذه العملية، يمكنك تجاهل هذه الرسالة بأمان.</p>
     </div>
@@ -78,11 +85,18 @@ export async function sendOtpEmail(
     });
     return true;
   } catch (error) {
-    console.error('[EmailService] Failed to send email:', error);
+    console.error(
+      '[EmailService] Failed to send email:',
+      error instanceof Error ? error.name : 'UnknownError',
+    );
     return false;
   }
 }
 
-export async function sendVerificationEmail(toEmail: string, code: string): Promise<boolean> {
-  return sendOtpEmail(toEmail, code, 'email_verification');
+export async function sendVerificationEmail(
+  toEmail: string,
+  code: string,
+  link?: string,
+): Promise<boolean> {
+  return sendOtpEmail(toEmail, code, 'email_verification', link);
 }

@@ -31,27 +31,11 @@ test('login mints a session only after the emailed code', () => {
   assert.doesNotMatch(challenge, /signAccessToken|issueRefreshToken|refreshCookie|sessionCookie/);
 });
 
-test('the Firebase exchange applies the same second factor', () => {
-  const route = read('app/api/auth/firebase/session/route.ts');
-  assert.match(route, /isLoginTwoFactorRequired/);
-  assert.match(route, /verifyLoginCode\(user\.id, code\)/);
-
-  const gate = route.indexOf('verifyLoginCode(user.id, code)');
-  const token = route.indexOf('signAccessToken(payload)');
-  assert.ok(gate > -1 && token > -1 && gate < token, 'the code must be checked before tokens');
-
-  const challenge = route.slice(
-    route.indexOf('requiresTwoFactor: true'),
-    route.indexOf('const validation = await verifyLoginCode'),
-  );
-  assert.doesNotMatch(challenge, /refreshCookie|sessionCookie/);
-});
-
 test('the factor is enforced by a mailed code and fails open only without SMTP', () => {
-  const module = read('src/server/login-two-factor.ts');
-  assert.match(module, /LOGIN_2FA_PURPOSE = 'login_2fa'/);
-  assert.match(module, /return isSmtpConfigured\(\)/);
-  assert.match(module, /verifyOtp\(userId, code, LOGIN_2FA_PURPOSE\)/);
+  const source = read('src/server/login-two-factor.ts');
+  assert.match(source, /LOGIN_2FA_PURPOSE = 'login_2fa'/);
+  assert.match(source, /return isSmtpConfigured\(\)/);
+  assert.match(source, /verifyOtp\(userId, code, LOGIN_2FA_PURPOSE\)/);
 
   const email = read('src/server/email.ts');
   assert.match(email, /'password_reset' \| 'email_verification' \| 'login_2fa'/);
@@ -66,7 +50,7 @@ test('the client stores no session before the code is accepted', () => {
   const api = read('app/lib/api.ts');
   const start = api.indexOf('export async function loginUser');
   const guard = api.indexOf('isTwoFactorChallenge(data)', start);
-  const store = api.indexOf('setStoredAuth', start);
+  const store = api.indexOf('setStoredUser', start);
   assert.ok(guard > -1 && store > -1 && guard < store, 'the guard must run before storing tokens');
 
   const page = read('app/login/page.tsx');
@@ -83,6 +67,8 @@ test('sessions stay seamless and can be cut off by deployment', () => {
   assert.match(auth, /secure: process\.env\.NODE_ENV === 'production'/);
   assert.match(auth, /REFRESH_TTL_DAYS/);
   assert.match(auth, /JWT_EXPIRES_SECONDS/);
+  assert.match(auth, /ACCESS_COOKIE = 'ss_access_token'/);
+  assert.match(auth, /export function accessCookieOptions/);
   assert.match(auth, /revokeAllUserRefreshTokens\(reused\.userId\)/);
   assert.match(auth, /SESSION_INVALID_BEFORE/);
   assert.match(auth, /AND "createdAt" >= \$3/);
@@ -90,6 +76,8 @@ test('sessions stay seamless and can be cut off by deployment', () => {
   const refresh = read('app/api/auth/refresh/route.ts');
   assert.match(refresh, /verifyAndRotateRefreshToken/);
   assert.match(refresh, /refreshCookie\(/);
+  assert.match(refresh, /accessCookie\(accessToken\)/);
+  assert.doesNotMatch(refresh, /accessToken,/);
 });
 
 test('phone verification is gone and nothing depends on it', () => {
@@ -100,9 +88,8 @@ test('phone verification is gone and nothing depends on it', () => {
   const files = [
     'app/api/auth/login/route.ts',
     'app/api/auth/register/route.ts',
-    'app/api/auth/firebase/session/route.ts',
+    'app/api/auth/verify-email/route.ts',
     'app/api/auth/reset-password/route.ts',
-    'src/server/firebase/verify.ts',
     'src/server/class-leader.ts',
     'app/lib/api.ts',
     'ENVIRONMENT_VARIABLES.md',

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { getStoredToken } from "../../lib/api";
+import { getStoredUser } from "../../lib/api";
 import { Menu, X, Rocket, ChevronDown } from "lucide-react";
 
 export default function HeaderNav() {
@@ -11,7 +11,7 @@ export default function HeaderNav() {
   const [isLoggedIn, setIsLoggedIn] = useState(false);
 
   useEffect(() => {
-    setIsLoggedIn(!!getStoredToken());
+    setIsLoggedIn(!!getStoredUser());
     const onScroll = () => {
       setIsScrolled(window.scrollY > 15);
     };

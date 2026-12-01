@@ -8,7 +8,6 @@ import {
   createNews,
   deleteNews,
   getImageUrl,
-  getStoredToken,
   getStoredUser,
   canWriteNews,
   type NewsItem,
@@ -25,7 +24,6 @@ export default function NewsPage() {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [token, setToken] = useState<string | null>(null);
 
   // Modal State
   const [showModal, setShowModal] = useState(false);
@@ -62,7 +60,6 @@ export default function NewsPage() {
 
   useEffect(() => {
     setUser(getStoredUser());
-    setToken(getStoredToken());
     fetchNews();
   }, [search]);
 
@@ -105,7 +102,6 @@ export default function NewsPage() {
           isPinned,
           imageFile: selectedFile,
         },
-        token || undefined
       );
 
       setShowModal(false);
@@ -123,7 +119,7 @@ export default function NewsPage() {
     if (!confirm(t("news.deleteConfirm"))) return;
     const toastId = toast.loading(t("news.deletingToast"));
     try {
-      await deleteNews(id, token || undefined);
+      await deleteNews(id);
       toast.success(t("news.deleteSuccess"), { id: toastId });
       fetchNews();
     } catch {
@@ -343,7 +339,7 @@ export default function NewsPage() {
 
                     {/* Actions Menu (Delete) */}
                     {(canWriteNews(user) ||
-                      (!!token && !!user?.id && item.authorId === user.id)) && (
+                      (!!user?.id && item.authorId === user.id)) && (
                       <button
                         type="button"
                         onClick={() => handleDelete(item.id)}

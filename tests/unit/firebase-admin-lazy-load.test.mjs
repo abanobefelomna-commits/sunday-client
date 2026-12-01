@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const read = (path) => readFileSync(resolve(process.cwd(), path), 'utf8');
@@ -9,9 +9,8 @@ const read = (path) => readFileSync(resolve(process.cwd(), path), 'utf8');
  * `firebase-admin/auth` pulls in `jwks-rsa`, whose CommonJS `require()` of the
  * ESM-only `jose` build fails inside the deployed server runtime
  * (ERR_REQUIRE_ESM). When the Admin SDK is imported statically, every route
- * that merely mentions it fails to start — the Firebase sign-in exchange
- * included — even though no Admin credentials are configured and the SDK is
- * never meant to run.
+ * that merely mentions it fails to start, even though no Admin credentials are
+ * configured and the SDK is only needed for push/App Check.
  *
  * These checks keep the SDK loaded only behind a configuration check.
  */
@@ -24,13 +23,17 @@ test('credential detection never pulls in the Admin SDK', () => {
   assert.doesNotMatch(config, /from "firebase-admin|require\("firebase-admin|import\("firebase-admin/);
 });
 
-test('token verification loads the Admin SDK lazily', () => {
-  const verify = read('src/server/firebase/verify.ts');
+test('no Firebase token verifier remains in the server auth path', () => {
+  assert.equal(existsSync(resolve(process.cwd(), 'src/server/firebase/verify.ts')), false);
 
-  assert.match(verify, /import \{ isFirebaseAdminConfigured \} from "\.\/admin-config"/);
-  assert.match(verify, /await import\("\.\/admin"\)/);
-  // No static binding from ./admin, which would load firebase-admin eagerly.
-  assert.doesNotMatch(verify, /import \{[^}]*\} from "\.\/admin"/);
+  for (const path of [
+    'src/server/firebase/admin.ts',
+    'src/server/push/runtime.ts',
+    'src/server/push/app-check.ts',
+  ]) {
+    assert.doesNotMatch(read(path), /verifyIdToken|getFirebaseAdminAuth/);
+  }
+  assert.doesNotMatch(read('src/server/firebase/admin.ts'), /firebase-admin\/auth|\bgetAuth\(/);
 });
 
 test('push delivery loads the Admin SDK lazily and only when configured', () => {

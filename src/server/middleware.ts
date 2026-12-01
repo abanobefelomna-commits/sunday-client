@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
-import { verifyAccessToken, type JwtUserPayload } from './auth';
-import type { NextRequest } from 'next/server';
+import { ACCESS_COOKIE, verifyAccessToken, type JwtUserPayload } from './auth';
 import { query, queryOne } from './db';
 import {
   canReadClass,
@@ -147,16 +146,13 @@ export async function authorizeClass(
 }
 
 /**
- * Authenticate a tenant bearer token and prove it belongs to the tenant
+ * Authenticate a tenant HttpOnly session cookie and prove it belongs to the tenant
  * resolved from the request host. A token from church A can never be replayed
  * against church B, even if a request parameter is changed.
  */
 export async function getAuthUser(req: Request): Promise<JwtUserPayload | null> {
-  const authHeader = req.headers.get('authorization');
-  if (!authHeader) return null;
-
-  const [type, token] = authHeader.split(' ');
-  if (type !== 'Bearer' || !token) return null;
+  const token = readCookie(req.headers.get('cookie'), ACCESS_COOKIE);
+  if (!token) return null;
 
   const user = await verifyAccessToken(token);
   if (!user) return null;
@@ -171,18 +167,24 @@ export async function getAuthUser(req: Request): Promise<JwtUserPayload | null> 
   if (['suspended', 'archived', 'failed', 'pending', 'provisioning'].includes(tenant.status)) {
     return null;
   }
+
+  // Check the database on each authenticated request so old access tokens
+  // cannot bypass the new email-verification requirement or account disable.
+  const account = await queryOne<{ emailVerified: boolean; isActive: boolean }>(
+    `SELECT "emailVerified", "isActive" FROM "users" WHERE "id" = $1 LIMIT 1`,
+    [user.sub],
+  );
+  if (!account?.emailVerified || !account.isActive) return null;
+
   return user;
 }
 
-/**
- * Extract a bearer token from the authorization header. Does not throw for
- * unauthenticated requests.
- */
-export function getBearerToken(req: Request | NextRequest): string | null {
-  const authHeader = req.headers.get('authorization');
-  if (authHeader) {
-    const [type, token] = authHeader.split(' ');
-    if (type === 'Bearer' && token) return token;
+function readCookie(cookieHeader: string | null, name: string): string | null {
+  if (!cookieHeader) return null;
+  for (const pair of cookieHeader.split(';')) {
+    const separator = pair.indexOf('=');
+    if (separator < 0 || pair.slice(0, separator).trim() !== name) continue;
+    return pair.slice(separator + 1).trim() || null;
   }
   return null;
 }

@@ -4,7 +4,9 @@ import { cookies } from 'next/headers';
 import { queryOne } from '@/src/server/db';
 import {
   verifyAndRotateRefreshToken,
+  accessCookie,
   issueRefreshToken,
+  revokeAllUserRefreshTokens,
   signAccessToken,
   refreshCookie,
   sessionCookie,
@@ -45,14 +47,19 @@ async function POSTHandler(req: Request) {
       grades: string[];
       avatar: string | null;
       isActive: boolean;
+      emailVerified: boolean;
     }>(
-      `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "isActive"
+      `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "isActive", "emailVerified"
        FROM "users" WHERE "id" = $1 LIMIT 1`,
       [rotated.userId],
     );
 
-    if (!user || !user.isActive) {
-      return unauthorized('المستخدم غير موجود');
+    if (!user) {
+      return unauthorized('جلسة الدخول غير صالحة');
+    }
+    if (!user.isActive || !user.emailVerified) {
+      await revokeAllUserRefreshTokens(user.id);
+      return unauthorized('الجلسة غير صالحة');
     }
 
     const { isActive: _active, ...safeUser } = user;
@@ -70,7 +77,6 @@ async function POSTHandler(req: Request) {
     const newRefreshToken = await issueRefreshToken(user.id);
 
     const res = NextResponse.json({
-      accessToken,
       user: {
         ...safeUser,
         servantRole: access.servantRole,
@@ -81,6 +87,9 @@ async function POSTHandler(req: Request) {
       },
       church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
     });
+
+    const [accessName, accessValue, accessOptions] = accessCookie(accessToken);
+    res.cookies.set(accessName, accessValue, accessOptions);
 
     const [refreshName, refreshVal, refreshOpts] = refreshCookie(
       newRefreshToken.token,

@@ -1,32 +1,24 @@
 import { NextResponse } from 'next/server';
-import { randomBytes } from 'crypto';
 import { query, queryOne } from '@/src/server/db';
 import { platformQueryOne } from '@/src/server/platform/db';
 import {
   hashPassword,
-  issueRefreshToken,
   normalizeEmail,
-  refreshCookie,
-  sessionCookie,
-  signAccessToken,
   validatePasswordStrength,
 } from '@/src/server/auth';
 import {
   badRequest,
   conflict,
   serverError,
-  unauthorized,
-  getAccessContext,
 } from '@/src/server/middleware';
-import { verifyFirebaseIdToken, type VerifiedFirebaseUser } from '@/src/server/firebase/verify';
-import { findFirebaseUserId } from '@/src/server/firebase/identities';
 import { syncServantFromUser } from '@/src/server/servants';
 import { ensureDefaultClasses } from '@/src/server/classes';
 import { applyTenantCookie, withResolvedTenant } from '@/src/server/tenant/route';
 import { hostIdentifiesTenant } from '@/src/server/tenant/resolve';
 import {
-  isEmailVerificationRequired,
+  isSmtpConfigured,
   issueEmailVerificationCode,
+  requestOrigin,
 } from '@/src/server/email-verification';
 import {
   getRequestIp,
@@ -40,8 +32,8 @@ const VALID_GRADES = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'g
 /**
  * Member self-registration.
  *
- * Regular accounts (servant / class_leader) are created and activated immediately
- * without email verification — email verification is only used for password reset.
+ * Every member account is stored in the selected church database and remains
+ * unable to sign in until its mailbox has been verified.
  *
  * Privileged roles (admin / priest) require a purpose-specific code issued for
  * the resolved church and managed by the Super Admin.
@@ -61,8 +53,6 @@ export async function POST(req: Request) {
     church?: string;
     churchSlug?: string;
     churchCode?: string;
-    /** Firebase ID token; when present the password is managed by Firebase. */
-    idToken?: string;
   };
   try {
     body = await req.json();
@@ -145,37 +135,34 @@ export async function POST(req: Request) {
       const email = normalizeEmail(String(body.email || ''));
       const phone = String(body.phone || '').trim();
       const password = typeof body.password === 'string' ? body.password : '';
-      const rawIdToken = typeof body.idToken === 'string' ? body.idToken.trim() : '';
       const rawServantRole = typeof body.servantRole === 'string' ? body.servantRole.trim() : 'servant';
       const suppliedRoleCode = typeof body.roleCode === 'string' ? body.roleCode.trim() : '';
       const grades = body.grades === undefined ? [] : body.grades;
 
-      if (!name || !email || !phone || (!password && !rawIdToken)) {
+      if (!name || !email || !phone || !password) {
         return badRequest('الاسم، البريد الإلكتروني، رقم الهاتف، وكلمة المرور مطلوبة');
       }
       if (name.length > 160) return badRequest('الاسم أطول من الحد المسموح');
 
-      // Firebase mode: the credential lives in Firebase Authentication. The
-      // ID token must belong to the same email being registered, and the
-      // Firebase account may not already be linked inside this church.
-      let firebaseUser: VerifiedFirebaseUser | null = null;
-      if (rawIdToken) {
-        try {
-          firebaseUser = await verifyFirebaseIdToken(rawIdToken);
-        } catch {
-          return unauthorized('تعذر التحقق من حساب Firebase. أعد المحاولة أو سجّل الدخول.');
-        }
-        if (!firebaseUser.email || normalizeEmail(firebaseUser.email) !== email) {
-          return badRequest('حساب Firebase لا يطابق البريد الإلكتروني المُدخل');
-        }
-        const existingUserId = await findFirebaseUserId(firebaseUser.uid);
-        if (existingUserId) {
-          return conflict('هذا الحساب مرتبط بمستخدم موجود بالفعل. سجّل الدخول بدلًا من إنشاء حساب جديد.');
-        }
-      } else {
-        const passwordError = validatePasswordStrength(password);
-        if (passwordError) return badRequest(passwordError);
+      // Never create an account that cannot complete its required email proof.
+      // A transient delivery failure after this check leaves a pending account;
+      // login/resend can retry delivery without creating a duplicate membership.
+      if (!isSmtpConfigured()) {
+        return NextResponse.json(
+          {
+            code: 'EMAIL_DELIVERY_UNAVAILABLE',
+            message: 'تعذر إتمام التسجيل حاليًا. حاول مرة أخرى لاحقًا.',
+            statusCode: 503,
+          },
+          { status: 503, headers: { 'Cache-Control': 'no-store' } },
+        );
       }
+
+      // The password is always owned by this application and stored as an
+      // Argon2id hash in the church's own database. No external credential
+      // provider is consulted during registration or sign-in.
+      const passwordError = validatePasswordStrength(password);
+      if (passwordError) return badRequest(passwordError);
 
       // -----------------------------------------------------------------------
       // Role resolution
@@ -276,15 +263,10 @@ export async function POST(req: Request) {
       );
 
       if (existing) {
-        return conflict('إذا كان لديك حساب بالفعل، يرجى تسجيل الدخول أو استعادة كلمة المرور');
+        return conflict('تعذر إكمال التسجيل بالبيانات المدخلة');
       }
 
-      // Firebase accounts never store a usable password locally: a random
-      // value is hashed so the NOT NULL column stays satisfied and password
-      // login cannot be used for that account.
-      const hashedPassword = await hashPassword(
-        firebaseUser ? randomBytes(32).toString('hex') : password,
-      );
+      const hashedPassword = await hashPassword(password);
 
       // Role codes are single-use: consume atomically so two requests cannot
       // both redeem the same code.
@@ -300,9 +282,8 @@ export async function POST(req: Request) {
         }
       }
 
-      // The row exists but stays unverified until the user proves mailbox
-      // ownership. The gate below decides whether a session is issued;
-      // emailVerified mirrors Firebase's claim when one is present.
+      // The row is stored in this church but stays unverified until the user
+      // proves mailbox ownership. Registration never issues a session.
       const user = await queryOne<{
         id: string;
         name: string;
@@ -314,20 +295,10 @@ export async function POST(req: Request) {
         avatar: string | null;
       }>(
         `INSERT INTO "users"
-           ("id", "name", "email", "emailVerified", "isActive", "phone", "password", "role", "servantRole", "grades", "firebaseUid", "createdAt", "updatedAt")
-         VALUES (uuid_generate_v4(), $1, $2, $8, true, $3, $4, $5, $6, $7::users_grades_enum[], $9, now(), now())
+           ("id", "name", "email", "emailVerified", "isActive", "phone", "password", "role", "servantRole", "grades", "createdAt", "updatedAt")
+         VALUES (uuid_generate_v4(), $1, $2, false, true, $3, $4, $5, $6, $7::users_grades_enum[], now(), now())
          RETURNING "id", "name", "email", "phone", "role", "servantRole", "grades", "avatar"`,
-        [
-          name,
-          email,
-          phone,
-          hashedPassword,
-          accountRole,
-          servantRole,
-          assignedGrades,
-          firebaseUser?.emailVerified ?? false,
-          firebaseUser?.uid ?? null,
-        ],
+        [name, email, phone, hashedPassword, accountRole, servantRole, assignedGrades],
       );
 
       if (!user) {
@@ -381,62 +352,22 @@ export async function POST(req: Request) {
         return serverError('تعذر استكمال تسجيل قائد الفصل. حاول مرة أخرى.');
       }
 
-      // Email verification gate: an unverified account must not receive a
-      // session, otherwise anyone could register an address they do not own and
-      // use the account. A code is sent now; the account signs in only after the
-      // mailbox is proven (by this code, or by Firebase's own verification).
-      if (isEmailVerificationRequired() && !(firebaseUser?.emailVerified ?? false)) {
-        const sent = await issueEmailVerificationCode(user.id, user.email);
-        const pending = NextResponse.json({
-          requiresEmailVerification: true,
-          email: user.email,
-          verificationEmailSent: sent,
-          message:
-            'تم إنشاء الحساب. أكّد بريدك الإلكتروني بالكود المرسل إليك ثم سجّل الدخول.',
-          church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
-        });
-        return applyTenantCookie(pending, tenant.slug);
-      }
-
-      // Issue tokens and log the user in immediately.
-      const payload = {
-        sub: user.id,
-        role: user.role,
-        name: user.name,
-        email: user.email,
-        tid: tenant.churchId,
-      };
-
-      const access = await getAccessContext(payload);
-      const accessToken = await signAccessToken(payload);
-      const refreshToken = await issueRefreshToken(user.id);
-
-      // The Firebase UID was stored with the user row above; no identity or
-      // role copy is kept outside the tenant database.
-
-      const res = NextResponse.json({
-        accessToken,
-        requiresEmailVerification: firebaseUser ? !firebaseUser.emailVerified : false,
-        email: user.email,
-        message: 'تم إنشاء الحساب بنجاح وتسجيل الدخول.',
-        user: {
-          ...user,
-          servantRole: access.servantRole,
-          servantId: access.servantId,
-          classIds: access.classIds,
-          ledClassIds: access.ledClassIds ?? [],
-          permissions: access.permissions,
-        },
-        church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
-        pendingAssignment: !isPrivileged && access.classIds.length === 0,
+      // Verification is mandatory. The stored tenant user row already binds
+      // the account to this church; the link selects this same tenant and the
+      // token identifies this same row after delivery.
+      const sent = await issueEmailVerificationCode(user.id, user.email, {
+        churchSlug: tenant.slug,
+        origin: requestOrigin(req),
       });
-
-      const [refreshName, refreshVal, refreshOpts] = refreshCookie(refreshToken.token, refreshToken.expiresAt);
-      res.cookies.set(refreshName, refreshVal, refreshOpts);
-
-      const [sessionName, sessionValue, sessionOptions] = sessionCookie(refreshToken.expiresAt);
-      res.cookies.set(sessionName, sessionValue, sessionOptions);
-
+      const res = NextResponse.json({
+        requiresEmailVerification: true,
+        email: user.email,
+        verificationEmailSent: sent,
+        message: sent
+          ? 'تم إنشاء الحساب. افتح رسالة البريد لتأكيد الحساب.'
+          : 'تم حفظ الحساب، لكن تعذر إرسال رسالة التحقق الآن. يمكنك طلب إرسالها مرة أخرى.',
+        church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
+      });
       return applyTenantCookie(res, tenant.slug);
     } catch (error: unknown) {
       console.error('Registration error:', error);

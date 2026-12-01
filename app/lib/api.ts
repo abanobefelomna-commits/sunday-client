@@ -1,5 +1,3 @@
-import { isFirebaseAuthEnabled } from "@/src/lib/firebase/config";
-
 /**
  * Tenant resolution failures are produced by the server before any route
  * handler runs. Keep the raw English text out of the UI.
@@ -259,13 +257,11 @@ export function getImageUrl(imagePath?: string | null): string {
   return `${API_BASE}${imagePath.startsWith('/') ? '' : '/'}${imagePath}`;
 }
 
-export function getStoredToken(): string | null {
-  if (typeof window === 'undefined') return null;
-  return localStorage.getItem('ss_token');
-}
-
 export function getStoredUser(): AuthUser | null {
   if (typeof window === 'undefined') return null;
+  // Remove an access token left by older builds; browser storage is profile
+  // cache only and never an authentication credential.
+  localStorage.removeItem('ss_token');
   try {
     const raw = localStorage.getItem('ss_user');
     return raw ? JSON.parse(raw) : null;
@@ -274,10 +270,10 @@ export function getStoredUser(): AuthUser | null {
   }
 }
 
-export function setStoredAuth(token: string, user: AuthUser): void {
+export function setStoredUser(user: AuthUser): void {
   if (typeof window === 'undefined') return;
   const previous = getStoredUser();
-  localStorage.setItem('ss_token', token);
+  localStorage.removeItem('ss_token');
   localStorage.setItem('ss_user', JSON.stringify(user));
 
   // If a different user logs into this browser without an explicit prior
@@ -354,13 +350,6 @@ export async function clearStoredAuthAsync(): Promise<void> {
     import('./sync-engine')
       .then(({ resetSyncState }) => resetSyncState())
       .catch(() => undefined),
-    ...(isFirebaseAuthEnabled()
-      ? [
-          import('@/src/lib/firebase/auth')
-            .then(({ signOutFirebase }) => signOutFirebase())
-            .catch(() => undefined),
-        ]
-      : []),
     clearServiceWorkerCaches(),
   ]);
 
@@ -414,29 +403,29 @@ function handleExpiredSession(): void {
 /** Prevents concurrent 401s from stacking multiple logout navigations. */
 let expiredSessionRedirect = false;
 
-let refreshPromise: Promise<string | null> | null = null;
+let refreshPromise: Promise<boolean> | null = null;
 
-export async function refreshAccessToken(): Promise<string | null> {
+export async function refreshAccessToken(): Promise<boolean> {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {
-        const res = await fetch(`${API_BASE}/api/auth/refresh`, {
+        const res = await fetch('/api/auth/refresh', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
           body: '{}',
         });
-        if (!res.ok) return null;
+        if (!res.ok) return false;
         const data = (await res.json()) as {
-          accessToken?: string;
           user?: AuthUser;
         };
-        if (data.accessToken && data.user) {
-          setStoredAuth(data.accessToken, data.user);
-          return data.accessToken;
+        if (data.user) {
+          setStoredUser(data.user);
+          return true;
         }
-        return null;
+        return false;
       } catch {
-        return null;
+        return false;
       }
     })().finally(() => {
       refreshPromise = null;
@@ -448,19 +437,13 @@ export async function refreshAccessToken(): Promise<string | null> {
 async function request<T>(
   endpoint: string,
   options: RequestInit = {},
-  token?: string | null,
 ): Promise<T> {
-  const authToken = token ?? getStoredToken();
   const headers: Record<string, string> = {
     ...(options.headers as Record<string, string>),
   };
 
   if (!(options.body instanceof FormData)) {
     headers['Content-Type'] = headers['Content-Type'] || 'application/json';
-  }
-
-  if (authToken) {
-    headers['Authorization'] = `Bearer ${authToken}`;
   }
 
   // App Check is opt-in and only attached to same-origin API calls. A failure
@@ -478,11 +461,15 @@ async function request<T>(
     }
   }
 
-  const url = `${API_BASE}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+  // Member credentials and session cookies must always reach this Next.js
+  // application, even when non-auth API calls use a configured API base URL.
+  const base = endpoint.startsWith('/api/auth/') ? '' : API_BASE;
+  const url = `${base}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
   const send = () =>
     fetch(url, {
       ...options,
       headers,
+      credentials: 'same-origin',
     });
 
   let res = await send();
@@ -490,7 +477,6 @@ async function request<T>(
   if (res.status === 401 && !endpoint.startsWith('/api/auth/')) {
     const refreshed = await refreshAccessToken();
     if (refreshed) {
-      headers['Authorization'] = `Bearer ${refreshed}`;
       res = await send();
     } else {
       handleExpiredSession();
@@ -538,7 +524,7 @@ export interface TwoFactorChallenge {
 }
 
 export type LoginResult =
-  | { accessToken: string; user: AuthUser }
+  | { user: AuthUser }
   | TwoFactorChallenge;
 
 export function isTwoFactorChallenge(result: LoginResult): result is TwoFactorChallenge {
@@ -555,40 +541,9 @@ export async function loginUser(
   const isEmail = identifier.includes('@');
   const church = churchSlug?.trim().toLowerCase() || undefined;
 
-  // Firebase Authentication is the credential store when enabled. The server
-  // still issues the application's own session cookie (see the session route).
-  if (isEmail && isFirebaseAuthEnabled()) {
-    const { signInWithFirebaseEmail, signOutFirebase } = await import(
-      '@/src/lib/firebase/auth'
-    );
-    const idToken = await signInWithFirebaseEmail(identifier, password);
-    try {
-      const data = await request<LoginResult>(
-        '/api/auth/firebase/session',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            idToken,
-            ...(code?.trim() ? { code: code.trim() } : {}),
-            ...(church ? { church } : {}),
-            ...(churchCode?.trim() ? { churchCode: churchCode.trim() } : {}),
-          }),
-        },
-      );
-      if (isTwoFactorChallenge(data)) {
-        return data;
-      }
-      setStoredAuth(data.accessToken, data.user);
-      return data;
-    } catch (error) {
-      // The Firebase sign-in succeeded but the app rejected the account
-      // (no local user, inactive, wrong church). Do not leave a Firebase
-      // session behind that the application does not recognise.
-      await signOutFirebase();
-      throw error;
-    }
-  }
-
+  // Email/password credentials are verified by POST /api/auth/login against
+  // the Argon2id hash in the church's own database. The server mints the
+  // session; no third-party credential provider is involved.
   const payload = {
     ...(isEmail ? { email: identifier } : { phone: identifier }),
     password,
@@ -609,16 +564,15 @@ export async function loginUser(
     return data;
   }
 
-  setStoredAuth(data.accessToken, data.user);
+  setStoredUser(data.user);
   return data;
 }
 
 export interface RegistrationResult {
-  requiresEmailVerification: boolean;
+  requiresEmailVerification: true;
+  verificationEmailSent?: boolean;
   email: string;
   message: string;
-  accessToken?: string;
-  user?: AuthUser;
   church?: { id: string; slug: string; name: string };
 }
 
@@ -634,52 +588,10 @@ export async function registerUser(payload: {
   churchCode?: string;
   churchSlug?: string;
 }): Promise<RegistrationResult> {
-  if (isFirebaseAuthEnabled()) {
-    const { createFirebaseAccount, discardFirebaseAccount, sendFirebaseEmailVerification } =
-      await import('@/src/lib/firebase/auth');
-    const idToken = await createFirebaseAccount(
-      payload.name,
-      payload.email,
-      payload.password,
-    );
-    const rest = {
-      name: payload.name,
-      email: payload.email,
-      phone: payload.phone,
-      servantRole: payload.servantRole,
-      roleCode: payload.roleCode,
-      classIds: payload.classIds,
-      grades: payload.grades,
-      churchCode: payload.churchCode,
-      churchSlug: payload.churchSlug,
-    };
-    try {
-      const result = await request<RegistrationResult>('/api/auth/register', {
-        method: 'POST',
-        body: JSON.stringify({ ...rest, idToken }),
-      });
-      if (result.accessToken && result.user) {
-        setStoredAuth(result.accessToken, result.user);
-      }
-      if (result.requiresEmailVerification) await sendFirebaseEmailVerification();
-      return result;
-    } catch (error) {
-      // The application refused the account (duplicate phone, invalid church
-      // code, …). Remove the orphaned Firebase account so the user can retry.
-      await discardFirebaseAccount();
-      throw error;
-    }
-  }
-
   const result = await request<RegistrationResult>('/api/auth/register', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
-
-  // If the server issued tokens (immediate activation), store them.
-  if (result.accessToken && result.user) {
-    setStoredAuth(result.accessToken, result.user);
-  }
 
   return result;
 }
@@ -688,8 +600,8 @@ export async function verifyEmail(
   email: string,
   code: string,
   churchSlug?: string,
-): Promise<{ accessToken: string; user: AuthUser }> {
-  const data = await request<{ accessToken: string; user: AuthUser }>(
+): Promise<{ user: AuthUser; church?: { id: string; slug: string; name: string } }> {
+  const data = await request<{ user: AuthUser }>(
     '/api/auth/verify-email',
     {
       method: 'POST',
@@ -701,7 +613,43 @@ export async function verifyEmail(
     },
   );
 
-  setStoredAuth(data.accessToken, data.user);
+  setStoredUser(data.user);
+  return data;
+}
+
+/**
+ * Complete a verification link. The token is single-use and is consumed by the
+ * server; the church slug only selects the tenant database and is re-resolved
+ * against the Host header on the server.
+ */
+export type VerifyEmailTokenResult =
+  | {
+      user: AuthUser;
+      church?: { id: string; slug: string; name: string };
+    }
+  | {
+      success: true;
+      alreadyVerified: true;
+      church?: { id: string; slug: string; name: string };
+      message: string;
+    };
+
+export async function verifyEmailWithToken(
+  token: string,
+  churchSlug?: string,
+): Promise<VerifyEmailTokenResult> {
+  const data = await request<VerifyEmailTokenResult>('/api/auth/verify-email', {
+    method: 'POST',
+    body: JSON.stringify({
+      token,
+      ...(churchSlug ? { church: churchSlug } : {}),
+    }),
+  });
+
+  if (!('alreadyVerified' in data)) {
+    setStoredUser(data.user);
+  }
+
   return data;
 }
 
@@ -721,10 +669,7 @@ export async function resendVerificationEmail(
 
 export async function getCurrentUser(): Promise<AuthUser> {
   const user = await request<AuthUser>('/api/auth/me');
-  const token = getStoredToken();
-  if (token && user) {
-    setStoredAuth(token, user);
-  }
+  if (user) setStoredUser(user);
   return user;
 }
 
@@ -742,9 +687,8 @@ export async function updateUserProfile(
   });
 
   const currentUser = getStoredUser();
-  const token = getStoredToken();
-  if (currentUser && currentUser.id === id && token) {
-    setStoredAuth(token, { ...currentUser, ...updated });
+  if (currentUser && currentUser.id === id) {
+    setStoredUser({ ...currentUser, ...updated });
   }
 
   return updated;
@@ -765,9 +709,8 @@ export async function uploadUserAvatar(
   );
 
   const currentUser = getStoredUser();
-  const token = getStoredToken();
-  if (currentUser && currentUser.id === id && token) {
-    setStoredAuth(token, { ...currentUser, avatar: res.avatar });
+  if (currentUser && currentUser.id === id) {
+    setStoredUser({ ...currentUser, avatar: res.avatar });
   }
 
   return res;
@@ -781,9 +724,8 @@ export async function deleteUserAvatar(
   });
 
   const currentUser = getStoredUser();
-  const token = getStoredToken();
-  if (currentUser && currentUser.id === id && token) {
-    setStoredAuth(token, { ...currentUser, avatar: null });
+  if (currentUser && currentUser.id === id) {
+    setStoredUser({ ...currentUser, avatar: null });
   }
 
   return res;
@@ -846,7 +788,6 @@ export async function createNews(
     isPinned?: boolean;
     imageFile?: File | null;
   },
-  token?: string,
 ): Promise<NewsItem> {
   const formData = new FormData();
   formData.append('content', data.content);
@@ -863,11 +804,11 @@ export async function createNews(
   return request('/api/news', {
     method: 'POST',
     body: formData,
-  }, token);
+  });
 }
 
-export async function deleteNews(id: string, token?: string): Promise<void> {
-  return request(`/api/news/${id}`, { method: 'DELETE' }, token);
+export async function deleteNews(id: string): Promise<void> {
+  return request(`/api/news/${id}`, { method: 'DELETE' });
 }
 
 // ======================== CLASSES ========================
@@ -1968,23 +1909,21 @@ export function classLibraryFileUrl(classId: string, fileId: string, inline = fa
 }
 
 /**
- * Library downloads need the bearer token, so a plain <a href> would 401.
- * Fetch the bytes through the authenticated client and hand back a Blob.
+ * Fetch protected downloads with the HttpOnly session cookie and hand back a Blob.
  */
 export async function fetchClassLibraryFileBlob(
   classId: string,
   fileId: string,
 ): Promise<Blob> {
-  const token = getStoredToken();
-  const send = (authToken: string | null) =>
+  const send = () =>
     fetch(`${API_BASE}/api/classes/${classId}/library/${fileId}/download`, {
-      headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+      credentials: 'same-origin',
       cache: 'no-store',
     });
-  let res = await send(token);
+  let res = await send();
   if (res.status === 401) {
     const refreshed = await refreshAccessToken();
-    if (refreshed) res = await send(refreshed);
+    if (refreshed) res = await send();
     else handleExpiredSession();
   }
   if (!res.ok) {

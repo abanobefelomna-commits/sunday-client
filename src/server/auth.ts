@@ -24,6 +24,9 @@ const REFRESH_REUSE_GRACE_SECONDS = Number(process.env.REFRESH_REUSE_GRACE_SECON
 export const REFRESH_COOKIE = 'refresh_token';
 /** The refresh cookie must be sent to the API and the logout page alike. */
 export const REFRESH_COOKIE_PATH = '/';
+/** Short-lived tenant access token, kept out of browser JavaScript. */
+export const ACCESS_COOKIE = 'ss_access_token';
+export const ACCESS_COOKIE_PATH = '/';
 
 export const TENANT_TOKEN_AUDIENCE = 'sunday-school-tenant';
 const TOKEN_ISSUER = 'sunday-school-platform';
@@ -213,6 +216,31 @@ export function refreshCookieOptions(expiresAt: Date) {
 
 export function refreshCookie(token: string, expiresAt: Date) {
   return [REFRESH_COOKIE, token, refreshCookieOptions(expiresAt)] as const;
+}
+
+export function accessCookieOptions(expiresAt: Date) {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict' as const,
+    path: ACCESS_COOKIE_PATH,
+    expires: expiresAt,
+  };
+}
+
+export function accessCookie(token: string) {
+  const expiresAt = new Date(Date.now() + ACCESS_TOKEN_EXPIRY * 1000);
+  return [ACCESS_COOKIE, token, accessCookieOptions(expiresAt)] as const;
+}
+
+export function clearAccessCookieOptions() {
+  return {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'strict' as const,
+    path: ACCESS_COOKIE_PATH,
+    expires: new Date(0),
+  };
 }
 
 export function clearRefreshCookieOptions() {

@@ -13,10 +13,9 @@ import { isSmtpConfigured } from './email-verification';
 export const LOGIN_2FA_PURPOSE = 'login_2fa';
 
 /**
- * Enforced whenever SMTP can deliver a code. Without an email transport the
- * factor cannot be completed at all, so the policy fails open instead of
- * locking every account out; `EMAIL_VERIFICATION_ENFORCED` controls how the
- * deployment treats unverified mailboxes.
+ * Enforced whenever SMTP can deliver a code. Without an email transport this
+ * optional step is skipped; required email verification still prevents an
+ * unverified mailbox from receiving a session.
  */
 export function isLoginTwoFactorRequired(): boolean {
   return isSmtpConfigured();

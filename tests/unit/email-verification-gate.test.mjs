@@ -15,28 +15,19 @@ const read = (path) => readFileSync(resolve(process.cwd(), path), 'utf8');
 test('registration withholds the session until the email is verified', () => {
   const route = read('app/api/auth/register/route.ts');
 
-  assert.match(route, /isEmailVerificationRequired/);
-  assert.match(route, /issueEmailVerificationCode\(user\.id, user\.email\)/);
+  assert.match(route, /isSmtpConfigured/);
+  assert.match(route, /issueEmailVerificationCode\(user\.id, user\.email, \{/);
+  assert.match(route, /churchSlug: tenant\.slug/);
   assert.match(route, /requiresEmailVerification: true/);
-
-  const gate = route.indexOf('requiresEmailVerification: true');
-  const session = route.indexOf('// Issue tokens and log the user in immediately.');
-
-  assert.ok(gate > -1, 'the registration gate must exist');
-  assert.ok(session > -1, 'the session issuance must exist');
-  assert.ok(gate < session, 'the gate must run before tokens are issued');
-
-  // The gate returns before any token is signed.
-  const gateBlock = route.slice(gate, session);
-  assert.match(gateBlock, /applyTenantCookie\(pending, tenant\.slug\)/);
-  assert.doesNotMatch(gateBlock, /signAccessToken|issueRefreshToken/);
+  assert.doesNotMatch(route, /signAccessToken|issueRefreshToken|accessCookie/);
+  assert.match(route, /EMAIL_DELIVERY_UNAVAILABLE/);
 });
 
 test('login refuses an unverified account with a structured code', () => {
   const route = read('app/api/auth/login/route.ts');
 
   assert.match(route, /import \{ emailVerificationAllowsSignIn \}/);
-  assert.match(route, /"emailVerified", "createdAt"/);
+  assert.match(route, /"emailVerified"/);
   assert.match(route, /emailVerified: user\.emailVerified/);
   assert.match(route, /error: 'email_not_verified'/);
   assert.match(route, /status: 403/);
@@ -47,36 +38,73 @@ test('login refuses an unverified account with a structured code', () => {
   assert.ok(refusal > -1 && token > -1 && refusal < token);
 });
 
-test('the Firebase session exchange applies the same gate', () => {
-  const route = read('app/api/auth/firebase/session/route.ts');
+test('verification links are random, hashed, expiring and single-use', () => {
+  const core = read('src/server/otp-core.ts');
+  const otp = read('src/server/otp.ts');
 
-  assert.match(route, /emailVerificationAllowsSignIn/);
-  assert.match(route, /user\.emailVerified \|\| firebaseUser\.emailVerified/);
-  assert.match(route, /error: 'email_not_verified'/);
+  // 256 bits from the CSPRNG, never the raw value in the database.
+  assert.match(core, /randomBytes\(OTP_TOKEN_BYTES\)\.toString\('base64url'\)/);
+  assert.match(core, /OTP_TOKEN_BYTES = 32/);
+  assert.match(otp, /INSERT INTO "otp_codes"[\s\S]*hashOtp\(token\)/);
+  assert.doesNotMatch(otp, /VALUES[^;]*\[\s*userId[^;]*,\s*token\s*\]/);
 
-  const refusal = route.indexOf("email_not_verified");
-  const token = route.indexOf('signAccessToken(payload)');
-  assert.ok(refusal > -1 && token > -1 && refusal < token);
+  // Consumption is one atomic statement guarded by expiry, attempts and the
+  // consumed flag, and every failure returns the same generic message.
+  assert.match(otp, /UPDATE "otp_codes" AS o[\s\S]*"consumedAt" = CASE/);
+  assert.match(otp, /c\."expiresAt" > now\(\)/);
+  assert.match(otp, /o\."consumedAt" IS NOT NULL/);
+  assert.match(otp, /WHERE "codeHash" = \$1 AND "purpose" = \$2 AND "consumedAt" IS NULL/);
 
-  // Linking still requires a verified Firebase email; an unverified address is
-  // never used to attach a Firebase account to a local user.
-  assert.match(route, /else if \(firebaseUser\.email && firebaseUser\.emailVerified\)/);
+  const route = read('app/api/auth/verify-email/route.ts');
+  assert.match(route, /consumeEmailVerificationLink\(token\)/);
+  assert.match(route, /if \(!consumed\.valid \|\| !consumed\.userId\)/);
+  assert.match(route, /INVALID_LINK_MESSAGE/);
+
+  // Verification updates the existing row; it never creates a user or a
+  // second membership.
+  assert.doesNotMatch(route, /INSERT INTO "users"/);
 });
 
-test('verification policy fails open only without an email transport', () => {
+test('the verification email carries a link that names the church', () => {
   const policy = read('src/server/email-verification.ts');
+  const email = read('src/server/email.ts');
 
-  assert.match(policy, /EMAIL_VERIFICATION_ENFORCED/);
-  assert.match(policy, /EMAIL_VERIFICATION_GRACE_MINUTES/);
+  assert.match(policy, /createEmailVerificationLink\(userId\)/);
+  assert.match(policy, /url\.searchParams\.set\('church', churchSlug\)/);
+  assert.match(policy, /sendVerificationEmail\(email, code, link\)/);
+  assert.match(email, /sendVerificationEmail\([\s\S]*link\?: string/);
+  assert.match(email, /href="\$\{link\}"/);
+});
+
+test('verification link completion keeps the church and mints the session server-side', () => {
+  const route = read('app/api/auth/verify-email/route.ts');
+
+  assert.match(route, /withResolvedTenant\(req, explicitSlug/);
+  assert.match(route, /UPDATE "users"[\s\S]*"emailVerified" = true[\s\S]*"isActive" = true/);
+  assert.match(route, /issueVerifiedSession\(activatedUser, tenant\)/);
+  assert.match(route, /applyTenantCookie\(res, tenant\.slug\)/);
+  assert.match(route, /church: \{ id: tenant\.churchId, slug: tenant\.slug, name: tenant\.name \}/);
+
+  // The token path acts before the email/code form is required.
+  const tokenBranch = route.indexOf('if (token)');
+  const emailRequired = route.indexOf('if (!email)');
+  assert.ok(tokenBranch > -1 && emailRequired > tokenBranch);
+});
+
+test('unverified accounts never pass the sign-in policy, even without SMTP', () => {
+  const policy = read('src/server/email-verification.ts');
+  const login = read('app/api/auth/login/route.ts');
+
   assert.match(policy, /export function isSmtpConfigured/);
-  assert.match(policy, /return isSmtpConfigured\(\)/);
-  assert.match(policy, /if \(graceMs <= 0\) return false;/);
-  assert.match(policy, /EMAIL_VERIFICATION_ENFORCED_SINCE/);
-  assert.match(policy, /if \(since !== null && Number\.isFinite\(createdAt\) && createdAt < since\) return true;/);
+  assert.match(policy, /return input\.emailVerified/);
+  assert.doesNotMatch(policy, /EMAIL_VERIFICATION_ENFORCED|EMAIL_VERIFICATION_GRACE_MINUTES/);
+  assert.match(login, /emailVerificationAllowsSignIn\(\{/);
+  assert.match(login, /error: 'email_not_verified'/);
+  assert.match(read('app/api/auth/refresh/route.ts'), /!user\.emailVerified/);
+  assert.match(read('src/server/middleware.ts'), /!account\?\.emailVerified/);
 
   const docs = read('ENVIRONMENT_VARIABLES.md');
-  assert.match(docs, /EMAIL_VERIFICATION_ENFORCED/);
-  assert.match(docs, /EMAIL_VERIFICATION_GRACE_MINUTES/);
+  assert.match(docs, /ignored if still present in deployment settings/);
 });
 
 test('the client routes unverified users to the verification page', () => {
@@ -111,4 +139,43 @@ test('password reset proves the mailbox and revokes sessions atomically', () => 
 
   // Untrusted body fields are narrowed to strings before hashing.
   assert.match(route, /typeof body\.newPassword === 'string'/);
+});
+
+test('member sessions use only server-set HttpOnly cookies', () => {
+  const auth = read('src/server/auth.ts');
+  const middleware = read('src/server/middleware.ts');
+  const client = read('app/lib/api.ts');
+
+  assert.match(auth, /ACCESS_COOKIE = 'ss_access_token'/);
+  assert.match(auth, /httpOnly: true/);
+  assert.match(auth, /sameSite: 'strict'/);
+  assert.match(auth, /secure: process\.env\.NODE_ENV === 'production'/);
+  assert.match(middleware, /readCookie\(req\.headers\.get\('cookie'\), ACCESS_COOKIE\)/);
+  assert.match(middleware, /user\.tid !== tenant\.churchId/);
+  assert.match(middleware, /!account\?\.emailVerified \|\| !account\.isActive/);
+  assert.doesNotMatch(client, /localStorage\.setItem\(['"]ss_token['"]/);
+  assert.doesNotMatch(client, /Authorization.*Bearer/);
+
+  for (const routePath of [
+    'app/api/auth/login/route.ts',
+    'app/api/auth/refresh/route.ts',
+    'app/api/auth/verify-email/route.ts',
+  ]) {
+    const route = read(routePath);
+    assert.match(route, /accessCookie\(accessToken\)/, `${routePath} must set the HttpOnly access cookie`);
+    assert.doesNotMatch(route, /\n\s*accessToken,/, `${routePath} must not return the token in JSON`);
+  }
+});
+
+test('invalid verification and reset codes do not reveal whether an email exists', () => {
+  const verify = read('app/api/auth/verify-email/route.ts');
+  const reset = read('app/api/auth/reset-password/route.ts');
+
+  assert.match(verify, /const INVALID_CODE_MESSAGE/);
+  assert.match(verify, /if \(!user\) \{\s*return badRequest\(INVALID_CODE_MESSAGE\)/);
+  assert.match(verify, /if \(!otpResult\.valid\) \{\s*return badRequest\(INVALID_CODE_MESSAGE\)/);
+  assert.match(reset, /const INVALID_RESET_CODE_MESSAGE/);
+  assert.match(reset, /if \(!user\) \{\s*return badRequest\(INVALID_RESET_CODE_MESSAGE\)/);
+  assert.match(reset, /if \(!otpResult\.valid\) \{\s*return badRequest\(INVALID_RESET_CODE_MESSAGE\)/);
+  assert.match(verify, /إذا كان الحساب مسجل.{0,20}بحاجة إلى تأكيد/);
 });

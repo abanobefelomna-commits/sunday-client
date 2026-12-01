@@ -11,6 +11,8 @@ import { claimPendingClassLeadership } from '@/src/server/class-leader';
 import { badRequest, jsonResponse, serverError } from '@/src/server/middleware';
 import { getRequestIp, rateLimit, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
 
+const INVALID_RESET_CODE_MESSAGE = 'الكود غير صحيح أو انتهت صلاحيته';
+
 /**
  * Complete a password reset with the emailed one-time code.
  *
@@ -77,12 +79,12 @@ export async function POST(req: Request) {
       );
 
       if (!user) {
-        return badRequest('الكود غير صحيح أو انتهت صلاحيته');
+        return badRequest(INVALID_RESET_CODE_MESSAGE);
       }
 
       const otpResult = await verifyOtp(user.id, String(code), 'password_reset');
       if (!otpResult.valid) {
-        return badRequest(otpResult.message || 'الكود غير صحيح أو انتهت صلاحيته');
+        return badRequest(INVALID_RESET_CODE_MESSAGE);
       }
 
       const hashedPassword = await hashPassword(newPassword);

@@ -1,6 +1,13 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { revokeRefreshToken } from "@/src/server/auth";
+import {
+  ACCESS_COOKIE,
+  REFRESH_COOKIE,
+  clearAccessCookieOptions,
+  revokeRefreshToken,
+} from "@/src/server/auth";
+import { runWithTenant } from "@/src/server/tenant/context";
+import { resolveTenantRequest } from "@/src/server/tenant/resolve";
 import { safeNextPath } from "../lib/safe-next";
 import { SESSION_COOKIE, SESSION_COOKIE_PATH } from "../lib/session";
 
@@ -13,10 +20,13 @@ export async function GET(request: Request) {
   const next = safeNextPath(url.searchParams.get("next"), null);
 
   const cookieStore = await cookies();
-  const refreshToken = cookieStore.get("refresh_token")?.value;
+  const refreshToken = cookieStore.get(REFRESH_COOKIE)?.value;
   if (refreshToken) {
     try {
-      await revokeRefreshToken(refreshToken);
+      const tenant = await resolveTenantRequest(request);
+      if (tenant.ok) {
+        await runWithTenant(tenant.tenant, () => revokeRefreshToken(refreshToken));
+      }
     } catch {
       // Logout must still clear local cookies if token revocation fails.
     }
@@ -36,6 +46,7 @@ export async function GET(request: Request) {
     path: "/",
     expires: new Date(0),
   });
+  response.cookies.set(ACCESS_COOKIE, "", clearAccessCookieOptions());
   // Clear the legacy cookie scope used by older deployments.
   response.cookies.set("refresh_token", "", {
     httpOnly: true,

@@ -56,7 +56,7 @@ test('join and role codes are checked centrally and privileged roles have no gra
   assert.match(codeLookup, /c\."status" = 'active'/);
   assert.match(publicProxy, /c\."slug" = \$2/);
   assert.match(registration, /explicitSlug !== codeRow\.slug/);
-  assert.match(registration, /VALUES \(uuid_generate_v4\(\), \$1, \$2, \$8, true/);
+  assert.match(registration, /VALUES \(uuid_generate_v4\(\), \$1, \$2, false, true, \$3, \$4, \$5, \$6, \$7::users_grades_enum\[\]/);
   assert.match(registration, /accountRole = 'admin'/);
   assert.match(registration, /accountRole = 'priest'/);
   assert.match(registration, /isPrivileged \|\| openJoin \? \[\]/);
@@ -69,14 +69,9 @@ test('join and role codes are checked centrally and privileged roles have no gra
   assert.doesNotMatch(joinFlow, /register\?church=[^`]*code=/);
   assert.match(registerPage, /sessionStorage\.removeItem\("churchJoinCode"\)/);
   assert.match(registerPage, /churchSlug: churchSlug \|\| requestedChurchSlug/);
-  assert.match(registerPage, /router\.push\("\/dashboard"\)/);
-  // An account that still has to prove its mailbox is routed to the
-  // verification page; the dashboard push stays for verified accounts.
+  // Every registration must prove its mailbox before entering the app.
+  assert.match(registerPage, /if \(result\.requiresEmailVerification\)/);
   assert.match(registerPage, /\/verify-email\?email=/);
-  assert.ok(
-    registerPage.search(/\/verify-email\?email=/) <
-      registerPage.search(/router\.push\("\/dashboard"\)/),
-    'the verification branch must come before the dashboard redirect',
-  );
+  assert.doesNotMatch(registerPage, /router\.push\(["']\/dashboard/);
 });
 

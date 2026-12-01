@@ -6,7 +6,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   ApiError,
   clearStoredAuthAsync,
-  getStoredToken,
   getStoredUser,
   isTwoFactorChallenge,
   loginUser,
@@ -50,7 +49,7 @@ function LoginForm() {
   // Ensure any leftover offline cache, SW page cache, or Firebase session from
   // a prior logged-out/expired session is wiped when landing on login unauthenticated.
   useEffect(() => {
-    if (!getStoredToken() && !getStoredUser()) {
+    if (!getStoredUser()) {
       void clearStoredAuthAsync();
     }
   }, []);

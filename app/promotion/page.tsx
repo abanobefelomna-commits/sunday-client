@@ -5,7 +5,6 @@ import Link from "next/link";
 import { toast } from "sonner";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
-import { getStoredToken } from "../lib/api";
 
 type ClassRow = {
   id: string;
@@ -47,17 +46,18 @@ export default function PromotionPage() {
   const [error, setError] = useState<string | null>(null);
 
   const authHeaders = useCallback(() => {
-    const token = getStoredToken();
     return {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     };
   }, []);
 
   const loadBase = useCallback(async () => {
     try {
       setLoading(true);
-      const response = await fetch("/api/promotion?history=true", { headers: authHeaders() });
+      const response = await fetch("/api/promotion?history=true", {
+        headers: authHeaders(),
+        credentials: "same-origin",
+      });
       const body = (await response.json()) as {
         classes?: ClassRow[];
         history?: HistoryRow[];
@@ -90,7 +90,7 @@ export default function PromotionPage() {
       try {
         const response = await fetch(
           `/api/promotion?classId=${encodeURIComponent(classId)}`,
-          { headers: authHeaders() },
+          { headers: authHeaders(), credentials: "same-origin" },
         );
         const body = (await response.json()) as {
           children?: ChildRow[];
@@ -152,6 +152,7 @@ export default function PromotionPage() {
       const response = await fetch("/api/promotion", {
         method: "POST",
         headers: authHeaders(),
+        credentials: "same-origin",
         body: JSON.stringify({
           academicYear: academicYear.trim(),
           promotions: selectedChildren.map((child) => ({
