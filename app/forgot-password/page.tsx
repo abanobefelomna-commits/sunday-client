@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { requestPasswordReset } from "../lib/api";
 import { useI18n } from "../lib/app-i18n";
+import { useChurchContext } from "../components/auth/ChurchContextBar";
+import { withChurchParam } from "../lib/church-context";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
@@ -12,6 +14,7 @@ export default function ForgotPasswordPage() {
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
   const { t } = useI18n();
+  const church = useChurchContext();
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -26,8 +29,13 @@ export default function ForgotPasswordPage() {
     setError(null);
 
     try {
-      await requestPasswordReset(normalizedEmail);
-      router.push(`/reset-password?email=${encodeURIComponent(normalizedEmail)}`);
+      await requestPasswordReset(normalizedEmail, church.slug ?? undefined);
+      router.push(
+        withChurchParam(
+          `/reset-password?email=${encodeURIComponent(normalizedEmail)}`,
+          church.slug,
+        ),
+      );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t("forgot.failed"));
     } finally {
