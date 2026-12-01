@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import { FIREBASE_PROJECT_ID } from "../../lib/firebase/config";
-import { getFirebaseAdminAuth, isFirebaseAdminConfigured } from "./admin";
+import { isFirebaseAdminConfigured } from "./admin-config";
 
 /**
  * Verify a Firebase ID token on the server.
@@ -77,6 +77,10 @@ export async function verifyFirebaseIdToken(
 
   if (isFirebaseAdminConfigured()) {
     try {
+      // Loaded lazily: the Admin SDK is only imported when credentials exist,
+      // so an unconfigured deployment keeps the JWKS path working instead of
+      // failing to load the route module at all.
+      const { getFirebaseAdminAuth } = await import("./admin");
       const decoded = await getFirebaseAdminAuth().verifyIdToken(token, true);
       return toVerifiedUser(decoded as unknown as JWTPayload);
     } catch (error) {

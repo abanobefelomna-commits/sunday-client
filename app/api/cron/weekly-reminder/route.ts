@@ -55,8 +55,8 @@ export async function GET(req: Request) {
 
     for (const tenant of tenants) {
       try {
-        const result = await runWithTenant(tenant, () =>
-          sendWeeklyReminder({ churchId: tenant.churchId }, pushDeps()),
+        const result = await runWithTenant(tenant, async () =>
+          sendWeeklyReminder({ churchId: tenant.churchId }, await pushDeps()),
         );
         results.push({
           slug: tenant.slug,

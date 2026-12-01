@@ -9,6 +9,7 @@ import { getAuth, type Auth } from "firebase-admin/auth";
 import { getMessaging, type Messaging } from "firebase-admin/messaging";
 import { getAppCheck, type AppCheck } from "firebase-admin/app-check";
 import { FIREBASE_PROJECT_ID } from "../../lib/firebase/config";
+import { isFirebaseAdminConfigured } from "./admin-config";
 
 /**
  * Server-only Firebase Admin SDK initialisation.
@@ -92,13 +93,7 @@ function serviceAccountFromEnv(): ServiceAccountEnv | null {
   return null;
 }
 
-/** True when the Admin SDK has usable credentials (or ADC is expected). */
-export function isFirebaseAdminConfigured(): boolean {
-  if (env("FIREBASE_SERVICE_ACCOUNT_JSON")) return true;
-  if (env("FIREBASE_CLIENT_EMAIL") && env("FIREBASE_PRIVATE_KEY")) return true;
-  if (env("GOOGLE_APPLICATION_CREDENTIALS")) return true;
-  return false;
-}
+export { isFirebaseAdminConfigured };
 
 function createAdminApp(): App {
   const existing = getApps().find((app) => app.name === ADMIN_APP_NAME);

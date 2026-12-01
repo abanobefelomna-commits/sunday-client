@@ -1,7 +1,4 @@
-import {
-  getFirebaseAdminAppCheck,
-  isFirebaseAdminConfigured,
-} from '../firebase/admin';
+import { isFirebaseAdminConfigured } from '../firebase/admin-config';
 
 /**
  * Opt-in App Check enforcement.
@@ -30,7 +27,11 @@ export interface AppCheckResult {
 export type AppCheckVerifier = (token: string) => Promise<unknown>;
 
 function defaultVerifier(): AppCheckVerifier {
-  return (token) => getFirebaseAdminAppCheck().verifyToken(token);
+  return async (token) => {
+    // Lazy: never load the Admin SDK unless App Check enforcement is on.
+    const { getFirebaseAdminAppCheck } = await import('../firebase/admin');
+    return getFirebaseAdminAppCheck().verifyToken(token);
+  };
 }
 
 export async function verifyAppCheckRequest(

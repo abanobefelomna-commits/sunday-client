@@ -43,7 +43,7 @@ async function POSTHandler(req: Request) {
     const tenant = requireTenantContext();
     const result = await sendTestPush(
       { churchId: tenant.churchId, userId: auth.sub },
-      pushDeps(),
+      await pushDeps(),
     );
 
     if (result.status === 'skipped' && result.reason === 'no_tokens') {

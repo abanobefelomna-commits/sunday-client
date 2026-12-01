@@ -179,7 +179,7 @@ async function POSTHandler(req: Request) {
       try {
         await sendNewsPublished(
           { churchId: requireTenantContext().churchId, postId: createdId },
-          pushDeps(),
+          await pushDeps(),
         );
       } catch (pushError) {
         // Publishing must succeed even when push delivery is unavailable.

@@ -303,7 +303,7 @@ export async function createClassProblem(
     if (runtime.isPushDeliveryConfigured()) {
       await push.sendClassProblemPush(
         { churchId, problemId: created.id, classId: input.classId, priestUserIds },
-        runtime.pushDeps(),
+        await runtime.pushDeps(),
       );
     }
   } catch (error: unknown) {
