@@ -1,24 +1,14 @@
 import { createEmailVerificationLink, createOtp } from './otp';
-import { sendVerificationEmail } from './email';
+import { isEmailDeliveryConfigured, sendVerificationEmail } from './email';
 import { getAppBaseUrl } from './platform/config';
 
 /**
  * Email verification is the primary proof that an account owns its mailbox.
  *
  * Every new session requires a verified mailbox. Delivery configuration never
- * changes this authorization rule; an unavailable SMTP service must not grant
+ * changes this authorization rule; an unavailable email service must not grant
  * access to an unverified account.
  */
-
-/** True when SMTP can actually deliver a verification code. */
-export function isSmtpConfigured(): boolean {
-  return Boolean(
-    process.env.SMTP_HOST &&
-      process.env.SMTP_USER &&
-      process.env.SMTP_PASS &&
-      (process.env.MAIL_FROM || process.env.SMTP_USER),
-  );
-}
 
 /** True only after the account has proven mailbox ownership. */
 export function emailVerificationAllowsSignIn(input: {
@@ -68,7 +58,7 @@ export async function issueEmailVerificationCode(
   options: { churchSlug?: string; origin?: string } = {},
 ): Promise<boolean> {
   try {
-    if (!isSmtpConfigured()) return false;
+    if (!isEmailDeliveryConfigured()) return false;
     const { code } = await createOtp(userId, 'email_verification');
     const { token } = await createEmailVerificationLink(userId);
     const link = verificationLink(token, options.churchSlug, options.origin);

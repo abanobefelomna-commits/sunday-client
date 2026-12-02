@@ -34,7 +34,7 @@ The Next.js app hosts the platform API and resolves every tenant request through
 | `PLATFORM_DATABASE_URL` | Dedicated platform database connection string, for example the same Neon endpoint with database `sunday_platform`. Required. |
 | `JWT_SECRET`, `PLATFORM_JWT_SECRET`, `OTP_SECRET` | Strong secrets, at least 32 characters. |
 | `TENANT_SECRET_KEY` | Existing 32-byte base64/hex key that decrypts `tenant_connections.encryptedUrl`. Do not regenerate it for an existing deployment. |
-| `SMTP_*`, `MAIL_FROM` | Required for password-reset/OTP email delivery. |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Required for email verification, password reset, and login codes. Keep the API key server-only. |
 
 Production never falls back to `DATABASE_URL` for platform queries. If `PLATFORM_DATABASE_URL` is missing, invalid, or resolves to the tenant database, tenant routes fail closed with HTTP 503 `PLATFORM_CONFIGURATION_ERROR` and the runtime log records the configuration error. Never enable `ALLOW_SHARED_PLATFORM_DATABASE` in production.
 

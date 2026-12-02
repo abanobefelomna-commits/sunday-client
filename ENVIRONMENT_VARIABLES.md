@@ -28,7 +28,7 @@ The platform helpers also reference `TENANT_PROVISIONING_PROVIDER`, `PLATFORM_RO
 
 ## Authentication and notifications
 
-Secret/configuration names referenced include `JWT_SECRET`, `PLATFORM_JWT_SECRET`, `OTP_SECRET`, `TENANT_SECRET_KEY`, `JWT_EXPIRES_SECONDS`, `PLATFORM_JWT_EXPIRES_SECONDS`, `REFRESH_TTL_DAYS`, `PLATFORM_REFRESH_TTL_DAYS`, `OTP_TTL_MINUTES`, and `OTP_MAX_ATTEMPTS`. Email delivery references include `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `MAIL_FROM`. The API README also references `CORS_ORIGINS`.
+Secret/configuration names referenced include `JWT_SECRET`, `PLATFORM_JWT_SECRET`, `OTP_SECRET`, `TENANT_SECRET_KEY`, `JWT_EXPIRES_SECONDS`, `PLATFORM_JWT_EXPIRES_SECONDS`, `REFRESH_TTL_DAYS`, `PLATFORM_REFRESH_TTL_DAYS`, `OTP_TTL_MINUTES`, and `OTP_MAX_ATTEMPTS`. Email delivery uses the server-only `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. The API README also references `CORS_ORIGINS`.
 
 ## Preview settings
 
@@ -44,17 +44,17 @@ Server-only Admin credentials, never prefixed with `NEXT_PUBLIC_`: `FIREBASE_SER
 
 ### Email verification (required for every unverified account)
 
-An account cannot log in, refresh a session, or call protected routes until its existing tenant user row has `emailVerified = true`. No environment flag, grace period, or SMTP failure bypasses that check. The old `EMAIL_VERIFICATION_ENFORCED`, `EMAIL_VERIFICATION_ENFORCED_SINCE`, and `EMAIL_VERIFICATION_GRACE_MINUTES` values are ignored if still present in deployment settings.
+An account cannot log in, refresh a session, or call protected routes until its existing tenant user row has `emailVerified = true`. No environment flag, grace period, or email delivery failure bypasses that check. The old `EMAIL_VERIFICATION_ENFORCED`, `EMAIL_VERIFICATION_ENFORCED_SINCE`, and `EMAIL_VERIFICATION_GRACE_MINUTES` values are ignored if still present in deployment settings.
 
-Verification uses a six-digit one-time code and a 256-bit one-time link. Only an HMAC hash is stored; both expire and are consumed once. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, and `OTP_SECRET` to allow new registrations to receive verification messages. Set `APP_BASE_URL` to the public application origin so links open on the right site; tenant slug and token bind the link to the same church database and user row. Do not log OTPs or link tokens.
+Verification uses a six-digit one-time code and a 256-bit one-time link. Only an HMAC hash is stored; both expire and are consumed once. Configure `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `OTP_SECRET` to allow new registrations to receive verification messages. The Resend sender must be authorized for the account's recipient addresses. Set `APP_BASE_URL` to the public application origin so links open on the right site; tenant slug and token bind the link to the same church database and user row. Do not log OTPs or link tokens.
 
-Registration is refused with HTTP 503 `EMAIL_DELIVERY_UNAVAILABLE` while no SMTP transport is configured, because an account that cannot receive its proof would be unusable. Configure and test email delivery before deploying this flow to a live church. Existing accounts are not affected by that check.
+Registration is refused with HTTP 503 `EMAIL_DELIVERY_UNAVAILABLE` while Resend is not configured, because an account that cannot receive its proof would be unusable. Configure and test email delivery before deploying this flow to a live church. Existing accounts are not affected by that check.
 
 Already verified users and their church memberships remain in the same database. An older unverified account can prove mailbox ownership through password reset and set a local password; no account or membership is recreated. A password reset marks the mailbox verified and revokes all old refresh sessions.
 
 ### Login second factor (email code)
 
-A correct password is only the first factor. When SMTP can deliver mail, `POST /api/auth/login` answers with `requiresTwoFactor` and sends a six-digit code to the account address instead of minting a session; the client repeats the same request with `code` to finish. Every attempt re-verifies the password, so a bare code cannot create a session, and a wrong code counts against the shared login rate limit. Without an email transport the optional second factor is skipped; required email verification still blocks unverified accounts.
+A correct password is only the first factor. When Resend can deliver mail, `POST /api/auth/login` answers with `requiresTwoFactor` and sends a six-digit code to the account address instead of minting a session; the client repeats the same request with `code` to finish. Every attempt re-verifies the password, so a bare code cannot create a session, and a wrong code counts against the shared login rate limit. Without email delivery configured the optional second factor is skipped; required email verification still blocks unverified accounts.
 
 The short-lived access token and rotating refresh token are both `HttpOnly` cookies; they use `SameSite=Strict` and `Secure` in production. Access-cookie lifetime is `JWT_EXPIRES_SECONDS` (15 minutes by default), and refresh-cookie lifetime is `REFRESH_TTL_DAYS` (7 days by default). Refresh tokens are revoked on logout, password change and reset. `SESSION_INVALID_BEFORE` (optional ISO-8601 instant, e.g. `2026-12-01T00:00:00Z`) refuses refresh tokens created earlier; set it once if existing sessions must be invalidated.
 

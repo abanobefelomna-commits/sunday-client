@@ -16,10 +16,10 @@ import { ensureDefaultClasses } from '@/src/server/classes';
 import { applyTenantCookie, withResolvedTenant } from '@/src/server/tenant/route';
 import { hostIdentifiesTenant } from '@/src/server/tenant/resolve';
 import {
-  isSmtpConfigured,
   issueEmailVerificationCode,
   requestOrigin,
 } from '@/src/server/email-verification';
+import { isEmailDeliveryConfigured } from '@/src/server/email';
 import {
   getRequestIp,
   rateLimit,
@@ -147,7 +147,7 @@ export async function POST(req: Request) {
       // Never create an account that cannot complete its required email proof.
       // A transient delivery failure after this check leaves a pending account;
       // login/resend can retry delivery without creating a duplicate membership.
-      if (!isSmtpConfigured()) {
+      if (!isEmailDeliveryConfigured()) {
         return NextResponse.json(
           {
             code: 'EMAIL_DELIVERY_UNAVAILABLE',

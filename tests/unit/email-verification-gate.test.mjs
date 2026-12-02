@@ -15,7 +15,7 @@ const read = (path) => readFileSync(resolve(process.cwd(), path), 'utf8');
 test('registration withholds the session until the email is verified', () => {
   const route = read('app/api/auth/register/route.ts');
 
-  assert.match(route, /isSmtpConfigured/);
+  assert.match(route, /isEmailDeliveryConfigured/);
   assert.match(route, /issueEmailVerificationCode\(user\.id, user\.email, \{/);
   assert.match(route, /churchSlug: tenant\.slug/);
   assert.match(route, /requiresEmailVerification: true/);
@@ -73,7 +73,7 @@ test('the verification email carries a link that names the church', () => {
   assert.match(policy, /url\.searchParams\.set\('church', churchSlug\)/);
   assert.match(policy, /sendVerificationEmail\(email, code, link\)/);
   assert.match(email, /sendVerificationEmail\([\s\S]*link\?: string/);
-  assert.match(email, /href="\$\{link\}"/);
+  assert.match(email, /href="\$\{safeLink\}"/);
 });
 
 test('verification link completion keeps the church and mints the session server-side', () => {
@@ -91,11 +91,11 @@ test('verification link completion keeps the church and mints the session server
   assert.ok(tokenBranch > -1 && emailRequired > tokenBranch);
 });
 
-test('unverified accounts never pass the sign-in policy, even without SMTP', () => {
+test('unverified accounts never pass the sign-in policy, even without email delivery', () => {
   const policy = read('src/server/email-verification.ts');
   const login = read('app/api/auth/login/route.ts');
 
-  assert.match(policy, /export function isSmtpConfigured/);
+  assert.match(read('src/server/email.ts'), /export function isEmailDeliveryConfigured/);
   assert.match(policy, /return input\.emailVerified/);
   assert.doesNotMatch(policy, /EMAIL_VERIFICATION_ENFORCED|EMAIL_VERIFICATION_GRACE_MINUTES/);
   assert.match(login, /emailVerificationAllowsSignIn\(\{/);

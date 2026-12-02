@@ -31,10 +31,10 @@ test('login mints a session only after the emailed code', () => {
   assert.doesNotMatch(challenge, /signAccessToken|issueRefreshToken|refreshCookie|sessionCookie/);
 });
 
-test('the factor is enforced by a mailed code and fails open only without SMTP', () => {
+test('the factor is enforced by a mailed code and fails open only without Resend', () => {
   const source = read('src/server/login-two-factor.ts');
   assert.match(source, /LOGIN_2FA_PURPOSE = 'login_2fa'/);
-  assert.match(source, /return isSmtpConfigured\(\)/);
+  assert.match(source, /return isEmailDeliveryConfigured\(\)/);
   assert.match(source, /verifyOtp\(userId, code, LOGIN_2FA_PURPOSE\)/);
 
   const email = read('src/server/email.ts');

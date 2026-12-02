@@ -54,7 +54,7 @@ test('register route defers class leadership until the mailbox is proven', () =>
 
   assert.match(route, /VALUES \(uuid_generate_v4\(\), \$1, \$2, false, true/);
   assert.match(route, /requiresEmailVerification: true/);
-  assert.match(route, /isSmtpConfigured/);
+  assert.match(route, /isEmailDeliveryConfigured/);
   assert.match(route, /issueEmailVerificationCode\(user\.id, user\.email/);
   assert.doesNotMatch(route, /issueRefreshToken|signAccessToken/);
   // Guards registration may roll back a half-provisioned class-leader account.

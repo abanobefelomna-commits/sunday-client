@@ -112,8 +112,8 @@ if (!encryptionKey) {
 if (process.env.ALLOW_SHARED_PLATFORM_DATABASE === 'true') {
   fail('ALLOW_SHARED_PLATFORM_DATABASE must not be enabled for the platform deployment.');
 }
-if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
-  warn('SMTP is not fully configured; password-reset and OTP email delivery will not work.');
+if (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL) {
+  warn('Resend is not fully configured; verification, password-reset, and login code emails will not be sent.');
 }
 
 if (problems.length === 0) {
