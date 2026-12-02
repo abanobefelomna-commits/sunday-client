@@ -8,7 +8,7 @@ This file lists names only; it contains no secret values. The actual deployment 
 |---|---|
 | `NEXT_PUBLIC_API_URL` | Existing browser/API base and current fallback for the public proxy. It is public configuration, not a credential. |
 | `NEST_API_URL` | Server-side Nest API base used by `/api/public/*`; the proxy appends `/api/public`. |
-| `NEXT_PUBLIC_APP_URL`, `APP_BASE_URL` | Application base URL references in platform helpers. |
+| `NEXT_PUBLIC_APP_URL`, `APP_BASE_URL` | Public application origin used to build absolute links, including email verification and password reset. `APP_BASE_URL` wins; set one of them in production. |
 
 ## PostgreSQL and provisioning references
 
@@ -47,6 +47,8 @@ Server-only Admin credentials, never prefixed with `NEXT_PUBLIC_`: `FIREBASE_SER
 An account cannot log in, refresh a session, or call protected routes until its existing tenant user row has `emailVerified = true`. No environment flag, grace period, or SMTP failure bypasses that check. The old `EMAIL_VERIFICATION_ENFORCED`, `EMAIL_VERIFICATION_ENFORCED_SINCE`, and `EMAIL_VERIFICATION_GRACE_MINUTES` values are ignored if still present in deployment settings.
 
 Verification uses a six-digit one-time code and a 256-bit one-time link. Only an HMAC hash is stored; both expire and are consumed once. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`, and `OTP_SECRET` to allow new registrations to receive verification messages. Set `APP_BASE_URL` to the public application origin so links open on the right site; tenant slug and token bind the link to the same church database and user row. Do not log OTPs or link tokens.
+
+Registration is refused with HTTP 503 `EMAIL_DELIVERY_UNAVAILABLE` while no SMTP transport is configured, because an account that cannot receive its proof would be unusable. Configure and test email delivery before deploying this flow to a live church. Existing accounts are not affected by that check.
 
 Already verified users and their church memberships remain in the same database. An older unverified account can prove mailbox ownership through password reset and set a local password; no account or membership is recreated. A password reset marks the mailbox verified and revokes all old refresh sessions.
 

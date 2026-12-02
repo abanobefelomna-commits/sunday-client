@@ -46,8 +46,8 @@ function LoginForm() {
   const { t, locale, setLocale, direction } = useI18n();
   const church = useChurchContext();
 
-  // Ensure any leftover offline cache, SW page cache, or Firebase session from
-  // a prior logged-out/expired session is wiped when landing on login unauthenticated.
+  // Ensure any leftover offline cache, SW page cache, or stale profile from a
+  // prior logged-out/expired session is wiped when landing on login unauthenticated.
   useEffect(() => {
     if (!getStoredUser()) {
       void clearStoredAuthAsync();
