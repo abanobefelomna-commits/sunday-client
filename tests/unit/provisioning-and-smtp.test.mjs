@@ -52,10 +52,11 @@ test('new church registration starts provisioning immediately and keeps the cron
 test('register route defers class leadership until the mailbox is proven', () => {
   const route = read('app/api/auth/register/route.ts');
 
-  assert.match(route, /VALUES \(uuid_generate_v4\(\), \$1, \$2, \$8, true/);
-  assert.match(route, /requiresEmailVerification: firebaseUser \? !firebaseUser\.emailVerified : false/);
-  assert.match(route, /issueRefreshToken/);
-  assert.doesNotMatch(route, /sendVerificationEmail|createOtp/);
+  assert.match(route, /VALUES \(uuid_generate_v4\(\), \$1, \$2, false, true/);
+  assert.match(route, /requiresEmailVerification: true/);
+  assert.match(route, /isEmailDeliveryConfigured/);
+  assert.match(route, /issueEmailVerificationCode\(user\.id, user\.email/);
+  assert.doesNotMatch(route, /issueRefreshToken|signAccessToken/);
   // Guards registration may roll back a half-provisioned class-leader account.
   assert.match(route, /const rollbackRegistration = async \(\) => \{/);
   // The leadership slot is claimed only after the account proves ownership of

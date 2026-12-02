@@ -1,20 +1,19 @@
 import { getApps, initializeApp, type FirebaseApp } from "firebase/app";
-import { getAuth, type Auth } from "firebase/auth";
 import { readFirebaseWebConfig, type FirebaseWebConfig } from "./config";
 
 /**
- * Browser-only Firebase initialisation.
+ * Browser-only Firebase initialisation for auxiliary features only (web push
+ * and App Check). Firebase Authentication is not initialised in the browser.
  *
  * The app is created once per page load and cached on `globalThis` so Fast
  * Refresh / hot reload in development never registers a second Firebase App
- * (which throws `app/duplicate-app`) or a second Auth instance.
+ * (which throws `app/duplicate-app`).
  */
 const APP_NAME = "sunday-school";
 const CACHE_KEY = "__ssFirebaseClient";
 
 interface FirebaseClientCache {
   app: FirebaseApp;
-  auth: Auth;
   apiKey: string;
 }
 
@@ -27,19 +26,11 @@ const firebaseGlobal = globalThis as FirebaseGlobal;
 function createClient(config: FirebaseWebConfig): FirebaseClientCache {
   const existing = getApps().find((app) => app.name === APP_NAME);
   const app = existing ?? initializeApp(config, APP_NAME);
-  const auth = getAuth(app);
-  // Browser persistence is Firebase's default (`browserLocalPersistence`), so
-  // the Firebase session survives reloads; the application's httpOnly cookie
-  // session remains the authority for API authorisation.
-  return { app, auth, apiKey: config.apiKey };
+  return { app, apiKey: config.apiKey };
 }
 
 export function getFirebaseClientApp(): FirebaseApp {
   return clientCache().app;
-}
-
-export function getFirebaseClientAuth(): Auth {
-  return clientCache().auth;
 }
 
 function clientCache(): FirebaseClientCache {

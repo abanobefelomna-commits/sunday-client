@@ -1,98 +1,71 @@
-import { createOtp } from './otp';
-import { sendVerificationEmail } from './email';
+import { createEmailVerificationLink, createOtp } from './otp';
+import { isEmailDeliveryConfigured, sendVerificationEmail } from './email';
+import { getAppBaseUrl } from './platform/config';
 
 /**
  * Email verification is the primary proof that an account owns its mailbox.
  *
- * It is enforced at sign-in (and at the Firebase session exchange) so that an
- * account created with an address the registrant does not own never receives an
- * application session. Enforcement is skipped only when the deployment cannot
- * deliver a code at all, or when it is explicitly turned off.
+ * Every new session requires a verified mailbox. Delivery configuration never
+ * changes this authorization rule; an unavailable email service must not grant
+ * access to an unverified account.
  */
 
-function flag(name: string): string {
-  return (process.env[name] || '').trim().toLowerCase();
-}
-
-/** True when SMTP can actually deliver a verification code. */
-export function isSmtpConfigured(): boolean {
-  return Boolean(
-    process.env.SMTP_HOST &&
-      process.env.SMTP_USER &&
-      process.env.SMTP_PASS &&
-      (process.env.MAIL_FROM || process.env.SMTP_USER),
-  );
-}
-
-/**
- * `EMAIL_VERIFICATION_ENFORCED`:
- *   - `true`  → always required (configure SMTP first, or accounts cannot activate)
- *   - `false` → never required (an account is trusted as soon as it registers)
- *   - unset   → required only when SMTP is configured, so a deployment without
- *               an email transport never locks new accounts out
- */
-export function isEmailVerificationRequired(): boolean {
-  const override = flag('EMAIL_VERIFICATION_ENFORCED');
-  if (override === 'false' || override === '0' || override === 'off') return false;
-  if (override === 'true' || override === '1' || override === 'on') return true;
-  return isSmtpConfigured();
-}
-
-/**
- * Optional onboarding window (minutes) in which an unverified account may still
- * sign in. Keep it at `0`: a non-zero window re-opens address squatting for the
- * length of the window.
- */
-export function emailVerificationGraceMs(): number {
-  const minutes = Number(process.env.EMAIL_VERIFICATION_GRACE_MINUTES || 0);
-  if (!Number.isFinite(minutes) || minutes <= 0) return 0;
-  return Math.min(minutes, 7 * 24 * 60) * 60_000;
-}
-
-/**
- * Deployment cut-off for the policy. Accounts created before this instant keep
- * the old behaviour, so enabling enforcement cannot lock out people who
- * registered while unverified sign-in was still allowed. Keep this value stable:
- * moving it forward re-admits unverified accounts.
- */
-export function emailVerificationEnforcedSinceMs(): number | null {
-  const raw = (process.env.EMAIL_VERIFICATION_ENFORCED_SINCE || '').trim();
-  if (!raw) return null;
-  const parsed = new Date(raw).getTime();
-  return Number.isFinite(parsed) ? parsed : null;
-}
-
-/** True when the account may sign in without having proven mailbox ownership. */
+/** True only after the account has proven mailbox ownership. */
 export function emailVerificationAllowsSignIn(input: {
   emailVerified: boolean;
-  createdAt?: Date | string | null;
 }): boolean {
-  if (input.emailVerified) return true;
-  if (!isEmailVerificationRequired()) return true;
-
-  const createdAt = input.createdAt ? new Date(input.createdAt).getTime() : NaN;
-
-  // Legacy accounts predate the policy and were trusted at sign-up time.
-  const since = emailVerificationEnforcedSinceMs();
-  if (since !== null && Number.isFinite(createdAt) && createdAt < since) return true;
-
-  const graceMs = emailVerificationGraceMs();
-  if (graceMs <= 0) return false;
-  if (!Number.isFinite(createdAt)) return false;
-  return Date.now() - createdAt < graceMs;
+  return input.emailVerified;
 }
 
-/** Issue a fresh code and send it. Never throws; returns whether it was sent. */
+/**
+ * The link must survive being opened in a different browser, so the church slug
+ * travels inside it. The verification endpoint still resolves the tenant
+ * server-side; the slug is only a selector, never an authorisation claim.
+ */
+function verificationLink(
+  token: string,
+  churchSlug: string | undefined,
+  origin: string | undefined,
+): string | undefined {
+  const base = getAppBaseUrl() || origin?.trim().replace(/\/+$/, '') || '';
+  if (!base) return undefined;
+  try {
+    const url = new URL('/verify-email', base);
+    url.searchParams.set('token', token);
+    if (churchSlug) url.searchParams.set('church', churchSlug);
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
+
+/** Best-effort public origin for links when `APP_BASE_URL` is not configured. */
+export function requestOrigin(req: Request): string | undefined {
+  try {
+    return new URL(req.url).origin;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Issue a fresh 6-digit code and one-time link, then send both in one message.
+ * Never throws; returns whether the transport accepted the message.
+ */
 export async function issueEmailVerificationCode(
   userId: string,
   email: string,
+  options: { churchSlug?: string; origin?: string } = {},
 ): Promise<boolean> {
   try {
+    if (!isEmailDeliveryConfigured()) return false;
     const { code } = await createOtp(userId, 'email_verification');
-    return await sendVerificationEmail(email, code);
+    const { token } = await createEmailVerificationLink(userId);
+    const link = verificationLink(token, options.churchSlug, options.origin);
+    return await sendVerificationEmail(email, code, link);
   } catch (error) {
     console.error(
-      '[email-verification] could not issue a code:',
+      '[email-verification] could not issue a verification message:',
       error instanceof Error ? error.name : 'UnknownError',
     );
     return false;

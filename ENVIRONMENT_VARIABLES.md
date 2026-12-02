@@ -8,7 +8,7 @@ This file lists names only; it contains no secret values. The actual deployment 
 |---|---|
 | `NEXT_PUBLIC_API_URL` | Existing browser/API base and current fallback for the public proxy. It is public configuration, not a credential. |
 | `NEST_API_URL` | Server-side Nest API base used by `/api/public/*`; the proxy appends `/api/public`. |
-| `NEXT_PUBLIC_APP_URL`, `APP_BASE_URL` | Application base URL references in platform helpers. |
+| `NEXT_PUBLIC_APP_URL`, `APP_BASE_URL` | Public application origin used to build absolute links, including email verification and password reset. `APP_BASE_URL` wins; set one of them in production. |
 
 ## PostgreSQL and provisioning references
 
@@ -28,43 +28,39 @@ The platform helpers also reference `TENANT_PROVISIONING_PROVIDER`, `PLATFORM_RO
 
 ## Authentication and notifications
 
-Secret/configuration names referenced include `JWT_SECRET`, `PLATFORM_JWT_SECRET`, `OTP_SECRET`, `TENANT_SECRET_KEY`, `JWT_EXPIRES_SECONDS`, `PLATFORM_JWT_EXPIRES_SECONDS`, `REFRESH_TTL_DAYS`, `PLATFORM_REFRESH_TTL_DAYS`, `OTP_TTL_MINUTES`, and `OTP_MAX_ATTEMPTS`. Email delivery references include `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, and `MAIL_FROM`. The API README also references `CORS_ORIGINS`.
+Secret/configuration names referenced include `JWT_SECRET`, `PLATFORM_JWT_SECRET`, `OTP_SECRET`, `TENANT_SECRET_KEY`, `JWT_EXPIRES_SECONDS`, `PLATFORM_JWT_EXPIRES_SECONDS`, `REFRESH_TTL_DAYS`, `PLATFORM_REFRESH_TTL_DAYS`, `OTP_TTL_MINUTES`, and `OTP_MAX_ATTEMPTS`. Email delivery uses the server-only `RESEND_API_KEY` and `RESEND_FROM_EMAIL`. The API README also references `CORS_ORIGINS`.
 
 ## Preview settings
 
 The current Next-side Preview helper references `PLATFORM_MODE`, `PLATFORM_LAUNCH_DATE`, `PREVIEW_START_DATE`, and `PREVIEW_END_DATE`. The platform seed leaves these dates unset; a missing setting now remains explicitly unconfigured instead of falling back to the current date. Tenant provisioning stays inactive until the official launch date and matching two-year period are configured. Core Preview access remains free while the program is unconfigured. These values are not yet controlled through a verified platform-admin API. The required central configuration also includes `SUBSCRIPTIONS_ENABLED` and `PAYMENTS_ENABLED`; keep both false until a separately approved paid launch.
 
-## Firebase Authentication (supporting identity layer)
+## Firebase services
 
-Firebase is optional and only proves the email/password credential; the tenant Postgres database stays authoritative for users, roles, class scope and business data. With `NEXT_PUBLIC_FIREBASE_AUTH_ENABLED` unset or not `true`, the built-in login and registration are unchanged. Firestore and Analytics are not used. Push notifications (below) are a separate, opt-in feature; with their variables unset the app behaves exactly as before.
+Firebase Authentication is not used for member registration, login, password checks, email verification, or session creation. Those flows use Next.js route handlers and the existing per-church PostgreSQL users. The Firebase Web SDK remains only for optional push notifications and App Check; existing Firebase configuration values are left untouched.
 
-Public Web App config for project `sunday-school-5e9b2` (safe to expose): `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID`, and optionally `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` / `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`.
+The public Web App config for project `sunday-school-5e9b2` supports those Firebase services: `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID`, and optionally `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID` / `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`.
 
-Server-only Admin credentials, never prefixed with `NEXT_PUBLIC_`: `FIREBASE_SERVICE_ACCOUNT_JSON` (full or base64 service-account JSON) or the split `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`. Without them the server still verifies Firebase ID tokens against Google's public JWKS; with them it also checks token revocation. The identity link itself is stored in the tenant `users.firebaseUid` column (migration `012_firebase_identity`).
+Server-only Admin credentials, never prefixed with `NEXT_PUBLIC_`: `FIREBASE_SERVICE_ACCOUNT_JSON` (full or base64 service-account JSON) or the split `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`. They are used only for push messaging and App Check. The historical `users.firebaseUid` column is retained as inert metadata; no sign-in or session path reads it.
 
-### Email verification (primary proof of mailbox ownership)
+### Email verification (required for every unverified account)
 
-A session is withheld until the account proves it owns its email address. `EMAIL_VERIFICATION_ENFORCED` selects the policy:
+An account cannot log in, refresh a session, or call protected routes until its existing tenant user row has `emailVerified = true`. No environment flag, grace period, or email delivery failure bypasses that check. The old `EMAIL_VERIFICATION_ENFORCED`, `EMAIL_VERIFICATION_ENFORCED_SINCE`, and `EMAIL_VERIFICATION_GRACE_MINUTES` values are ignored if still present in deployment settings.
 
-- unset (default): enforced only when `SMTP_HOST`, `SMTP_USER`, `SMTP_PASS` and `MAIL_FROM`/`SMTP_USER` are all configured, so a deployment without an email transport can never lock new accounts out.
-- `true`: always enforced. Configure SMTP first, otherwise accounts can be created but never activated.
-- `false`: never enforced (an account is trusted as soon as it registers).
+Verification uses a six-digit one-time code and a 256-bit one-time link. Only an HMAC hash is stored; both expire and are consumed once. Configure `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `OTP_SECRET` to allow new registrations to receive verification messages. The Resend sender must be authorized for the account's recipient addresses. Set `APP_BASE_URL` to the public application origin so links open on the right site; tenant slug and token bind the link to the same church database and user row. Do not log OTPs or link tokens.
 
-`EMAIL_VERIFICATION_ENFORCED_SINCE` (optional ISO-8601 instant, e.g. `2026-12-01T00:00:00Z`) is the deployment cut-off: accounts created before it keep signing in as before, so turning enforcement on never locks out people who registered while unverified sign-in was still allowed. Set it once to the deployment time and do not move it forward.
+Registration is refused with HTTP 503 `EMAIL_DELIVERY_UNAVAILABLE` while Resend is not configured, because an account that cannot receive its proof would be unusable. Configure and test email delivery before deploying this flow to a live church. Existing accounts are not affected by that check.
 
-`EMAIL_VERIFICATION_GRACE_MINUTES` (default `0`) optionally lets an unverified account sign in for that many minutes after registration. Keep it at `0`; a non-zero window re-opens address squatting for the length of the window.
-
-The code is the existing 6-digit one-time code delivered over SMTP (`OTP_TTL_MINUTES`, `OTP_MAX_ATTEMPTS`, `OTP_SECRET`). A Firebase-registered account also receives Firebase's own verification email and is accepted as soon as Firebase reports `email_verified`, so activation never depends on a single mail path. Password reset proves the same mailbox and therefore also marks the account verified (it revokes all existing sessions).
+Already verified users and their church memberships remain in the same database. An older unverified account can prove mailbox ownership through password reset and set a local password; no account or membership is recreated. A password reset marks the mailbox verified and revokes all old refresh sessions.
 
 ### Login second factor (email code)
 
-A correct password is only the first factor. When SMTP can deliver mail, `POST /api/auth/login` (and the Firebase session exchange) answers with `requiresTwoFactor` and sends a 6-digit code to the account address instead of minting a session; the client repeats the same request with `code` to finish. Every attempt re-verifies the password, so a bare code cannot create a session, and a wrong code counts against the shared login rate limit. Without an email transport the step is skipped, because the code could never arrive; configure SMTP for it to be enforced.
+A correct password is only the first factor. When Resend can deliver mail, `POST /api/auth/login` answers with `requiresTwoFactor` and sends a six-digit code to the account address instead of minting a session; the client repeats the same request with `code` to finish. Every attempt re-verifies the password, so a bare code cannot create a session, and a wrong code counts against the shared login rate limit. Without email delivery configured the optional second factor is skipped; required email verification still blocks unverified accounts.
 
-Existing sessions are not challenged again. The access token lives for `JWT_EXPIRES_SECONDS` (15 minutes by default); the rotating refresh cookie lives for `REFRESH_TTL_DAYS` (7 days by default) and is `HttpOnly`, `SameSite=Strict`, `Secure` in production, and revoked on logout, password change and reset. `SESSION_INVALID_BEFORE` (optional ISO-8601 instant, e.g. `2026-12-01T00:00:00Z`) refuses refresh tokens created earlier; set it once, to the moment this factor is deployed, so cookies issued without it cannot keep a session alive.
+The short-lived access token and rotating refresh token are both `HttpOnly` cookies; they use `SameSite=Strict` and `Secure` in production. Access-cookie lifetime is `JWT_EXPIRES_SECONDS` (15 minutes by default), and refresh-cookie lifetime is `REFRESH_TTL_DAYS` (7 days by default). Refresh tokens are revoked on logout, password change and reset. `SESSION_INVALID_BEFORE` (optional ISO-8601 instant, e.g. `2026-12-01T00:00:00Z`) refuses refresh tokens created earlier; set it once if existing sessions must be invalidated.
 
 Phone Authentication is not used: no route, UI or environment variable depends on it, so no SMS cost and no Blaze requirement exists. The registration form still records a contact phone number for the church directory; it is not a login factor and nothing verifies it.
 
-Class leadership: registration records the intent, but the class slot is claimed only after the email is verified (`src/server/class-leader.ts`), so an unverified registration can no longer block a class. Accounts that are already allowed to sign in (legacy rows, and deployments that do not enforce verification) complete the pending claim on their next sign-in, and an administrator can always assign the class through `PATCH /api/classes/{id}`.
+Class leadership: registration records the intent, but the class slot is claimed only after the email is verified (`src/server/class-leader.ts`), so an unverified registration cannot block a class. Verified legacy accounts keep their current role and membership; an administrator can also assign the class through `PATCH /api/classes/{id}`.
 
 
 ## Push notifications (optional)
@@ -74,7 +70,7 @@ Out-of-app delivery uses Firebase Cloud Messaging (Web Push) and is disabled unt
 | Variable | Scope | Purpose |
 | --- | --- | --- |
 | `NEXT_PUBLIC_FIREBASE_VAPID_KEY` | public | Web Push certificate key from Firebase Console → Project settings → Cloud Messaging → Web Push certificates. Without it the browser cannot obtain a token. |
-| `FIREBASE_SERVICE_ACCOUNT_JSON` | server only | Full (or base64) service-account JSON, already used by Firebase Auth. Required for the Admin SDK to send messages and verify App Check. |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | server only | Full (or base64) service-account JSON. Required for the Admin SDK to send messages and verify App Check. |
 | `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY` | server only | Split alternative to the JSON above. |
 | `CRON_SECRET` | server only | Bearer secret for `/api/cron/weekly-reminder`. The job answers 503 while unset. |
 

@@ -6,11 +6,8 @@
  * credentials are absent. Loading the SDK itself is deferred to
  * `./admin`, which is imported dynamically only after this check passes.
  *
- * Why it matters: `firebase-admin/auth` pulls in `jwks-rsa`, whose CommonJS
- * `require()` of the ESM-only `jose` build fails inside the server runtime
- * (ERR_REQUIRE_ESM). A static import therefore turned every route that touched
- * the Admin SDK — including the Firebase sign-in exchange — into a 500 even
- * though no credentials were configured and the SDK was never meant to run.
+ * Firebase Authentication is not used for member sign-in or session creation.
+ * Admin credentials remain optional for push notifications and App Check only.
  */
 
 function env(name: string): string {

@@ -5,7 +5,6 @@ import {
   initializeApp,
   type App,
 } from "firebase-admin/app";
-import { getAuth, type Auth } from "firebase-admin/auth";
 import { getMessaging, type Messaging } from "firebase-admin/messaging";
 import { getAppCheck, type AppCheck } from "firebase-admin/app-check";
 import { FIREBASE_PROJECT_ID } from "../../lib/firebase/config";
@@ -28,7 +27,6 @@ const CACHE_KEY = "__ssFirebaseAdmin";
 
 interface AdminCache {
   app: App;
-  auth: Auth;
   messaging?: Messaging;
   appCheck?: AppCheck;
 }
@@ -136,14 +134,9 @@ function adminCache(): AdminCache {
   if (cached) return cached;
 
   const app = createAdminApp();
-  const created: AdminCache = { app, auth: getAuth(app) };
+  const created: AdminCache = { app };
   adminGlobal[CACHE_KEY] = created;
   return created;
-}
-
-export function getFirebaseAdminAuth(): Auth {
-  if (!isFirebaseAdminConfigured()) throw new FirebaseAdminNotConfiguredError();
-  return adminCache().auth;
 }
 
 /** Cloud Messaging client used to deliver push notifications. */

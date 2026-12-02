@@ -29,7 +29,6 @@ import BottomNav from "../components/BottomNav";
 import ModelSelector from "../components/ai/ModelSelector";
 import MarkdownMessage from "../components/ai/MarkdownMessage";
 import {
-  getStoredToken,
   getStoredUser,
   isPrivilegedUser,
   type AuthUser,
@@ -240,9 +239,7 @@ export default function AssistantPage() {
     });
 
     // Fetch models and default from API
-    fetch("/api/ai/models", {
-      headers: { Authorization: `Bearer ${getStoredToken() || ""}` },
-    })
+    fetch("/api/ai/models", { credentials: "same-origin" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (data?.models) {
@@ -300,8 +297,8 @@ export default function AssistantPage() {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${getStoredToken() || ""}`,
       },
+      credentials: "same-origin",
       body: JSON.stringify({ modelId }),
     });
     if (res.ok) {
@@ -500,8 +497,8 @@ export default function AssistantPage() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${getStoredToken() || ""}`,
         },
+        credentials: "same-origin",
         body: JSON.stringify({
           modelId: selectedModel.id,
           messages: apiMessages,

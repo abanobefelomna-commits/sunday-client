@@ -2,6 +2,8 @@ import { withTenant } from '@/src/server/tenant/route';
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import {
+  ACCESS_COOKIE,
+  clearAccessCookieOptions,
   clearRefreshCookieOptions,
   REFRESH_COOKIE,
   revokeRefreshToken,
@@ -35,6 +37,9 @@ async function POSTHandler(req: Request) {
     ...clearOpts,
     path: '/api/auth',
   });
+
+  // Access tokens are HttpOnly cookies and must be removed on every logout.
+  res.cookies.set(ACCESS_COOKIE, '', clearAccessCookieOptions());
 
   res.cookies.set('tenant_slug', '', {
     httpOnly: true,

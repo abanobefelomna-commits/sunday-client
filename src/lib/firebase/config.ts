@@ -3,8 +3,8 @@
  *
  * Everything exported here is safe to ship to the browser: the Firebase Web
  * App config (apiKey / appId / projectId) is a public identifier, not a secret.
- * Access control is enforced by Firebase Authentication, Firestore Security
- * Rules, and the application's own server routes — never by hiding this file.
+ * Access control is enforced by the application's own server routes and tenant
+ * database — never by hiding this file. Firebase Authentication is not used.
  *
  * Server-only credentials (service account) live in
  * `src/server/firebase/admin.ts` and must never be imported from client code.
@@ -70,34 +70,7 @@ export function firebaseWebConfigProblem(
 }
 
 /**
- * Firebase Auth is opt-in. Until `NEXT_PUBLIC_FIREBASE_AUTH_ENABLED` is
- * `"true"` the application keeps using its existing email/password login,
- * so a partially configured environment can never lock users out.
+ * Firebase Authentication is not an application credential provider anymore.
+ * This module only powers auxiliary features (web push and App Check); the Web
+ * App config is required for those, never for login or session creation.
  */
-export function isFirebaseAuthEnabled(): boolean {
-  if (readEnv(process.env.NEXT_PUBLIC_FIREBASE_AUTH_ENABLED) !== "true") return false;
-  return readFirebaseWebConfig() !== null;
-}
-
-/** Throws when Firebase is enabled but the Web App config is incomplete. */
-export function requireFirebaseWebConfig(): FirebaseWebConfig {
-  const config = readFirebaseWebConfig();
-  if (!config) {
-    const problem = firebaseWebConfigProblem({
-      apiKey: readEnv(process.env.NEXT_PUBLIC_FIREBASE_API_KEY),
-      authDomain: readEnv(process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN),
-      projectId: readEnv(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID),
-      appId: readEnv(process.env.NEXT_PUBLIC_FIREBASE_APP_ID),
-    });
-    const details = [
-      problem?.missing.length ? `missing: ${problem.missing.join(", ")}` : null,
-      problem?.projectMismatch
-        ? `projectId must be ${problem.projectMismatch.expected}`
-        : null,
-    ]
-      .filter(Boolean)
-      .join("; ");
-    throw new Error(`Firebase Web App configuration is incomplete (${details}).`);
-  }
-  return config;
-}

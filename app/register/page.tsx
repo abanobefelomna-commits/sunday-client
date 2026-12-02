@@ -198,22 +198,19 @@ export default function RegisterPage() {
 
       // The account exists but has no session until the email is confirmed.
       if (result.requiresEmailVerification) {
-        toast.success(t("register.verificationSent"));
+        if (result.verificationEmailSent) {
+          toast.success(t("register.verificationSent"));
+        } else {
+          toast.error(result.message);
+        }
         router.push(
           withChurchParam(
             `/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}`,
-            church.slug || churchSlug || requestedChurchSlug || null,
+            result.church?.slug || church.slug || churchSlug || requestedChurchSlug || null,
           ),
         );
         return;
       }
-
-      if (!result.accessToken || !result.user) {
-        throw new Error(t("register.sessionFailed"));
-      }
-
-      toast.success(t("register.welcome", { name: name.trim() }));
-      router.push("/dashboard");
     } catch (err: unknown) {
       const msg =
         err instanceof ApiError

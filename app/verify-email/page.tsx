@@ -1,16 +1,19 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   resendVerificationEmail,
   verifyEmail,
+  verifyEmailWithToken,
 } from "../lib/api";
 import { toast } from "sonner";
 import { useI18n } from "../lib/app-i18n";
 import { useChurchContext } from "../components/auth/ChurchContextBar";
 import { withChurchParam } from "../lib/church-context";
+
+type LinkState = "idle" | "verifying" | "failed" | "already-verified";
 
 function VerifyEmailForm() {
   const searchParams = useSearchParams();
@@ -20,15 +23,67 @@ function VerifyEmailForm() {
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  const [verifiedChurchSlug, setVerifiedChurchSlug] = useState<string | null>(null);
   const [timer, setTimer] = useState(60);
+  const [linkState, setLinkState] = useState<LinkState>("idle");
+  const linkAttempted = useRef(false);
   const { t } = useI18n();
   const church = useChurchContext();
+
+  const token = searchParams.get("token") || "";
+  const churchParam = searchParams.get("church");
 
   useEffect(() => {
     if (timer <= 0) return;
     const timeout = setTimeout(() => setTimer((current) => current - 1), 1000);
     return () => clearTimeout(timeout);
   }, [timer]);
+
+  // A verification link identifies the account by its one-time token, so the
+  // user never has to choose a church or retype an email after clicking it.
+  useEffect(() => {
+    if (!token || linkAttempted.current) return;
+    linkAttempted.current = true;
+    setLinkState("verifying");
+    setError(null);
+
+    verifyEmailWithToken(token, churchParam ?? church.slug ?? undefined)
+      .then((result) => {
+        if ("alreadyVerified" in result) {
+          setLinkState("already-verified");
+          toast.success(result.message || t("verify.successNoName"));
+          const slug = result.church?.slug ?? churchParam ?? church.slug;
+          const destination = email.trim()
+            ? `/login?email=${encodeURIComponent(email.trim().toLowerCase())}`
+            : "/login";
+          window.location.href = withChurchParam(destination, slug ?? null);
+          return;
+        }
+
+        setVerifiedChurchSlug(result.church?.slug ?? churchParam ?? church.slug ?? null);
+        setSuccess(true);
+        setSignedIn(true);
+        toast.success(t("verify.success", { name: result.user.name }));
+      })
+      .catch((err: unknown) => {
+        setLinkState("failed");
+        setError(err instanceof Error ? err.message : t("verify.failed"));
+      });
+  }, [token, churchParam, church.slug, email, t]);
+
+  // The server has already established the session for a successful code or
+  // link verification, so continue into the app without asking anything else.
+  useEffect(() => {
+    if (!signedIn) return;
+    const timeout = window.setTimeout(() => {
+      window.location.href = withChurchParam(
+        "/dashboard",
+        verifiedChurchSlug ?? church.slug,
+      );
+    }, 1500);
+    return () => window.clearTimeout(timeout);
+  }, [signedIn, verifiedChurchSlug, church.slug]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -47,8 +102,14 @@ function VerifyEmailForm() {
     setError(null);
 
     try {
-      const result = await verifyEmail(normalizedEmail, code, church.slug ?? undefined);
+      const result = await verifyEmail(
+        normalizedEmail,
+        code,
+        church.slug ?? churchParam ?? undefined,
+      );
+      setVerifiedChurchSlug(result.church?.slug ?? church.slug ?? churchParam ?? null);
       setSuccess(true);
+      setSignedIn(true);
       toast.success(t("verify.success", { name: result.user.name }));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t("verify.failed"));
@@ -65,8 +126,9 @@ function VerifyEmailForm() {
     setError(null);
 
     try {
-      await resendVerificationEmail(normalizedEmail, church.slug ?? undefined);
+      await resendVerificationEmail(normalizedEmail, church.slug ?? churchParam ?? undefined);
       setTimer(60);
+      setLinkState("idle");
       toast.success(t("verify.resendSuccess"));
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t("verify.resendFailed"));
@@ -85,17 +147,35 @@ function VerifyEmailForm() {
       </h1>
       <p className="hint mb-6 text-slate-500">{t("verify.subtitle")}</p>
 
-      {success ? (
+      {linkState === "verifying" ? (
+        <p className="msg mt-3 text-slate-500">{t("common.loading")}</p>
+      ) : linkState === "already-verified" ? (
+        <p className="msg mt-3 text-emerald-600 dark:text-emerald-400">
+          {t("verify.successNoName")}
+        </p>
+      ) : success ? (
         <>
           <p className="msg mt-3 text-emerald-600 dark:text-emerald-400">
             {t("verify.successNoName")}
           </p>
-          <Link href="/dashboard" className="btn big w-full mt-6 inline-block">
+          <Link
+            href={withChurchParam(
+              "/dashboard",
+              verifiedChurchSlug ?? church.slug ?? churchParam,
+            )}
+            className="btn big w-full mt-6 inline-block"
+          >
             {t("verify.continue")}
           </Link>
         </>
       ) : (
         <form onSubmit={handleSubmit} className="f text-start">
+          {linkState === "failed" && (
+            <p className="msg err mb-3 text-center">
+              {error || t("verify.failed")}
+            </p>
+          )}
+
           <label htmlFor="email">{t("verify.email")}</label>
           <input
             id="email"
@@ -123,7 +203,9 @@ function VerifyEmailForm() {
             disabled={loading}
           />
 
-          {error && <p className="msg err mt-3 text-center">{error}</p>}
+          {error && linkState !== "failed" && (
+            <p className="msg err mt-3 text-center">{error}</p>
+          )}
 
           <button
             type="submit"
@@ -149,8 +231,8 @@ function VerifyEmailForm() {
       )}
 
       <Link
-        href={withChurchParam("/login", church.slug)}
-        className="inline-block mt-6 text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+        href={withChurchParam("/login", church.slug ?? churchParam)}
+        className="inline-block mt-6 text-xs text-slate-400 hover:text-slate-600 dark:text-slate-200"
       >
         {t("auth.backToLogin")}
       </Link>

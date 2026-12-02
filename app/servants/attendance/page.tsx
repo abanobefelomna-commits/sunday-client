@@ -5,7 +5,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import AppHeader from "../../components/AppHeader";
 import BottomNav from "../../components/BottomNav";
-import { getClass, getStoredToken, type ClassItem } from "../../lib/api";
+import { getClass, type ClassItem } from "../../lib/api";
 import { shiftIso, todayIso } from "../../lib/format";
 
 type Status = "present" | "absent" | "late" | "excused";
@@ -116,10 +116,9 @@ export default function ServantAttendancePage() {
   const loadAttendance = useCallback(async () => {
     if (!classId) return;
     try {
-      const token = getStoredToken();
       const response = await fetch(
         `/api/servants/attendance?classId=${encodeURIComponent(classId)}&date=${encodeURIComponent(date)}`,
-        { headers: token ? { Authorization: `Bearer ${token}` } : {} },
+        { credentials: "same-origin" },
       );
       const body = (await response.json()) as {
         data?: AttendanceRow[];
@@ -143,7 +142,6 @@ export default function ServantAttendancePage() {
     if (!classId) return;
     setHistoryLoading(true);
     try {
-      const token = getStoredToken();
       const params = new URLSearchParams({
         classId,
         dateFrom: historyFrom,
@@ -151,7 +149,7 @@ export default function ServantAttendancePage() {
         limit: "200",
       });
       const response = await fetch(`/api/servants/attendance?${params.toString()}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        credentials: "same-origin",
       });
       const body = (await response.json()) as {
         data?: AttendanceRow[];
@@ -205,13 +203,12 @@ export default function ServantAttendancePage() {
       },
     }));
     try {
-      const token = getStoredToken();
       const response = await fetch("/api/servants/attendance", {
         method: existing ? "PUT" : "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
+        credentials: "same-origin",
         body: JSON.stringify(
           existing
             ? { id: existing.id, status }

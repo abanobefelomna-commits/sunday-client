@@ -81,7 +81,7 @@ test('class-leader registration claims exactly one vacant class and rolls back o
   assert.match(verifyEmailRoute, /claimPendingClassLeadership\(/);
   assert.match(resetPasswordRoute, /claimPendingClassLeadership\(/);
   assert.match(registerRoute, /rollbackRegistration/);
-  assert.match(registerRoute, /ledClassIds: access\.ledClassIds \?\? \[\]/);
+  assert.match(verifyEmailRoute, /ledClassIds: access\.ledClassIds \?\? \[\]/);
 });
 
 test('class updates validate the leader, enforce one class per leader, and promote roles', () => {

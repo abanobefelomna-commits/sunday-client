@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { queryOne } from '@/src/server/db';
 import {
   verifyPassword,
+  accessCookie,
   issueRefreshToken,
   signAccessToken,
   normalizeEmail,
@@ -86,12 +87,11 @@ export async function POST(req: Request) {
         password: string;
         isActive: boolean;
         emailVerified: boolean;
-        createdAt: string | Date;
       }>(
         isEmail
-          ? `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive", "emailVerified", "createdAt"
+          ? `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive", "emailVerified"
              FROM "users" WHERE lower("email") = $1 LIMIT 1`
-          : `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive", "emailVerified", "createdAt"
+          : `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive", "emailVerified"
              FROM "users" WHERE "phone" = $1 LIMIT 1`,
         [identifier],
       );
@@ -115,14 +115,13 @@ export async function POST(req: Request) {
       if (
         !emailVerificationAllowsSignIn({
           emailVerified: user.emailVerified,
-          createdAt: user.createdAt,
         })
       ) {
         return NextResponse.json(
           {
             error: 'email_not_verified',
             message:
-              'أكّد بريدك الإلكتروني أولًا. أرسلنا كودًا إلى بريدك، ويمكنك طلب كود جديد من صفحة التأكيد.',
+              'أكّد بريدك الإلكتروني أولًا، ثم اطلب رمزًا جديدًا من صفحة التأكيد إذا لم يصلك.',
             email: user.email,
           },
           { status: 403 },
@@ -162,10 +161,9 @@ export async function POST(req: Request) {
         }
       }
 
-      // The pending class leadership is completed once the account is allowed
-      // to sign in. This also covers deployments that do not enforce email
-      // verification and legacy accounts that never pass a verification route;
-      // the helper only fills an empty slot in the account's own church.
+      // The pending class leadership is completed only after the account has
+      // passed the verified-mailbox gate; the helper only fills an empty slot
+      // in the account's own church.
       try {
         await claimPendingClassLeadership(user.id);
       } catch (claimError) {
@@ -187,7 +185,6 @@ export async function POST(req: Request) {
       const refreshToken = await issueRefreshToken(user.id);
 
       const res = NextResponse.json({
-        accessToken,
         user: {
           ...safeUser,
           servantRole: access.servantRole,
@@ -198,6 +195,9 @@ export async function POST(req: Request) {
         },
         church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
       });
+
+      const [accessName, accessValue, accessOptions] = accessCookie(accessToken);
+      res.cookies.set(accessName, accessValue, accessOptions);
 
       const [refreshName, refreshVal, refreshOpts] = refreshCookie(
         refreshToken.token,

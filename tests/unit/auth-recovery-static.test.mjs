@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const read = (path) => readFileSync(resolve(process.cwd(), path), 'utf8');
@@ -75,8 +75,8 @@ test('the recovery screens carry the church from request to reset', () => {
 
   const verify = read('app/verify-email/page.tsx');
   assert.match(verify, /const church = useChurchContext\(\)/);
-  assert.match(verify, /verifyEmail\(normalizedEmail, code, church\.slug \?\? undefined\)/);
-  assert.match(verify, /resendVerificationEmail\(normalizedEmail, church\.slug \?\? undefined\)/);
+  assert.match(verify, /verifyEmail\([\s\S]*church\.slug \?\? churchParam \?\? undefined/);
+  assert.match(verify, /resendVerificationEmail\(normalizedEmail, church\.slug \?\? churchParam \?\? undefined\)/);
 });
 
 test('a hardened account has no other password sign-in path', () => {
@@ -98,22 +98,22 @@ test('a hardened account has no other password sign-in path', () => {
   assert.doesNotMatch(reset, /verifyPassword|oldPassword/);
 });
 
-test('hardening only runs for the first link and only after a user was resolved', () => {
-  const route = read('app/api/auth/firebase/session/route.ts');
-  const call = route.indexOf('secureFirstFirebaseLink(');
-  const guard = route.lastIndexOf('if (!linkedUserId)', call);
-  const isActive = route.indexOf('if (!user.isActive)');
-  const issue = route.indexOf('issueRefreshToken(user.id)');
+test('the retired Firebase session exchange cannot mint application sessions', () => {
+  // Firebase Authentication is out of the credential path. The old exchange
+  // route and the helpers it used are gone, so no Firebase token can create a
+  // Next.js session anymore.
+  assert.equal(existsSync(resolve(process.cwd(), 'app/api/auth/firebase')), false);
+  assert.equal(existsSync(resolve(process.cwd(), 'src/server/firebase/verify.ts')), false);
+  assert.equal(existsSync(resolve(process.cwd(), 'src/server/firebase/first-link.ts')), false);
 
-  assert.ok(guard > -1 && guard < call, 'call is guarded by !linkedUserId');
-  assert.ok(isActive < guard, 'inactive accounts are rejected before hardening');
-  assert.ok(call < issue, 'hardening runs before a token is minted');
+  const login = read('app/api/auth/login/route.ts');
+  const api = read('app/lib/api.ts');
+  assert.doesNotMatch(login, /firebase|Firebase/i);
+  assert.doesNotMatch(api, /isFirebaseAuthEnabled|signInWithFirebaseEmail/);
 
-  // A failed transaction returns before any token is issued.
-  const failure = route.indexOf('return serverError(\'حدث خطأ أثناء تسجيل الدخول\')');
-  assert.ok(failure > call && failure < issue);
-
-  // The module itself never talks to the database or mints tokens.
-  const firstLink = read('src/server/firebase/first-link.ts');
-  assert.doesNotMatch(firstLink, /issueRefreshToken|signAccessToken|revokeAllUserRefreshTokens\(/);
+  // Account recovery after the local password is replaced still works through
+  // the mailbox flow, which is now the only unauthenticated password path.
+  const reset = read('app/api/auth/reset-password/route.ts');
+  assert.match(reset, /verifyOtp\(/);
+  assert.match(reset, /hashPassword\(newPassword\)/);
 });

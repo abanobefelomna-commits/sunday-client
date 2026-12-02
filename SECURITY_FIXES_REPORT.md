@@ -57,7 +57,7 @@ Additional issues found while verifying the ten items were also fixed; see secti
 |---|---|
 | **Default class read scope** | Non-privileged servants can read child details, notes, visitations, follow-ups and attendance only for classes assigned through `servants_classes` or their account grade list. Class names and aggregate counts remain browsable. |
 | **Legacy broad read** | A new `access.readAllClasses` church setting preserves the founding church's previous broad-read behaviour. Migration 005 seeds `true` only when a `tenant_identity` row already exists. New churches are provisioned with `false`. A missing setting still defaults to `true` so pre-settings databases keep working. |
-| **Registration verification** | Registration creates an inactive, unverified account and returns no tokens. A 6-digit email code, sent through the existing OTP/SMTP infrastructure, activates the account. Production fails closed if the email cannot be sent. |
+| **Registration verification** | Registration creates an inactive, unverified account and returns no tokens. A 6-digit email code, sent through the existing OTP/Resend infrastructure, activates the account. Production fails closed if the email cannot be sent. |
 | **Duplicate registration response** | A generic message tells the person to sign in or reset their password; it never reveals whether the email or phone exists. |
 | **Analytics privacy** | Query strings, hashes and UUID path segments are removed before events are sent to Vercel Analytics. |
 | **Registration avatar** | No avatar upload during registration, because no authenticated session exists until email verification. Avatars remain editable from the profile page. |
@@ -104,7 +104,7 @@ Additional issues found while verifying the ten items were also fixed; see secti
   - Accepts only `servant` or `class_leader`; administrative and priest labels are ignored, and the account role is always `servant`.
   - Creates the user with `isActive = false` and `emailVerified = false`.
   - Stores the chosen service label in the new `users.servantRole` column.
-  - Creates an `email_verification` OTP and sends it through the existing SMTP helper.
+  - Creates an `email_verification` OTP and sends it through Resend.
   - Returns `requiresEmailVerification`, the email and the church, but **no access or refresh token**.
   - Returns a generic conflict message for an existing email or phone.
 - New `POST /api/auth/verify-email`:
@@ -119,7 +119,7 @@ Additional issues found while verifying the ten items were also fixed; see secti
   - `verifyOtp` selects the newest unconsumed code with `FOR UPDATE`, increments attempts, checks expiry/attempt limits and marks the code consumed in one CTE.
   - Invalid, expired, exhausted and missing codes are distinguished server-side without exposing whether another user's code exists.
   - Added partial index `IDX_otp_codes_active_lookup` for the newest-unconsumed lookup.
-- `src/server/email.ts` now has `sendVerificationEmail` and uses purpose-specific Arabic copy. In development without SMTP it logs the OTP once for local testing; in production it returns `false` and registration fails closed.
+- `src/server/email.ts` uses Resend with purpose-specific Arabic copy. When Resend is not configured or rejects a message, it returns `false` and registration fails closed without logging OTPs or link tokens.
 
 ### 4.4 Password policy (item 4)
 
@@ -304,9 +304,9 @@ Next.js injects inline bootstrap scripts and styles. The current CSP therefore a
 
 `src/server/security.ts` keeps rate-limit buckets in a module-level `Map`. This is adequate for a single instance and for development, but multi-instance deployments need a shared store (Redis or the platform database) so limits apply across instances.
 
-### 7.4 Email verification depends on SMTP
+### 7.4 Email verification depends on Resend
 
-Production registration fails closed when SMTP is not configured or the send fails. The account remains inactive and the user can request a resend. Operators must monitor SMTP configuration and delivery.
+Production registration fails closed when Resend is not configured or the send fails. The account remains inactive and the user can request a resend. Operators must monitor Resend configuration and delivery.
 
 ### 7.5 Legacy broad-read default
 
@@ -385,7 +385,7 @@ A tenant database that never receives the `access.readAllClasses` setting keeps 
 
 1. Apply `005_security_hardening.sql` to each tenant database before, or in the same release as, the new API routes. `register` and `verify-email` read/write `users.servantRole`; the registration endpoint fails if the column is missing. The migration is additive and safe, but it must not be run against production without the normal backup/rehearsal gate.
 2. Deploy the frontend and API routes together. Old clients expect registration to return tokens; the new endpoint intentionally returns none.
-3. Confirm SMTP variables are configured in production before enabling registration; otherwise registration fails closed.
+3. Confirm `RESEND_API_KEY` and `RESEND_FROM_EMAIL` are configured in production before enabling registration; otherwise registration fails closed.
 4. Decide whether the founding church should keep `access.readAllClasses = true` or be moved to scoped reads. The migration preserves the current broad-read behaviour by default.
 5. Review the CSP in a staging environment before enforcing it in production. If a third-party script is added later, update `script-src`/`connect-src` deliberately.
 6. Track the deferred `PostgresAdminProvider` isolation work as a release gate for multi-church provisioning.

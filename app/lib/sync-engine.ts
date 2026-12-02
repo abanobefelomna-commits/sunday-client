@@ -23,7 +23,7 @@ import {
   purgeSyncedOps,
   type QueuedAttendanceOp,
 } from "./offline-db";
-import { getStoredToken, getStoredUser, refreshAccessToken } from "./api";
+import { getStoredUser, refreshAccessToken } from "./api";
 
 export type SyncStatus = "idle" | "syncing" | "synced" | "failed";
 
@@ -234,14 +234,13 @@ function groupOps(ops: QueuedAttendanceOp[]): Map<string, QueuedAttendanceOp[]> 
 
 async function postSyncBatch(
   ops: QueuedAttendanceOp[],
-  token: string | null,
 ): Promise<Response> {
   return fetch("/api/attendance/sync", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
+    credentials: "same-origin",
     body: JSON.stringify({
       operations: ops.map((op) => ({
         operationId: op.operationId,
@@ -262,16 +261,13 @@ async function submitGroup(
     await updateQueuedOp(op.operationId, { syncState: "syncing" });
   }
 
-  let token = getStoredToken();
-
   try {
-    let res = await postSyncBatch(ops, token);
+    let res = await postSyncBatch(ops);
 
     if (res.status === 401) {
       const refreshed = await refreshAccessToken();
       if (refreshed) {
-        token = refreshed;
-        res = await postSyncBatch(ops, token);
+        res = await postSyncBatch(ops);
       }
     }
 

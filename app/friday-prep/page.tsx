@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Sparkles } from "lucide-react";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
-import { getStoredUser, getStoredToken, type AuthUser } from "../lib/api";
+import { getStoredUser, type AuthUser } from "../lib/api";
 import { useI18n } from "../lib/app-i18n";
 import { formatDateFor, formatDateTimeFor } from "../lib/format";
 
@@ -56,7 +56,7 @@ export default function FridayPrepPage() {
 
   const load = async () => {
     const res = await fetch("/api/friday-prep", {
-      headers: { Authorization: `Bearer ${getStoredToken() || ""}` },
+      credentials: "same-origin",
       cache: "no-store",
     });
     if (!res.ok) throw new Error("load");
@@ -88,8 +88,8 @@ export default function FridayPrepPage() {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${getStoredToken() || ""}`,
         },
+        credentials: "same-origin",
         body: JSON.stringify({
           attendanceChecked: checked,
           lessonTopic: topic,
