@@ -12,15 +12,15 @@ const read = (path) => readFileSync(resolve(process.cwd(), path), 'utf8');
  * inside the church tenant.
  */
 
-test('registration withholds the session until the email is verified', () => {
+test('registration pauses email verification while keeping Resend integration intact', () => {
   const route = read('app/api/auth/register/route.ts');
 
-  assert.match(route, /isEmailDeliveryConfigured/);
+  assert.match(route, /isEmailVerificationRequired\(\)/);
   assert.match(route, /issueEmailVerificationCode\(user\.id, user\.email, \{/);
   assert.match(route, /churchSlug: tenant\.slug/);
   assert.match(route, /requiresEmailVerification: true/);
-  assert.doesNotMatch(route, /signAccessToken|issueRefreshToken|accessCookie/);
-  assert.match(route, /EMAIL_DELIVERY_UNAVAILABLE/);
+  assert.match(route, /requiresEmailVerification: false/);
+  assert.doesNotMatch(route, /EMAIL_DELIVERY_UNAVAILABLE/);
 });
 
 test('login refuses an unverified account with a structured code', () => {
@@ -91,27 +91,24 @@ test('verification link completion keeps the church and mints the session server
   assert.ok(tokenBranch > -1 && emailRequired > tokenBranch);
 });
 
-test('unverified accounts never pass the sign-in policy, even without email delivery', () => {
+test('email verification gate pauses while Resend is disabled and re-enables cleanly', () => {
   const policy = read('src/server/email-verification.ts');
   const login = read('app/api/auth/login/route.ts');
 
   assert.match(read('src/server/email.ts'), /export function isEmailDeliveryConfigured/);
+  assert.match(read('src/server/email.ts'), /export function isEmailDeliveryActive/);
+  assert.match(policy, /if \(!isEmailVerificationRequired\(\)\) return true/);
   assert.match(policy, /return input\.emailVerified/);
-  assert.doesNotMatch(policy, /EMAIL_VERIFICATION_ENFORCED|EMAIL_VERIFICATION_GRACE_MINUTES/);
   assert.match(login, /emailVerificationAllowsSignIn\(\{/);
-  assert.match(login, /error: 'email_not_verified'/);
-  assert.match(read('app/api/auth/refresh/route.ts'), /!user\.emailVerified/);
-  assert.match(read('src/server/middleware.ts'), /!account\?\.emailVerified/);
-
-  const docs = read('ENVIRONMENT_VARIABLES.md');
-  assert.match(docs, /ignored if still present in deployment settings/);
+  assert.match(read('app/api/auth/refresh/route.ts'), /emailVerificationAllowsSignIn/);
+  assert.match(read('src/server/middleware.ts'), /emailVerificationAllowsSignIn/);
 });
 
-test('the client routes unverified users to the verification page', () => {
+test('the login page signs in directly without email verification or church selection', () => {
   const loginPage = read('app/login/page.tsx');
-  assert.match(loginPage, /err\.code === "email_not_verified"/);
-  assert.match(loginPage, /resendVerificationEmail\(email, church\.slug/);
-  assert.match(loginPage, /\/verify-email\?email=/);
+  assert.doesNotMatch(loginPage, /ChooseChurchCard/);
+  assert.doesNotMatch(loginPage, /churchCode/);
+  assert.doesNotMatch(loginPage, /email_not_verified/);
 
   const registerPage = read('app/register/page.tsx');
   assert.match(registerPage, /result\.requiresEmailVerification/);
@@ -152,7 +149,7 @@ test('member sessions use only server-set HttpOnly cookies', () => {
   assert.match(auth, /secure: process\.env\.NODE_ENV === 'production'/);
   assert.match(middleware, /readCookie\(req\.headers\.get\('cookie'\), ACCESS_COOKIE\)/);
   assert.match(middleware, /user\.tid !== tenant\.churchId/);
-  assert.match(middleware, /!account\?\.emailVerified \|\| !account\.isActive/);
+  assert.match(middleware, /!account\?\.isActive \|\| !emailVerificationAllowsSignIn/);
   assert.doesNotMatch(client, /localStorage\.setItem\(['"]ss_token['"]/);
   assert.doesNotMatch(client, /Authorization.*Bearer/);
 

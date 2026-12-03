@@ -1,3 +1,4 @@
+import { NextResponse } from 'next/server';
 import { withResolvedTenant } from '@/src/server/tenant/route';
 import { queryOne, transaction } from '@/src/server/db';
 import { requireTenantContext } from '@/src/server/tenant/context';
@@ -7,6 +8,7 @@ import {
   validatePasswordStrength,
 } from '@/src/server/auth';
 import { verifyOtp } from '@/src/server/otp';
+import { isEmailDeliveryActive } from '@/src/server/email';
 import { claimPendingClassLeadership } from '@/src/server/class-leader';
 import { badRequest, jsonResponse, serverError } from '@/src/server/middleware';
 import { getRequestIp, rateLimit, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
@@ -28,6 +30,16 @@ const INVALID_RESET_CODE_MESSAGE = 'الكود غير صحيح أو انتهت �
 export async function POST(req: Request) {
   const originError = requireSameOrigin(req);
   if (originError) return originError;
+
+  if (!isEmailDeliveryActive()) {
+    return NextResponse.json(
+      {
+        code: 'PASSWORD_RESET_DISABLED',
+        message: 'خدمة استعادة كلمة المرور غير متاحة مؤقتًا.',
+      },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
 
   const limit = rateLimit(`reset:${getRequestIp(req)}`, 10, 15 * 60);
   if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);

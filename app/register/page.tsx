@@ -196,7 +196,7 @@ export default function RegisterPage() {
         churchSlug: churchSlug || requestedChurchSlug || church.slug || undefined,
       });
 
-      // The account exists but has no session until the email is confirmed.
+      // When email verification is active, route to the verification page.
       if (result.requiresEmailVerification) {
         if (result.verificationEmailSent) {
           toast.success(t("register.verificationSent"));
@@ -211,6 +211,9 @@ export default function RegisterPage() {
         );
         return;
       }
+
+      toast.success(result.message || t("login.welcome", { name: result.user?.name || name.trim() }));
+      router.push("/dashboard");
     } catch (err: unknown) {
       const msg =
         err instanceof ApiError

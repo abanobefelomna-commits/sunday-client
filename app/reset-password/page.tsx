@@ -13,6 +13,8 @@ import { useI18n, type AppMessageKey } from "../lib/app-i18n";
 import { useChurchContext } from "../components/auth/ChurchContextBar";
 import { withChurchParam } from "../lib/church-context";
 
+const PASSWORD_RESET_PAUSED = process.env.NEXT_PUBLIC_PASSWORD_RESET_ENABLED !== "true";
+
 function ResetPasswordForm() {
   const searchParams = useSearchParams();
   const [email, setEmail] = useState(searchParams.get("email") || "");
@@ -35,6 +37,10 @@ function ResetPasswordForm() {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (PASSWORD_RESET_PAUSED) {
+      setError(t("forgot.temporarilyUnavailable"));
+      return;
+    }
     const normalizedEmail = email.trim().toLowerCase();
 
     if (code.length !== 6) {
@@ -95,7 +101,14 @@ function ResetPasswordForm() {
       </h1>
       <p className="hint mb-6 text-slate-500">{t("reset.subtitle")}</p>
 
-      {success ? (
+      {PASSWORD_RESET_PAUSED ? (
+        <div
+          className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-200 text-sm font-medium text-center"
+          role="status"
+        >
+          {t("forgot.temporarilyUnavailable")}
+        </div>
+      ) : success ? (
         <>
           <p className="msg mt-3 text-emerald-600 dark:text-emerald-400">{t("reset.success")}</p>
           <Link href={withChurchParam("/login", church.slug)} className="btn big w-full mt-6 inline-block">

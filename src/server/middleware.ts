@@ -10,6 +10,7 @@ import {
 } from './access';
 import { requireTenantContext } from './tenant/context';
 import { findServantForUser } from './servants';
+import { emailVerificationAllowsSignIn } from './email-verification';
 
 export {
   canAssignServantRole,
@@ -168,13 +169,15 @@ export async function getAuthUser(req: Request): Promise<JwtUserPayload | null> 
     return null;
   }
 
-  // Check the database on each authenticated request so old access tokens
-  // cannot bypass the new email-verification requirement or account disable.
+  // Check the database on each authenticated request so disabled accounts (or
+  // unverified accounts when email verification is active) cannot use old tokens.
   const account = await queryOne<{ emailVerified: boolean; isActive: boolean }>(
     `SELECT "emailVerified", "isActive" FROM "users" WHERE "id" = $1 LIMIT 1`,
     [user.sub],
   );
-  if (!account?.emailVerified || !account.isActive) return null;
+  if (!account?.isActive || !emailVerificationAllowsSignIn({ emailVerified: account.emailVerified })) {
+    return null;
+  }
 
   return user;
 }

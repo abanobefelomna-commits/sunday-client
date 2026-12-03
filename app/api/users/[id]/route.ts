@@ -13,6 +13,8 @@ import {
 } from '@/src/server/middleware';
 import { syncServantFromUser } from '@/src/server/servants';
 import { isUuid } from '@/src/server/validation';
+import { upsertUserMembership } from '@/src/server/platform/memberships';
+import { requireTenantContext } from '@/src/server/tenant/context';
 
 async function GETHandler(
   req: Request,
@@ -120,6 +122,7 @@ async function PATCHHandler(
       role: string;
       grades: string[];
       avatar: string | null;
+      isActive: boolean;
       createdAt: Date;
       updatedAt: Date;
     }>(
@@ -129,7 +132,7 @@ async function PATCHHandler(
            "grades" = COALESCE($3::users_grades_enum[], "grades"),
            "updatedAt" = now()
        WHERE "id" = $4
-       RETURNING "id", "name", "email", "phone", "role", "grades", "avatar", "createdAt", "updatedAt"`,
+       RETURNING "id", "name", "email", "phone", "role", "grades", "avatar", "isActive", "createdAt", "updatedAt"`,
       [name || null, phone || null, grades, id],
     );
 
@@ -144,6 +147,15 @@ async function PATCHHandler(
       avatar: updatedUser.avatar,
       grades: grades !== null ? grades : undefined,
     });
+
+    const tenant = requireTenantContext();
+    await upsertUserMembership({
+      churchId: tenant.churchId,
+      userId: updatedUser.id,
+      email: updatedUser.email,
+      phone: updatedUser.phone,
+      isActive: updatedUser.isActive !== false,
+    }).catch((err) => console.warn('[users/PATCH] membership sync skipped:', err));
 
     return jsonResponse(updatedUser);
   } catch (error) {

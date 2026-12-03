@@ -2,24 +2,21 @@
 
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import {
-  ApiError,
   clearStoredAuthAsync,
   getStoredUser,
   isTwoFactorChallenge,
   loginUser,
-  resendVerificationEmail,
 } from "../lib/api";
 import { safeNextPath } from "../lib/safe-next";
 import { toast } from "sonner";
 import { useI18n } from "../lib/app-i18n";
 import { FloatingLabelInput } from "../components/ui/FloatingInput";
-import { Languages, Lock, User, KeyRound, ArrowLeft, ArrowRight, ShieldCheck } from "lucide-react";
+import { Languages, Lock, User, ArrowLeft, ArrowRight } from "lucide-react";
 import { MotionInView } from "../components/motion";
 import {
   ChurchContextBar,
-  ChooseChurchCard,
   useChurchContext,
 } from "../components/auth/ChurchContextBar";
 import { withChurchParam } from "../lib/church-context";
@@ -35,14 +32,9 @@ function nextDestination(value: string | null): string {
 function LoginForm() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [churchCode, setChurchCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [step, setStep] = useState<"credentials" | "code">("credentials");
-  const [code, setCode] = useState("");
-  const [otpEmail, setOtpEmail] = useState("");
   const searchParams = useSearchParams();
-  const router = useRouter();
   const { t, locale, setLocale, direction } = useI18n();
   const church = useChurchContext();
 
@@ -62,31 +54,14 @@ function LoginForm() {
       return;
     }
 
-    if (step === "code" && !/^\d{6}$/.test(code.trim())) {
-      setError(t("login.twoFactorInvalid"));
-      return;
-    }
-
     setLoading(true);
     setError(null);
 
     try {
-      const res = await loginUser(
-        identifier.trim(),
-        password,
-        churchCode,
-        church.slug ?? undefined,
-        step === "code" ? code.trim() : undefined,
-      );
-
-      // The password was accepted; the mailbox code is still missing. No token
-      // and no cookie exists at this point, so nothing is persisted.
+      const res = await loginUser(identifier.trim(), password);
       if (isTwoFactorChallenge(res)) {
-        setStep("code");
-        setCode("");
-        setOtpEmail(res.email);
+        setError(t("login.failed"));
         setLoading(false);
-        toast.info(res.message || t("login.twoFactorSent"));
         return;
       }
 
@@ -94,30 +69,6 @@ function LoginForm() {
       toast.success(t("login.welcome", { name }));
       window.location.href = nextDestination(searchParams.get("next"));
     } catch (err: unknown) {
-      // The credentials were correct but the mailbox is not proven yet: send a
-      // fresh code and route to the verification page instead of the app.
-      if (err instanceof ApiError && err.code === "email_not_verified") {
-        const email =
-          typeof err.data.email === "string" ? err.data.email : identifier.trim().toLowerCase();
-        toast.error(err.message);
-        void resendVerificationEmail(email, church.slug ?? undefined).catch(() => null);
-        router.push(
-          withChurchParam(
-            `/verify-email?email=${encodeURIComponent(email)}`,
-            church.slug ?? null,
-          ),
-        );
-        return;
-      }
-
-      if (err instanceof ApiError && err.code === "two_factor_invalid") {
-        setError(err.message);
-        setCode("");
-        setLoading(false);
-        toast.error(err.message);
-        return;
-      }
-
       const msg = err instanceof Error ? err.message : t("login.failed");
       setError(msg);
       toast.error(msg);
@@ -173,45 +124,7 @@ function LoginForm() {
             {t("login.subtitle")}
           </p>
 
-          {church.state === "none" && <ChooseChurchCard />}
-
           <form onSubmit={handleSubmit} className="text-start space-y-3">
-            {step === "code" ? (
-              <>
-                <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                  {t("login.twoFactorDesc", { email: otpEmail })}
-                </p>
-                <FloatingLabelInput
-                  id="code"
-                  label={t("login.twoFactorCode")}
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  dir="ltr"
-                  maxLength={6}
-                  required
-                  value={code}
-                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                  disabled={loading}
-                  startIcon={<ShieldCheck className="h-4 w-4" />}
-                />
-                <div className="pt-1 text-end">
-                  <button
-                    type="button"
-                    className="auth-accent-link text-xs sm:text-sm font-semibold hover:underline"
-                    disabled={loading}
-                    onClick={() => {
-                      setStep("credentials");
-                      setCode("");
-                      setError(null);
-                    }}
-                  >
-                    {t("login.twoFactorBack")}
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
             <FloatingLabelInput
               id="identifier"
               label={t("login.identifier")}
@@ -238,21 +151,6 @@ function LoginForm() {
               startIcon={<Lock className="h-4 w-4" />}
             />
 
-            <FloatingLabelInput
-              id="churchCode"
-              label={t("login.churchCode")}
-              type="text"
-              autoComplete="off"
-              dir="ltr"
-              value={churchCode}
-              onChange={(e) => setChurchCode(e.target.value)}
-              disabled={loading}
-              startIcon={<KeyRound className="h-4 w-4" />}
-            />
-            <p className="text-xs text-slate-500 dark:text-slate-400 -mt-1 px-1">
-              {t("login.churchCodeHint")}
-            </p>
-
             <div className="pt-1 text-end">
               <Link
                 href={withChurchParam("/forgot-password", church.slug)}
@@ -261,8 +159,6 @@ function LoginForm() {
                 {t("login.forgot")}
               </Link>
             </div>
-              </>
-            )}
 
             {error && (
               <div
@@ -303,7 +199,7 @@ function LoginForm() {
                   <span>{t("login.submitting")}</span>
                 </>
               ) : (
-                <span>{step === "code" ? t("login.twoFactorSubmit") : t("login.submit")}</span>
+                <span>{t("login.submit")}</span>
               )}
             </button>
           </form>

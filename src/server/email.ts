@@ -8,6 +8,15 @@ export function isEmailDeliveryConfigured(): boolean {
   );
 }
 
+/**
+ * Email delivery via Resend is temporarily paused until an official domain is
+ * configured. Setting `EMAIL_DELIVERY_ENABLED=true` re-enables verification
+ * emails and password-reset OTPs without changing any auth code.
+ */
+export function isEmailDeliveryActive(): boolean {
+  return process.env.EMAIL_DELIVERY_ENABLED === 'true' && isEmailDeliveryConfigured();
+}
+
 function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (character) => {
     const entities: Record<string, string> = {

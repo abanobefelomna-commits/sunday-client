@@ -69,9 +69,16 @@ test('join and role codes are checked centrally and privileged roles have no gra
   assert.doesNotMatch(joinFlow, /register\?church=[^`]*code=/);
   assert.match(registerPage, /sessionStorage\.removeItem\("churchJoinCode"\)/);
   assert.match(registerPage, /churchSlug: churchSlug \|\| requestedChurchSlug/);
-  // Every registration must prove its mailbox before entering the app.
+  // While verification is paused the server mints a session and the page
+  // enters the app; when verification is active it still routes to the
+  // verification screen first.
   assert.match(registerPage, /if \(result\.requiresEmailVerification\)/);
   assert.match(registerPage, /\/verify-email\?email=/);
-  assert.doesNotMatch(registerPage, /router\.push\(["']\/dashboard/);
+  const verificationBranch = registerPage.indexOf('if (result.requiresEmailVerification)');
+  const dashboardRedirect = registerPage.indexOf('router.push("/dashboard")');
+  assert.ok(
+    verificationBranch > -1 && dashboardRedirect > verificationBranch,
+    'the dashboard redirect must stay after the verification branch',
+  );
 });
 

@@ -34,7 +34,9 @@ The Next.js app hosts the platform API and resolves every tenant request through
 | `PLATFORM_DATABASE_URL` | Dedicated platform database connection string, for example the same Neon endpoint with database `sunday_platform`. Required. |
 | `JWT_SECRET`, `PLATFORM_JWT_SECRET`, `OTP_SECRET` | Strong secrets, at least 32 characters. |
 | `TENANT_SECRET_KEY` | Existing 32-byte base64/hex key that decrypts `tenant_connections.encryptedUrl`. Do not regenerate it for an existing deployment. |
-| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Required for email verification, password reset, and login codes. Keep the API key server-only. |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Resend integration is kept, but delivery is paused until `EMAIL_DELIVERY_ENABLED=true`. Do not enable it before the official sender domain exists. Keep the API key server-only. |
+| `NEXT_PUBLIC_PASSWORD_RESET_ENABLED` | Leave unset/`false` while delivery is paused; the UI then shows the temporary-unavailable notice. |
+| `LOGIN_TWO_FACTOR_ENABLED` | Leave unset/`false`. Login is email + password only and the UI has no code step. |
 
 Production never falls back to `DATABASE_URL` for platform queries. If `PLATFORM_DATABASE_URL` is missing, invalid, or resolves to the tenant database, tenant routes fail closed with HTTP 503 `PLATFORM_CONFIGURATION_ERROR` and the runtime log records the configuration error. Never enable `ALLOW_SHARED_PLATFORM_DATABASE` in production.
 
@@ -50,6 +52,14 @@ npm.cmd run db:check:platform
 ```powershell
 npm.cmd run db:migrate:platform
 ```
+
+Central-domain login resolves the church from `user_memberships` in the platform database. Migration `007_user_memberships.sql` is additive; after it is applied, index existing accounts before the deployment serves traffic:
+
+```powershell
+node scripts/backfill-user-memberships.mjs
+```
+
+The backfill only reads tenant `users` rows and upserts the index. It never modifies or deletes tenant data and can be re-run safely. An email registered in more than one church is intentionally reported as ambiguous (`409 AMBIGUOUS_CHURCH_MEMBERSHIP`) instead of guessing.
 
 After deployment, verify a tenant API (for example `/api/analytics/overview`) with a real authenticated session. A healthy response is not sufficient proof if the route only reads cached or empty data; confirm the platform registry resolves the expected church ID.
 

@@ -8,6 +8,8 @@ import { useI18n } from "../lib/app-i18n";
 import { useChurchContext } from "../components/auth/ChurchContextBar";
 import { withChurchParam } from "../lib/church-context";
 
+const PASSWORD_RESET_PAUSED = process.env.NEXT_PUBLIC_PASSWORD_RESET_ENABLED !== "true";
+
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
@@ -18,6 +20,10 @@ export default function ForgotPasswordPage() {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (PASSWORD_RESET_PAUSED) {
+      setError(t("forgot.temporarilyUnavailable"));
+      return;
+    }
     const normalizedEmail = email.trim().toLowerCase();
 
     if (!normalizedEmail) {
@@ -58,8 +64,18 @@ export default function ForgotPasswordPage() {
         <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 mb-2">
           {t("forgot.title")}
         </h1>
-        <p className="hint mb-6 text-slate-500">{t("forgot.subtitle")}</p>
+        <p className="hint mb-6 text-slate-500">
+          {PASSWORD_RESET_PAUSED ? t("forgot.temporarilyUnavailable") : t("forgot.subtitle")}
+        </p>
 
+        {PASSWORD_RESET_PAUSED ? (
+          <div
+            className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-200 text-sm font-medium text-center"
+            role="status"
+          >
+            {t("forgot.temporarilyUnavailable")}
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="f text-start">
           <label htmlFor="email">{t("auth.email")}</label>
           <input
@@ -80,6 +96,7 @@ export default function ForgotPasswordPage() {
             {loading ? t("auth.sending") : t("auth.sendCode")}
           </button>
         </form>
+        )}
 
         <Link
           href="/login"

@@ -11,6 +11,7 @@ import {
 import { consumeEmailVerificationLink, verifyOtp } from '@/src/server/otp';
 import {
   issueEmailVerificationCode,
+  isEmailVerificationRequired,
   requestOrigin,
 } from '@/src/server/email-verification';
 import { syncServantFromUser } from '@/src/server/servants';
@@ -216,6 +217,15 @@ export async function POST(req: Request) {
       // Resend verification code and link
       // -----------------------------------------------------------------------
       if (action === 'resend') {
+        if (!isEmailVerificationRequired()) {
+          return NextResponse.json(
+            {
+              code: 'EMAIL_DELIVERY_PAUSED',
+              message: 'خدمة التحقق عبر البريد الإلكتروني متوقفة مؤقتًا. يمكنك تسجيل الدخول مباشرة.',
+            },
+            { status: 503 },
+          );
+        }
         const resendLimit = rateLimit(`resend-verify:${ip}:${email}`, 3, 10 * 60);
         if (!resendLimit.allowed) {
           return rateLimitedResponse(resendLimit.retryAfterSeconds);

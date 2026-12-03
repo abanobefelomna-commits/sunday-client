@@ -1,5 +1,7 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne, transaction } from '@/src/server/db';
+import { removeUserMembership } from '@/src/server/platform/memberships';
+import { requireTenantContext } from '@/src/server/tenant/context';
 import {
   getAuthUser,
   getAccessContext,
@@ -329,6 +331,14 @@ async function DELETEHandler(
     }
 
     await transaction(statements);
+
+    if (deleteLinkedUser && record.userId) {
+      const tenant = requireTenantContext();
+      await removeUserMembership({
+        churchId: tenant.churchId,
+        userId: record.userId,
+      }).catch((err) => console.warn('[servants/DELETE] membership cleanup skipped:', err));
+    }
 
     if (record.userId && !deleteLinkedUser) {
       await revokeAllUserRefreshTokens(record.userId);

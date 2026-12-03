@@ -31,10 +31,13 @@ test('login mints a session only after the emailed code', () => {
   assert.doesNotMatch(challenge, /signAccessToken|issueRefreshToken|refreshCookie|sessionCookie/);
 });
 
-test('the factor is enforced by a mailed code and fails open only without Resend', () => {
+test('the factor is an explicit opt-in so login stays direct even after Resend is re-enabled', () => {
   const source = read('src/server/login-two-factor.ts');
   assert.match(source, /LOGIN_2FA_PURPOSE = 'login_2fa'/);
-  assert.match(source, /return isEmailDeliveryConfigured\(\)/);
+  assert.match(
+    source,
+    /process\.env\.LOGIN_TWO_FACTOR_ENABLED === 'true' && isEmailDeliveryActive\(\)/,
+  );
   assert.match(source, /verifyOtp\(userId, code, LOGIN_2FA_PURPOSE\)/);
 
   const email = read('src/server/email.ts');
@@ -46,7 +49,7 @@ test('the factor is enforced by a mailed code and fails open only without Resend
   assert.match(docs, /SESSION_INVALID_BEFORE/);
 });
 
-test('the client stores no session before the code is accepted', () => {
+test('the login UI signs in directly without a 2FA code step', () => {
   const api = read('app/lib/api.ts');
   const start = api.indexOf('export async function loginUser');
   const guard = api.indexOf('isTwoFactorChallenge(data)', start);
@@ -54,10 +57,9 @@ test('the client stores no session before the code is accepted', () => {
   assert.ok(guard > -1 && store > -1 && guard < store, 'the guard must run before storing tokens');
 
   const page = read('app/login/page.tsx');
-  assert.match(page, /isTwoFactorChallenge\(res\)/);
-  assert.match(page, /step === "code"/);
-  assert.match(page, /autoComplete="one-time-code"/);
-  assert.match(page, /err\.code === "two_factor_invalid"/);
+  assert.doesNotMatch(page, /step === "code"/);
+  assert.doesNotMatch(page, /autoComplete="one-time-code"/);
+  assert.doesNotMatch(page, /ChooseChurchCard/);
 });
 
 test('sessions stay seamless and can be cut off by deployment', () => {
@@ -100,7 +102,7 @@ test('phone verification is gone and nothing depends on it', () => {
   }
 });
 
-test('class leadership is claimed only after the mailbox is proven', () => {
+test('class leadership is claimed only after verification when required, or on registration when paused', () => {
   const verifyEmail = read('app/api/auth/verify-email/route.ts');
   assert.match(verifyEmail, /await claimPendingClassLeadership\(activatedUser\.id\)/);
 
@@ -108,6 +110,7 @@ test('class leadership is claimed only after the mailbox is proven', () => {
   assert.match(login, /claimPendingClassLeadership\(user\.id\)/);
 
   const register = read('app/api/auth/register/route.ts');
-  assert.doesNotMatch(register, /claimPendingClassLeadership\(/);
+  assert.match(register, /isEmailVerificationRequired\(\)/);
   assert.match(register, /requiresEmailVerification: true/);
+  assert.match(register, /requiresEmailVerification: false/);
 });

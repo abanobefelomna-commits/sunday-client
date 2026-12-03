@@ -2,24 +2,36 @@ import { NextResponse } from 'next/server';
 import { query, queryOne } from '@/src/server/db';
 import { platformQueryOne } from '@/src/server/platform/db';
 import {
+  accessCookie,
   hashPassword,
+  issueRefreshToken,
   normalizeEmail,
+  refreshCookie,
+  sessionCookie,
+  signAccessToken,
   validatePasswordStrength,
 } from '@/src/server/auth';
 import {
   badRequest,
   conflict,
+  getAccessContext,
   serverError,
 } from '@/src/server/middleware';
 import { syncServantFromUser } from '@/src/server/servants';
+import { claimPendingClassLeadership } from '@/src/server/class-leader';
 import { ensureDefaultClasses } from '@/src/server/classes';
 import { applyTenantCookie, withResolvedTenant } from '@/src/server/tenant/route';
 import { hostIdentifiesTenant } from '@/src/server/tenant/resolve';
 import {
   issueEmailVerificationCode,
+  isEmailVerificationRequired,
   requestOrigin,
 } from '@/src/server/email-verification';
-import { isEmailDeliveryConfigured } from '@/src/server/email';
+import {
+  hasGlobalEmailMembership,
+  removeUserMembership,
+  upsertUserMembership,
+} from '@/src/server/platform/memberships';
 import {
   getRequestIp,
   rateLimit,
@@ -144,20 +156,6 @@ export async function POST(req: Request) {
       }
       if (name.length > 160) return badRequest('الاسم أطول من الحد المسموح');
 
-      // Never create an account that cannot complete its required email proof.
-      // A transient delivery failure after this check leaves a pending account;
-      // login/resend can retry delivery without creating a duplicate membership.
-      if (!isEmailDeliveryConfigured()) {
-        return NextResponse.json(
-          {
-            code: 'EMAIL_DELIVERY_UNAVAILABLE',
-            message: 'تعذر إتمام التسجيل حاليًا. حاول مرة أخرى لاحقًا.',
-            statusCode: 503,
-          },
-          { status: 503, headers: { 'Cache-Control': 'no-store' } },
-        );
-      }
-
       // The password is always owned by this application and stored as an
       // Argon2id hash in the church's own database. No external credential
       // provider is consulted during registration or sign-in.
@@ -256,13 +254,16 @@ export async function POST(req: Request) {
         classLeaderTarget = { id: candidates[0].id, name: candidates[0].name };
       }
 
-      const existing = await queryOne<{ id: string }>(
-        `SELECT "id" FROM "users"
-         WHERE lower("email") = $1 OR "phone" = $2 LIMIT 1`,
-        [email, phone],
-      );
+      const [existing, emailTakenGlobally] = await Promise.all([
+        queryOne<{ id: string }>(
+          `SELECT "id" FROM "users"
+           WHERE lower("email") = $1 OR "phone" = $2 LIMIT 1`,
+          [email, phone],
+        ),
+        hasGlobalEmailMembership(email),
+      ]);
 
-      if (existing) {
+      if (existing || emailTakenGlobally) {
         return conflict('تعذر إكمال التسجيل بالبيانات المدخلة');
       }
 
@@ -339,35 +340,101 @@ export async function POST(req: Request) {
           );
           await query(`DELETE FROM "servants" WHERE "userId" = $1`, [user.id]);
           await query(`DELETE FROM "users" WHERE "id" = $1`, [user.id]);
+          await removeUserMembership({ churchId: tenant.churchId, userId: user.id }).catch(() => null);
         } catch (rollbackError) {
           console.error('[register] rollback error:', rollbackError);
         }
       };
 
-      // The leadership slot is claimed only after the account proves ownership
-      // of its email (see claimPendingClassLeadership), so an
-      // unverified registration can never block a class.
       if (classLeaderTarget && (syncFailed || !servantRecord)) {
         await rollbackRegistration();
         return serverError('تعذر استكمال تسجيل قائد الفصل. حاول مرة أخرى.');
       }
 
-      // Verification is mandatory. The stored tenant user row already binds
-      // the account to this church; the link selects this same tenant and the
-      // token identifies this same row after delivery.
-      const sent = await issueEmailVerificationCode(user.id, user.email, {
-        churchSlug: tenant.slug,
-        origin: requestOrigin(req),
-      });
-      const res = NextResponse.json({
-        requiresEmailVerification: true,
+      try {
+        await upsertUserMembership({
+          churchId: tenant.churchId,
+          userId: user.id,
+          email: user.email,
+          phone: user.phone,
+          isActive: true,
+        });
+      } catch (membershipError) {
+        // Login resolves the church from this index, so an account created
+        // without it would be unusable. Roll the registration back instead of
+        // leaving a half-provisioned member behind.
+        console.error('[register] membership sync error:', membershipError);
+        await rollbackRegistration();
+        if (roleCodeId) {
+          await platformQueryOne(
+            `UPDATE "church_codes" SET "revoked" = false, "updatedAt" = now() WHERE "id" = $1 RETURNING "id"`,
+            [roleCodeId],
+          ).catch(() => null);
+        }
+        return serverError('تعذر إكمال التسجيل الآن. حاول مرة أخرى لاحقًا.');
+      }
+
+      if (isEmailVerificationRequired()) {
+        const sent = await issueEmailVerificationCode(user.id, user.email, {
+          churchSlug: tenant.slug,
+          origin: requestOrigin(req),
+        });
+        const res = NextResponse.json({
+          requiresEmailVerification: true,
+          email: user.email,
+          verificationEmailSent: sent,
+          message: sent
+            ? 'تم إنشاء الحساب. افتح رسالة البريد لتأكيد الحساب.'
+            : 'تم حفظ الحساب، لكن تعذر إرسال رسالة التحقق الآن. يمكنك طلب إرسالها مرة أخرى.',
+          church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
+        });
+        return applyTenantCookie(res, tenant.slug);
+      }
+
+      try {
+        await claimPendingClassLeadership(user.id);
+      } catch (claimError) {
+        console.warn('[register] leadership claim skipped:', claimError);
+      }
+
+      const payload = {
+        sub: user.id,
+        role: user.role,
+        name: user.name,
         email: user.email,
-        verificationEmailSent: sent,
-        message: sent
-          ? 'تم إنشاء الحساب. افتح رسالة البريد لتأكيد الحساب.'
-          : 'تم حفظ الحساب، لكن تعذر إرسال رسالة التحقق الآن. يمكنك طلب إرسالها مرة أخرى.',
+        tid: tenant.churchId,
+      };
+      const access = await getAccessContext(payload);
+      const accessToken = await signAccessToken(payload);
+      const refreshToken = await issueRefreshToken(user.id);
+
+      const res = NextResponse.json({
+        requiresEmailVerification: false,
+        email: user.email,
+        message: 'تم إنشاء الحساب وتسجيل الدخول بنجاح.',
+        user: {
+          ...user,
+          servantRole: access.servantRole,
+          servantId: access.servantId,
+          classIds: access.classIds,
+          ledClassIds: access.ledClassIds ?? [],
+          permissions: access.permissions,
+        },
         church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
       });
+
+      const [accessName, accessValue, accessOptions] = accessCookie(accessToken);
+      res.cookies.set(accessName, accessValue, accessOptions);
+
+      const [refreshName, refreshVal, refreshOpts] = refreshCookie(
+        refreshToken.token,
+        refreshToken.expiresAt,
+      );
+      res.cookies.set(refreshName, refreshVal, refreshOpts);
+
+      const [sessionName, sessionValue, sessionOptions] = sessionCookie(refreshToken.expiresAt);
+      res.cookies.set(sessionName, sessionValue, sessionOptions);
+
       return applyTenantCookie(res, tenant.slug);
     } catch (error: unknown) {
       console.error('Registration error:', error);

@@ -11,6 +11,8 @@ import {
 } from '@/src/server/auth';
 import { badRequest, unauthorized, serverError, getAccessContext } from '@/src/server/middleware';
 import { applyTenantCookie, withResolvedTenant } from '@/src/server/tenant/route';
+import { hostIdentifiesTenant } from '@/src/server/tenant/resolve';
+import { findActiveMembershipsByIdentifier } from '@/src/server/platform/memberships';
 import { resolveJoinCode } from '@/src/server/church-join-code';
 import {
   getRequestIp,
@@ -72,6 +74,39 @@ export async function POST(req: Request) {
   const ip = getRequestIp(req);
   const limit = rateLimit(`login:${ip}:${identifier}`, 10, 15 * 60);
   if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
+
+  let hostBound = false;
+  try {
+    hostBound = await hostIdentifiesTenant(req);
+  } catch {
+    hostBound = false;
+  }
+
+  // On the central domain (when the Host does not identify a church and no
+  // church was explicitly specified), resolve the user's church from the
+  // central Platform Database membership index instead of probing tenant DBs.
+  if (!hostBound && !explicitSlug) {
+    try {
+      const memberships = await findActiveMembershipsByIdentifier(identifier);
+      if (memberships.length === 0) {
+        return unauthorized('بيانات الدخول غير صحيحة');
+      }
+      if (memberships.length > 1) {
+        return NextResponse.json(
+          {
+            code: 'AMBIGUOUS_CHURCH_MEMBERSHIP',
+            message:
+              'هذا الحساب مرتبط بأكثر من كنيسة ولا يمكن تحديد الكنيسة تلقائيًا. يرجى الدخول من رابط كنيستك أو التواصل مع الإدارة.',
+          },
+          { status: 409 },
+        );
+      }
+      explicitSlug = memberships[0].slug;
+    } catch (error) {
+      console.error('Central membership resolution error:', error);
+      return serverError('تعذر تحديد الكنيسة الآن. حاول مرة أخرى لاحقًا.');
+    }
+  }
 
   return withResolvedTenant(req, explicitSlug, async (_req, tenant) => {
     try {
@@ -213,5 +248,5 @@ export async function POST(req: Request) {
       console.error('Login error:', error);
       return serverError('حدث خطأ أثناء تسجيل الدخول');
     }
-  }, { ignoreCookie: Boolean(rawChurchCode) });
+  }, { ignoreCookie: true });
 }

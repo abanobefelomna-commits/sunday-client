@@ -1,5 +1,6 @@
 import { neon } from '@neondatabase/serverless';
 import { platformQuery, platformQueryOne } from './db';
+import { upsertUserMembership } from './memberships';
 import { getPreviewConfig } from './preview';
 import {
   encryptSecret,
@@ -254,6 +255,13 @@ async function seedChurchAdministrator(input: {
      ON CONFLICT DO NOTHING`,
     [userId],
   );
+  await upsertUserMembership({
+    churchId: input.churchId,
+    userId,
+    email,
+    phone,
+    isActive: true,
+  });
 }
 
 async function upsertConnection(input: {

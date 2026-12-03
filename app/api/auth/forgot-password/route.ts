@@ -1,7 +1,8 @@
+import { NextResponse } from 'next/server';
 import { withResolvedTenant } from '@/src/server/tenant/route';
 import { queryOne } from '@/src/server/db';
 import { createOtp } from '@/src/server/otp';
-import { sendOtpEmail } from '@/src/server/email';
+import { isEmailDeliveryActive, sendOtpEmail } from '@/src/server/email';
 import { jsonResponse } from '@/src/server/middleware';
 import { getRequestIp, rateLimit, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
 import { normalizeEmail } from '@/src/server/auth';
@@ -17,6 +18,16 @@ import { normalizeEmail } from '@/src/server/auth';
 export async function POST(req: Request) {
   const originError = requireSameOrigin(req);
   if (originError) return originError;
+
+  if (!isEmailDeliveryActive()) {
+    return NextResponse.json(
+      {
+        code: 'PASSWORD_RESET_DISABLED',
+        message: 'خدمة استعادة كلمة المرور غير متاحة مؤقتًا.',
+      },
+      { status: 503, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
 
   const limit = rateLimit(`forgot:${getRequestIp(req)}`, 5, 15 * 60);
   if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);

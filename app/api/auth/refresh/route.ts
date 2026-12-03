@@ -15,6 +15,7 @@ import {
 import { unauthorized, serverError, getAccessContext } from '@/src/server/middleware';
 import { requireTenantContext } from '@/src/server/tenant/context';
 import { getRequestIp, rateLimit, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
+import { emailVerificationAllowsSignIn } from '@/src/server/email-verification';
 
 async function POSTHandler(req: Request) {
   const originError = requireSameOrigin(req);
@@ -57,7 +58,7 @@ async function POSTHandler(req: Request) {
     if (!user) {
       return unauthorized('جلسة الدخول غير صالحة');
     }
-    if (!user.isActive || !user.emailVerified) {
+    if (!user.isActive || !emailVerificationAllowsSignIn({ emailVerified: user.emailVerified })) {
       await revokeAllUserRefreshTokens(user.id);
       return unauthorized('الجلسة غير صالحة');
     }

@@ -23,7 +23,7 @@ The UI stores the short-lived provisioning token in `sessionStorage`, not in the
 3. The server validates the code against the central `church_codes` table and resolves the active church.
 4. The browser stores the code in tab-scoped `sessionStorage` and redirects to `/register?church=<slug>`.
 5. The registration page re-validates the code, confirms it belongs to the requested church, and shows the church name.
-6. The member may register as a servant or class leader. Those accounts are activated immediately without email verification.
+6. The member may register as a servant or class leader. While email delivery is paused they are activated immediately without email verification; when `EMAIL_DELIVERY_ENABLED=true` the mailbox must be verified instead.
 7. To register as an administrator or priest, the member must also enter that church's matching role code. The server checks the code's purpose, church, revocation, and expiration before assigning the privileged role; privileged roles do not receive a class or grade assignment.
 
 A church join code or directory selection only identifies the church; neither grants a privileged role. Role codes are distinct per church and are held and managed by the Super Admin. Platform administrators are not church administrators by default.
@@ -34,7 +34,7 @@ The target model is a central person/identity record keyed by a verified normali
 
 ## Current integration state
 
-The directory and join routes call the allowlisted Next public proxy (`/api/public/*`) for directory lookup and membership requests. The proxy serves these locally from the central platform database; the Nest API URL is optional and unused in the current deployment. Public code lookup reads the central `church_codes` table directly; `/api/auth/church-code` validates join codes. A matched code links to `/register` with the church slug; the code is passed through tab-scoped session storage, not a URL, and registration rejects a slug that does not match the centrally resolved code. Registration activates accounts immediately without sending email verification; the email stays unverified until a successful password-reset code proves mailbox access.
+The directory and join routes call the allowlisted Next public proxy (`/api/public/*`) for directory lookup and membership requests. The proxy serves these locally from the central platform database; the Nest API URL is optional and unused in the current deployment. Public code lookup reads the central `church_codes` table directly; `/api/auth/church-code` validates join codes. A matched code links to `/register` with the church slug; the code is passed through tab-scoped session storage, not a URL, and registration rejects a slug that does not match the centrally resolved code. While email delivery is paused, registration activates the account immediately and creates its central `user_memberships` index row; the email stays unverified until delivery is re-enabled or a successful password-reset code proves mailbox access.
 
 The Super Admin dashboard has separate controls for church creation codes, join codes, administrator registration codes, and priest registration codes. Each church has one active code per purpose. The codes can be copied, rotated, or revoked, and management mutations are audited without recording the plaintext code. Revocation prevents new registrations using that code and does not alter existing users.
 

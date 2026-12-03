@@ -1,6 +1,5 @@
 import { createOtp, verifyOtp } from './otp';
-import { sendOtpEmail } from './email';
-import { isEmailDeliveryConfigured } from './email';
+import { isEmailDeliveryActive, sendOtpEmail } from './email';
 
 /**
  * Second factor for a fresh password sign-in.
@@ -13,12 +12,13 @@ import { isEmailDeliveryConfigured } from './email';
 export const LOGIN_2FA_PURPOSE = 'login_2fa';
 
 /**
- * Enforced whenever Resend can deliver a code. Without an email transport this
- * optional step is skipped; required email verification still prevents an
- * unverified mailbox from receiving a session.
+ * Login is email + password only. The emailed second factor is codewise kept
+ * for a future opt-in, but it stays off unless `LOGIN_TWO_FACTOR_ENABLED=true`
+ * AND Resend is actively delivering mail. Re-enabling email delivery alone must
+ * never silently reintroduce an OTP step the login UI no longer offers.
  */
 export function isLoginTwoFactorRequired(): boolean {
-  return isEmailDeliveryConfigured();
+  return process.env.LOGIN_TWO_FACTOR_ENABLED === 'true' && isEmailDeliveryActive();
 }
 
 /** Creates a fresh code and sends it; older codes for this purpose stop matching. */

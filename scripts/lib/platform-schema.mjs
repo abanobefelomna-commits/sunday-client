@@ -27,6 +27,7 @@ export const REQUIRED_PLATFORM_TABLES = [
   'super_admin_credentials',
   'super_admin_sessions',
   'tenant_connections',
+  'user_memberships',
 ];
 
 export const REQUIRED_PLATFORM_COLUMNS = {  churches: [
@@ -69,6 +70,7 @@ export const REQUIRED_PLATFORM_COLUMNS = {  churches: [
   super_admin_sessions: ['id', 'sessionTokenHash', 'refreshTokenHash', 'expiresAt'],
   platform_settings: ['key', 'value'],
   platform_migrations: ['name', 'appliedAt'],
+  user_memberships: ['id', 'churchId', 'userId', 'email', 'phone', 'isActive'],
 };
 
 /**

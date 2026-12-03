@@ -569,10 +569,11 @@ export async function loginUser(
 }
 
 export interface RegistrationResult {
-  requiresEmailVerification: true;
+  requiresEmailVerification: boolean;
   verificationEmailSent?: boolean;
   email: string;
   message: string;
+  user?: AuthUser;
   church?: { id: string; slug: string; name: string };
 }
 
@@ -592,6 +593,10 @@ export async function registerUser(payload: {
     method: 'POST',
     body: JSON.stringify(payload),
   });
+
+  if (!result.requiresEmailVerification && result.user) {
+    setStoredUser(result.user);
+  }
 
   return result;
 }

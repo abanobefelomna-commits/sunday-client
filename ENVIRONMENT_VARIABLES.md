@@ -42,25 +42,48 @@ The public Web App config for project `sunday-school-5e9b2` supports those Fireb
 
 Server-only Admin credentials, never prefixed with `NEXT_PUBLIC_`: `FIREBASE_SERVICE_ACCOUNT_JSON` (full or base64 service-account JSON) or the split `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`. They are used only for push messaging and App Check. The historical `users.firebaseUid` column is retained as inert metadata; no sign-in or session path reads it.
 
-### Email verification (required for every unverified account)
+### Email delivery is paused (Resend kept for later)
 
-An account cannot log in, refresh a session, or call protected routes until its existing tenant user row has `emailVerified = true`. No environment flag, grace period, or email delivery failure bypasses that check. The old `EMAIL_VERIFICATION_ENFORCED`, `EMAIL_VERIFICATION_ENFORCED_SINCE`, and `EMAIL_VERIFICATION_GRACE_MINUTES` values are ignored if still present in deployment settings.
+Resend integration code, `RESEND_API_KEY`, and the existing mail templates are kept intact. Delivery is controlled by one switch:
 
-Verification uses a six-digit one-time code and a 256-bit one-time link. Only an HMAC hash is stored; both expire and are consumed once. Configure `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `OTP_SECRET` to allow new registrations to receive verification messages. The Resend sender must be authorized for the account's recipient addresses. Set `APP_BASE_URL` to the public application origin so links open on the right site; tenant slug and token bind the link to the same church database and user row. Do not log OTPs or link tokens.
+```
+EMAIL_DELIVERY_ENABLED=false   # current: verification/reset mail is paused
+RESEND_API_KEY=...             # already configured
+RESEND_FROM_EMAIL=...          # required before re-enabling
+```
 
-Registration is refused with HTTP 503 `EMAIL_DELIVERY_UNAVAILABLE` while Resend is not configured, because an account that cannot receive its proof would be unusable. Configure and test email delivery before deploying this flow to a live church. Existing accounts are not affected by that check.
+`isEmailDeliveryActive()` is true only when `EMAIL_DELIVERY_ENABLED=true` **and** both `RESEND_API_KEY` and `RESEND_FROM_EMAIL` are set. While it is false:
 
-Already verified users and their church memberships remain in the same database. An older unverified account can prove mailbox ownership through password reset and set a local password; no account or membership is recreated. A password reset marks the mailbox verified and revokes all old refresh sessions.
+- Email verification is not required: unverified accounts may sign in.
+- Registration creates the session immediately (no verification step).
+- `POST /api/auth/forgot-password` and `POST /api/auth/reset-password` answer HTTP 503 `PASSWORD_RESET_DISABLED`; the UI shows a temporary-unavailable message.
+- `POST /api/auth/verify-email` still works for old links, but its `resend` action answers `EMAIL_DELIVERY_PAUSED`.
 
-### Login second factor (email code)
+Do not treat a test or sandbox sender as a production solution. Set `APP_BASE_URL` to the public application origin before re-enabling so verification links open on the right site.
 
-A correct password is only the first factor. When Resend can deliver mail, `POST /api/auth/login` answers with `requiresTwoFactor` and sends a six-digit code to the account address instead of minting a session; the client repeats the same request with `code` to finish. Every attempt re-verifies the password, so a bare code cannot create a session, and a wrong code counts against the shared login rate limit. Without email delivery configured the optional second factor is skipped; required email verification still blocks unverified accounts.
+### Email verification (when delivery is re-enabled)
+
+With `EMAIL_DELIVERY_ENABLED=true`, an account cannot log in, refresh a session, or call protected routes until its existing tenant user row has `emailVerified = true`. No grace period or delivery failure bypasses that check; the old `EMAIL_VERIFICATION_ENFORCED*` values are ignored.
+
+Verification uses a six-digit one-time code and a 256-bit one-time link. Only an HMAC hash is stored; both expire and are consumed once. Configure `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, and `OTP_SECRET`. The Resend sender must be authorized for the account's recipient addresses. Tenant slug and token bind the link to the same church database and user row. Do not log OTPs or link tokens.
+
+### Login (email + password only)
+
+`POST /api/auth/login` verifies the password in the resolved church tenant and immediately mints an HttpOnly cookie session. No OTP, verification code, church picker, or second request is involved.
+
+A future emailed login second factor is still implemented but is **explicitly opt-in**: it runs only when `LOGIN_TWO_FACTOR_ENABLED=true` and Resend is active, and only then can `POST /api/auth/login` answer `requiresTwoFactor` instead of a session. Keep it false; the login UI has no code step, so enabling it without a UI change would block sign-in.
 
 The short-lived access token and rotating refresh token are both `HttpOnly` cookies; they use `SameSite=Strict` and `Secure` in production. Access-cookie lifetime is `JWT_EXPIRES_SECONDS` (15 minutes by default), and refresh-cookie lifetime is `REFRESH_TTL_DAYS` (7 days by default). Refresh tokens are revoked on logout, password change and reset. `SESSION_INVALID_BEFORE` (optional ISO-8601 instant, e.g. `2026-12-01T00:00:00Z`) refuses refresh tokens created earlier; set it once if existing sessions must be invalidated.
 
+When the request arrives on the central platform domain, the church is resolved from `user_memberships` in the Platform Database (never by probing tenant databases). One active match selects that church; no match returns a generic 401; more than one match returns HTTP 409 `AMBIGUOUS_CHURCH_MEMBERSHIP` instead of guessing. A church host or an explicit church selector still wins, and the password is always checked in that same tenant.
+
+### Central membership index
+
+`db/platform/007_user_memberships.sql` adds `user_memberships` (unique per `churchId` + `userId`, indexed by lower-cased email and phone). Apply it with `npm run db:migrate:platform` and backfill existing accounts with `node scripts/backfill-user-memberships.mjs` before deploying central-domain login. Both are additive and idempotent; the backfill only reads tenant `users` rows and never modifies them. New registrations, provisioning, profile updates and linked-user deletions keep the index synchronized.
+
 Phone Authentication is not used: no route, UI or environment variable depends on it, so no SMS cost and no Blaze requirement exists. The registration form still records a contact phone number for the church directory; it is not a login factor and nothing verifies it.
 
-Class leadership: registration records the intent, but the class slot is claimed only after the email is verified (`src/server/class-leader.ts`), so an unverified registration cannot block a class. Verified legacy accounts keep their current role and membership; an administrator can also assign the class through `PATCH /api/classes/{id}`.
+Class leadership: registration records the intent. With email verification active, the slot is claimed after the mailbox is verified; while delivery is paused it is claimed during the immediate registration session. An unverified registration can never block a class. Existing accounts keep their current role and membership; an administrator can also assign the class through `PATCH /api/classes/{id}`.
 
 
 ## Push notifications (optional)
