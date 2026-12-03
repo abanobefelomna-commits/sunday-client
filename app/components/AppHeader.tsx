@@ -23,6 +23,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import CommandPalette from "./CommandPalette";
+import PushPermissionBanner from "./PushPermissionBanner";
 import {
   clearStoredAuthAsync,
   getImageUrl,
@@ -260,6 +261,8 @@ export default function AppHeader() {
           </div>
         </div>
       </header>
+
+      <PushPermissionBanner />
 
       <CommandPalette isOpen={paletteOpen} onClose={() => setPaletteOpen(false)} />
     </>

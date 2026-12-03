@@ -550,3 +550,19 @@ test('settings page exposes enable, disable and test controls', () => {
   assert.match(page, /pushEnabled/);
   assert.match(page, /weeklyReminder/);
 });
+
+test('sendNewsPublished excludes the publisher when excludeUserId is provided', async () => {
+  const { store, calls } = fakeStore({ audienceIds: [USER_A, USER_B] });
+  const { messaging } = fakeMessaging();
+  const result = await service.sendNewsPublished(
+    { churchId: CHURCH_A, postId: 'post-exclude', excludeUserId: USER_A },
+    { store, messaging },
+  );
+  assert.equal(result.status, 'sent');
+  assert.equal(calls.active.length, 1);
+  assert.deepEqual(calls.active[0].userIds, [USER_B]);
+
+  const newsRoute = read('app/api/news/route.ts');
+  assert.match(newsRoute, /excludeUserId:\s*authorId/);
+  assert.match(newsRoute, /notifyNewsPublishedInApp/);
+});

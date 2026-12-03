@@ -1649,7 +1649,8 @@ export interface AppNotification {
     | 'follow_up_completed'
     | 'attendance_alert'
     | 'church_code'
-    | 'class_problem_new';
+    | 'class_problem_new'
+    | 'news_published';
   title: string;
   body: string | null;
   entityType: string | null;

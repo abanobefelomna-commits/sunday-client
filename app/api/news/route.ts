@@ -11,6 +11,7 @@ import {
 } from '@/src/server/middleware';
 import { processUploadedImage, UploadValidationError } from '@/src/server/upload';
 import { requireTenantContext } from '@/src/server/tenant/context';
+import { notifyNewsPublishedInApp } from '@/src/server/notifications';
 import { isPushDeliveryConfigured, pushDeps } from '@/src/server/push/runtime';
 import { sendNewsPublished } from '@/src/server/push/service';
 
@@ -175,10 +176,28 @@ async function POSTHandler(req: Request) {
     // payload is a fixed generic text + internal link, so no announcement body,
     // child name or personal data leaves the app.
     const createdId = (created as { id?: string } | null)?.id;
+    if (createdId) {
+      try {
+        await notifyNewsPublishedInApp({
+          postId: createdId,
+          title,
+          authorId,
+        });
+      } catch (inAppError) {
+        console.warn(
+          '[news] in-app notification skipped:',
+          inAppError instanceof Error ? inAppError.message : 'error',
+        );
+      }
+    }
     if (createdId && isPushDeliveryConfigured()) {
       try {
         await sendNewsPublished(
-          { churchId: requireTenantContext().churchId, postId: createdId },
+          {
+            churchId: requireTenantContext().churchId,
+            postId: createdId,
+            excludeUserId: authorId,
+          },
           await pushDeps(),
         );
       } catch (pushError) {

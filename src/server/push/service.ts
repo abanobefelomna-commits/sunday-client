@@ -402,10 +402,13 @@ export async function sendPushToUsers(
 }
 
 export async function sendNewsPublished(
-  input: { churchId: string; postId: string },
+  input: { churchId: string; postId: string; excludeUserId?: string | null },
   deps: PushDeps,
 ): Promise<SendResult> {
-  const userIds = await deps.store.audience(input.churchId, 'newsPublished');
+  const allUserIds = await deps.store.audience(input.churchId, 'newsPublished');
+  const userIds = input.excludeUserId
+    ? allUserIds.filter((id) => id !== input.excludeUserId)
+    : allUserIds;
   return sendPushToUsers(
     {
       churchId: input.churchId,

@@ -6,7 +6,8 @@ export type NotificationType =
   | 'follow_up_completed'
   | 'attendance_alert'
   | 'church_code'
-  | 'class_problem_new';
+  | 'class_problem_new'
+  | 'news_published';
 
 export interface NotificationPreferences {
   followUpAssigned: boolean;
@@ -43,6 +44,7 @@ const TYPE_TO_PREFERENCE: Record<NotificationType, keyof NotificationPreferences
   attendance_alert: 'attendanceAlert',
   church_code: 'churchCode',
   class_problem_new: 'classProblems',
+  news_published: 'newsPublished',
 };
 
 export async function getNotificationPreferences(userId: string): Promise<NotificationPreferences> {
@@ -230,4 +232,39 @@ export async function notifyAttendanceAlert(input: {
     if (inserted) created += 1;
   }
   return created;
+}
+
+/**
+ * Create in-app notifications for all active church users (except the author)
+ * when a new announcement/post is published. Respects `newsPublished` preference.
+ */
+export async function notifyNewsPublishedInApp(input: {
+  postId: string;
+  title?: string | null;
+  authorId?: string | null;
+}): Promise<number> {
+  const cleanTitle = input.title?.trim()
+    ? `منشور جديد: ${input.title.trim().slice(0, 140)}`
+    : 'منشور جديد من الكنيسة';
+  const rows = await query<{ id: string }>(
+    `INSERT INTO "notifications"
+       ("id", "userId", "type", "title", "body", "entityType", "entityId", "link", "dedupeKey", "createdAt")
+     SELECT uuid_generate_v4(), u."id", 'news_published', $1, $2, 'news', $3::uuid, '/news', $4, now()
+     FROM "users" u
+     LEFT JOIN "notification_preferences" p ON p."userId" = u."id"
+     WHERE u."isActive" = true
+       AND u."role" <> 'system'
+       AND ($5::uuid IS NULL OR u."id" <> $5::uuid)
+       AND COALESCE(p."newsPublished", true) = true
+     ON CONFLICT ("userId", "dedupeKey") WHERE "dedupeKey" IS NOT NULL DO NOTHING
+     RETURNING "id"`,
+    [
+      cleanTitle.slice(0, 180),
+      'نُشر إعلان جديد. اضغط للاطلاع على التفاصيل.',
+      input.postId,
+      `news:${input.postId}`,
+      input.authorId ?? null,
+    ],
+  );
+  return rows.length;
 }

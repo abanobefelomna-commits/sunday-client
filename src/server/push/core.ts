@@ -19,8 +19,8 @@ export const PUSH_COPY: Record<PushKind, { title: string; body: string; link: st
     link: '/news',
   },
   weekly: {
-    title: 'تذكير بموعد الاجتماع الأسبوعي',
-    body: 'اقترب موعد اجتماع الخدمة. افتح التطبيق للاطلاع على التفاصيل.',
+    title: 'تذكير بالتحضير والاجتماع الأسبوعي',
+    body: 'لا تنسَ تحضير الدرس وتسجيل الحضور لاجتماع الخدمة. افتح التطبيق الآن.',
     link: '/dashboard',
   },
   test: {

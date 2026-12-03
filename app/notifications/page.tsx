@@ -12,6 +12,7 @@ import {
   HeartHandshake,
   KeyRound,
   MessageSquareWarning,
+  Newspaper,
   RefreshCw,
   Settings2,
   UserRound,
@@ -71,6 +72,11 @@ const TYPE_META: Record<
     labelKey: "notifications.typeClassProblem",
     tone: "warn",
     icon: <MessageSquareWarning className="h-4 w-4" />,
+  },
+  news_published: {
+    labelKey: "notifications.typeNews",
+    tone: "ok",
+    icon: <Newspaper className="h-4 w-4" />,
   },
 };
 
