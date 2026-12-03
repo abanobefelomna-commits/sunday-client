@@ -15,7 +15,11 @@ import {
   notFound,
 } from '@/src/server/middleware';
 import { recordAudit, requestIp } from '@/src/server/audit';
-import { ensureAttendanceSession, normalizeMeetingKey } from '@/src/server/servant-attendance';
+import {
+  ensureAttendanceSession,
+  ensureServantAttendanceSchema,
+  normalizeMeetingKey,
+} from '@/src/server/servant-attendance';
 import { isIsoDate, isUuid } from '@/src/server/validation';
 
 async function GETHandler(req: Request) {
@@ -24,6 +28,7 @@ async function GETHandler(req: Request) {
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
     const tenantId = requireTenantContext().churchId;
+    await ensureServantAttendanceSchema(tenantId);
     const { searchParams } = new URL(req.url);
 
     const classId = isUuid(searchParams.get('classId')) ? searchParams.get('classId') : null;
@@ -75,6 +80,7 @@ async function GETHandler(req: Request) {
        LEFT JOIN "users" uu ON uu."id" = s."updatedBy"
        LEFT JOIN "servant_attendance" a ON a."sessionId" = s."id"
        WHERE s."churchId" = $1
+         AND c."churchId" = $1
          AND ($2::uuid IS NULL OR s."classId" = $2)
          AND ($3::uuid IS NULL OR s."id" = $3)
          AND ($4::date IS NULL OR s."date" = $4)
@@ -109,6 +115,7 @@ async function POSTHandler(req: Request) {
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
     const tenantId = requireTenantContext().churchId;
+    await ensureServantAttendanceSchema(tenantId);
 
     let body: Record<string, unknown>;
     try {
@@ -173,6 +180,7 @@ async function DELETEHandler(req: Request) {
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
     const tenantId = requireTenantContext().churchId;
+    await ensureServantAttendanceSchema(tenantId);
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
     if (!isUuid(id)) return badRequest('معرّف الاجتماع غير صالح');

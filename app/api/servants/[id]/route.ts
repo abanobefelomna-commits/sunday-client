@@ -29,16 +29,34 @@ import { revokeAllUserRefreshTokens } from '@/src/server/auth';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { isUuid } from '@/src/server/validation';
 import { canManagePrivilegedServants } from '@/src/server/access';
+import {
+  isGeneralServiceGrade,
+  membershipDelta,
+  mergeScopedMembership,
+  parseServiceSelection,
+  partitionServiceClasses,
+  resolveServiceSelection,
+  type ServiceClass,
+  type ServiceSelectionError,
+} from '@/src/server/service-places';
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function validUuidList(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return [
-    ...new Set(
-      value.filter((item): item is string => typeof item === 'string' && UUID_RE.test(item)),
-    ),
-  ];
+function serviceSelectionMessage(error: ServiceSelectionError): { status: 400 | 403; message: string } {
+  switch (error) {
+    case 'leader_scope':
+      return { status: 403, message: 'غير مسموح بنقل الخادم خارج فصلك' };
+    case 'general_not_allowed':
+      return { status: 400, message: 'قائد الفصل يُعيَّن لفصل ابتدائي واحد فقط' };
+    case 'leader_requires_single_class':
+      return { status: 400, message: 'قائد الفصل يجب أن يكون مسؤولًا عن فصل واحد فقط' };
+    case 'empty_selection':
+      return { status: 400, message: 'اختر فصلًا واحدًا على الأقل أو الفكرة العامة' };
+    case 'inactive_class':
+      return { status: 400, message: 'أحد الفصول المختارة غير مفعّل' };
+    case 'unknown_class':
+    case 'invalid_class_ids':
+    default:
+      return { status: 400, message: 'أحد أماكن الخدمة المختارة غير صالح' };
+  }
 }
 
 async function GETHandler(
@@ -90,6 +108,7 @@ async function GETHandler(
     return jsonResponse({
       ...servant,
       classes,
+      generalService: classes.some((c) => isGeneralServiceGrade(c.grade)),
     });
   } catch (error: unknown) {
     console.error('Get servant error:', error);
@@ -116,7 +135,7 @@ async function PATCHHandler(
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') return badRequest('بيانات غير صالحة');
-    const { name, phone, email, role, classIds } = body as Record<string, unknown>;
+    const { name, phone, email, role, classIds, generalService } = body as Record<string, unknown>;
 
     let canonicalRole: string | null = null;
     if (role !== undefined && role !== null) {
@@ -140,50 +159,84 @@ async function PATCHHandler(
     }
 
     const finalRole = canonicalRole ?? record.role;
-    const finalRoleCode = normalizeServantRole(finalRole);
+    const finalRoleCode = normalizeServantRole(finalRole) ?? 'servant';
     const privilegedFinalRole = finalRoleCode === 'admin' || finalRoleCode === 'priest';
     const leaderFinalRole = finalRoleCode === 'class_leader';
 
-    let requestedClassIds: string[] | null = null;
-    if (Array.isArray(classIds)) {
-      requestedClassIds = validUuidList(classIds);
+    const tenantId = requireTenantContext().churchId;
+    const churchClasses = await query<ServiceClass & { leadServantId: string | null }>(
+      `SELECT "id", "name", "grade"::text AS "grade", "isActive", "leadServantId"
+       FROM "classes"
+       WHERE "churchId" = $1 AND "deletedAt" IS NULL`,
+      [tenantId],
+    );
+    const { general: generalClass } = partitionServiceClasses(churchClasses);
+    const generalClassId = generalClass?.id.toLowerCase() ?? null;
+    const existingLower = record.classIds.map((c) => c.toLowerCase());
+    const existingPrimary = existingLower.filter((c) => c !== generalClassId);
+    const existingGeneral = generalClassId ? existingLower.includes(generalClassId) : false;
+
+    const parsed = parseServiceSelection({ classIds, generalService });
+    if (parsed.invalid.length > 0) {
+      return badRequest('أحد معرفات الفصول غير صالح');
+    }
+
+    const membershipTouched =
+      parsed.classIds !== null ||
+      parsed.generalService !== null ||
+      (canonicalRole !== null && canonicalRole !== record.role);
+
+    let nextClassIds: string[] | null = null;
+    if (membershipTouched) {
       if (isClassLeaderAccess(access)) {
-        const led = access.ledClassIds ?? [];
-        if (
-          requestedClassIds.length !== 1 ||
-          !led.includes(requestedClassIds[0])
-        ) {
-          return forbidden('غير مسموح بنقل الخادم خارج فصلك');
+        if (parsed.generalService !== null && parsed.generalService !== existingGeneral) {
+          return forbidden('تعديل خدمة الفكرة العامة متاح للمسؤول والكاهن فقط');
         }
-      }
-    }
+        const led = (access.ledClassIds ?? []).map((c) => c.toLowerCase());
+        const requestedPrimary = parsed.classIds ?? existingPrimary;
+        // A class leader can only toggle membership in their own led class(es),
+        // without deleting memberships in other classes or general service.
+        const mergedPrimary = mergeScopedMembership({
+          existingClassIds: existingPrimary,
+          requestedClassIds: requestedPrimary,
+          editableClassIds: led,
+        });
+        nextClassIds = [
+          ...mergedPrimary,
+          ...(existingGeneral && generalClassId ? [generalClassId] : []),
+        ];
+        if (nextClassIds.length === 0) {
+          return badRequest('يجب أن يظل الخادم معيّنًا لفصل واحد على الأقل');
+        }
+      } else {
+        const selection = resolveServiceSelection({
+          classes: churchClasses,
+          requestedClassIds: parsed.classIds ?? existingPrimary,
+          generalService:
+            parsed.generalService !== null
+              ? parsed.generalService
+              : finalRoleCode === 'general_servant'
+                ? true
+                : existingGeneral,
+          roleCode: finalRoleCode,
+        });
 
-    if (privilegedFinalRole) {
-      requestedClassIds = [];
-    } else if (leaderFinalRole) {
-      const resolved = requestedClassIds ?? record.classIds;
-      if (resolved.length !== 1) {
-        return badRequest('قائد الفصل يجب أن يكون مسؤولًا عن فصل واحد فقط');
-      }
-      requestedClassIds = resolved;
+        if (!selection.ok) {
+          const err = serviceSelectionMessage(selection.error);
+          return err.status === 403 ? forbidden(err.message) : badRequest(err.message);
+        }
 
-      const target = await queryOne<{ id: string; leadServantId: string | null }>(
-        `SELECT "id", "leadServantId" FROM "classes" WHERE "id" = $1 LIMIT 1`,
-        [resolved[0]],
-      );
-      if (!target) return badRequest('الفصل المختار غير صالح');
-      if (target.leadServantId && target.leadServantId !== id) {
-        return forbidden('هذا الفصل لديه قائد بالفعل');
-      }
-    }
+        if (leaderFinalRole && selection.classIds.length === 1) {
+          const target = churchClasses.find((c) => c.id.toLowerCase() === selection.classIds[0]);
+          if (target?.leadServantId && target.leadServantId !== id) {
+            return forbidden('هذا الفصل لديه قائد بالفعل');
+          }
+        }
 
-    if (requestedClassIds !== null && requestedClassIds.length > 0) {
-      const found = await query<{ id: string }>(
-        `SELECT "id" FROM "classes" WHERE "id" = ANY($1::uuid[])`,
-        [requestedClassIds],
-      );
-      if (found.length !== requestedClassIds.length) {
-        return badRequest('أحد الفصول المختارة غير صالح');
+        nextClassIds = [
+          ...selection.classIds,
+          ...(selection.generalService && selection.generalClassId ? [selection.generalClassId.toLowerCase()] : []),
+        ];
       }
     }
 
@@ -210,9 +263,16 @@ async function PATCHHandler(
       return notFound('الخادم غير موجود');
     }
 
-    if (requestedClassIds !== null) {
-      await query(`DELETE FROM "servants_classes" WHERE "servantsId" = $1`, [id]);
-      for (const cId of requestedClassIds) {
+    if (nextClassIds !== null) {
+      const delta = membershipDelta(existingLower, nextClassIds);
+      if (delta.remove.length > 0) {
+        await query(
+          `DELETE FROM "servants_classes"
+           WHERE "servantsId" = $1 AND "classesId" = ANY($2::uuid[])`,
+          [id, delta.remove],
+        );
+      }
+      for (const cId of delta.add) {
         await query(
           `INSERT INTO "servants_classes" ("servantsId", "classesId")
            VALUES ($1, $2)
@@ -224,12 +284,12 @@ async function PATCHHandler(
 
     await reconcileServantLeadership(id, finalRole);
 
-    if (leaderFinalRole) {
-      const classId = (requestedClassIds ?? record.classIds)[0];
-      if (classId) {
+    if (leaderFinalRole && !privilegedFinalRole) {
+      const leaderClassId = (nextClassIds ?? existingLower)[0];
+      if (leaderClassId) {
         const cls = await queryOne<{ leadServantId: string | null }>(
           `SELECT "leadServantId" FROM "classes" WHERE "id" = $1 LIMIT 1`,
-          [classId],
+          [leaderClassId],
         );
         if (!cls) return badRequest('الفصل المختار غير صالح');
         if (cls.leadServantId && cls.leadServantId !== id) {
@@ -239,15 +299,27 @@ async function PATCHHandler(
         await query(
           `UPDATE "classes" SET "leadServantId" = NULL, "updatedAt" = now()
            WHERE "leadServantId" = $1 AND "id" <> $2`,
-          [id, classId],
+          [id, leaderClassId],
         );
         if (!cls.leadServantId) {
-          await claimClassLeadership(id, classId);
+          await claimClassLeadership(id, leaderClassId);
         }
       }
     }
 
-    return jsonResponse(updated);
+    const updatedClasses = await query<{ id: string; name: string; grade: string }>(
+      `SELECT c."id", c."name", c."grade"
+       FROM "classes" c
+       JOIN "servants_classes" sc ON sc."classesId" = c."id"
+       WHERE sc."servantsId" = $1`,
+      [id],
+    );
+
+    return jsonResponse({
+      ...updated,
+      classes: updatedClasses,
+      generalService: updatedClasses.some((c) => isGeneralServiceGrade(c.grade)),
+    });
   } catch (error: unknown) {
     console.error('Update servant error:', error);
     return serverError('فشل تعديل بيانات الخادم');

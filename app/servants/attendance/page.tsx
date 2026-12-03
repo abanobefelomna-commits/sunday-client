@@ -10,12 +10,13 @@ import {
   History,
   Save,
   ShieldCheck,
+  Sparkles,
   UserRound,
   Users,
 } from "lucide-react";
 import AppHeader from "../../components/AppHeader";
 import BottomNav from "../../components/BottomNav";
-import { PageHeader, StatCard, Badge, EmptyState } from "../../components/ui";
+import { PageHeader, StatCard, Badge, EmptyState, ProgressRing } from "../../components/ui";
 import {
   getClasses,
   getStoredUser,
@@ -72,7 +73,8 @@ type AttendanceRow = {
   createdAt: string;
   updatedAt: string;
   servant: { id: string; name: string; role: string };
-  class: { id: string; name: string; leaderName: string | null };
+  class: { id: string; name: string; grade?: string | null; leaderName: string | null };
+  serviceType?: "general" | "class";
 };
 
 type AttendanceResponse = {
@@ -89,6 +91,7 @@ type AttendanceResponse = {
     late: number;
     excused: number;
   }>;
+  meta?: { total: number; page: number; limit: number; totalPages: number };
 };
 
 type MeetingRow = {
@@ -113,7 +116,9 @@ type LeaderRow = { id: string; name: string; classId: string; className: string 
 
 type StatsResponse = {
   totals: {
+    sessions: number;
     servants: number;
+    attendedServants: number;
     records: number;
     present: number;
     absent: number;
@@ -122,10 +127,10 @@ type StatsResponse = {
     attendanceRate: number | null;
     absenceRate: number | null;
   };
-  byClass: Array<{
+  generalService: {
     id: string;
     name: string;
-    leaderName: string | null;
+    sessions: number;
     servants: number;
     total: number;
     present: number;
@@ -134,6 +139,46 @@ type StatsResponse = {
     excused: number;
     attendanceRate: number | null;
     absenceRate: number | null;
+  } | null;
+  byClass: Array<{
+    id: string;
+    name: string;
+    grade: string;
+    leaderName: string | null;
+    servants: number;
+    sessions: number;
+    total: number;
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+    attendanceRate: number | null;
+    absenceRate: number | null;
+  }>;
+  byServant: Array<{
+    servantId: string;
+    servantName: string;
+    servantRole: string;
+    total: number;
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+    attendanceRate: number | null;
+  }>;
+  byLeader: Array<{
+    leaderId: string;
+    leaderName: string;
+    classId: string;
+    className: string;
+    servants: number;
+    sessions: number;
+    total: number;
+    present: number;
+    absent: number;
+    late: number;
+    excused: number;
+    attendanceRate: number | null;
   }>;
   weekly: Array<{
     weekStart: string;
@@ -269,6 +314,12 @@ export default function ServantAttendancePage() {
   const [historyTo, setHistoryTo] = useState(todayIso());
   const [historyClassId, setHistoryClassId] = useState("");
   const [historyLeaderId, setHistoryLeaderId] = useState("");
+  const [filterServiceType, setFilterServiceType] = useState<"" | "class" | "general">("");
+  const [filterStatus, setFilterStatus] = useState<"" | Status>("");
+  const [filterServantId, setFilterServantId] = useState("");
+  const [logPage, setLogPage] = useState(1);
+  const [logTotalPages, setLogTotalPages] = useState(0);
+  const [logTotal, setLogTotal] = useState(0);
   const [historySearch, setHistorySearch] = useState("");
   const [historyRows, setHistoryRows] = useState<AttendanceRow[]>([]);
   const [historySummary, setHistorySummary] = useState<Summary>(EMPTY_SUMMARY);
@@ -402,11 +453,11 @@ export default function ServantAttendancePage() {
   }, [loadAttendance]);
 
   useEffect(() => {
-    if (!showAudit) return;
+    if (!churchWide && !showAudit) return;
     apiGet<{ data: LeaderRow[] }>("/api/servants/attendance/leaders")
       .then((response) => setLeaders(response.data))
       .catch(() => setLeaders([]));
-  }, [showAudit]);
+  }, [churchWide, showAudit]);
 
   const loadHistory = useCallback(async () => {
     if (!churchWide && !classId) return;
@@ -415,25 +466,44 @@ export default function ServantAttendancePage() {
       const params = new URLSearchParams({
         dateFrom: historyFrom,
         dateTo: historyTo,
-        limit: "200",
+        page: String(logPage),
+        limit: "25",
       });
       const scopedClass = churchWide ? historyClassId : classId;
       if (scopedClass) params.set("classId", scopedClass);
       if (historyLeaderId) params.set("leaderId", historyLeaderId);
+      if (filterServiceType) params.set("serviceType", filterServiceType);
+      if (filterStatus) params.set("status", filterStatus);
+      if (filterServantId) params.set("servantId", filterServantId);
       const response = await apiGet<AttendanceResponse>(
         `/api/servants/attendance?${params.toString()}`,
       );
       setHistoryRows(response.data);
       setHistorySummary(response.summary);
+      setLogTotal(response.meta?.total ?? response.total ?? 0);
+      setLogTotalPages(response.meta?.totalPages ?? 0);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "تعذر جلب سجل الحضور");
     } finally {
       setHistoryLoading(false);
     }
-  }, [churchWide, classId, historyFrom, historyTo, historyClassId, historyLeaderId]);
+  }, [
+    churchWide,
+    classId,
+    historyFrom,
+    historyTo,
+    historyClassId,
+    historyLeaderId,
+    filterServiceType,
+    filterStatus,
+    filterServantId,
+    logPage,
+  ]);
 
   useEffect(() => {
-    if (tab === "history") void Promise.resolve().then(() => loadHistory());
+    if (tab === "history" || tab === "stats") {
+      void Promise.resolve().then(() => loadHistory());
+    }
   }, [tab, loadHistory]);
 
   const loadStats = useCallback(async () => {
@@ -447,6 +517,9 @@ export default function ServantAttendancePage() {
       const scopedClass = churchWide ? historyClassId : classId;
       if (scopedClass) params.set("classId", scopedClass);
       if (historyLeaderId) params.set("leaderId", historyLeaderId);
+      if (filterServiceType) params.set("serviceType", filterServiceType);
+      if (filterStatus) params.set("status", filterStatus);
+      if (filterServantId) params.set("servantId", filterServantId);
       const response = await apiGet<StatsResponse>(
         `/api/servants/attendance/stats?${params.toString()}`,
       );
@@ -456,7 +529,17 @@ export default function ServantAttendancePage() {
     } finally {
       setStatsLoading(false);
     }
-  }, [churchWide, classId, historyFrom, historyTo, historyClassId, historyLeaderId]);
+  }, [
+    churchWide,
+    classId,
+    historyFrom,
+    historyTo,
+    historyClassId,
+    historyLeaderId,
+    filterServiceType,
+    filterStatus,
+    filterServantId,
+  ]);
 
   useEffect(() => {
     if (tab === "stats") void Promise.resolve().then(() => loadStats());
@@ -648,7 +731,7 @@ export default function ServantAttendancePage() {
                     {classes.length === 0 && <option value="">لا توجد فصول متاحة</option>}
                     {classes.map((row) => (
                       <option key={row.id} value={row.id}>
-                        {row.name}
+                        {row.grade === "general" ? "✨ الفكرة العامة (الخدمة العامة)" : row.name}
                       </option>
                     ))}
                   </select>
@@ -1027,7 +1110,25 @@ export default function ServantAttendancePage() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 mb-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 mb-5 sm:grid-cols-2 lg:grid-cols-6">
+              {churchWide && (
+                <div className="fld">
+                  <label htmlFor="stats-service-type">نوع الخدمة</label>
+                  <select
+                    id="stats-service-type"
+                    value={filterServiceType}
+                    onChange={(event) => {
+                      setFilterServiceType(event.target.value as "" | "class" | "general");
+                      setHistoryClassId("");
+                      setLogPage(1);
+                    }}
+                  >
+                    <option value="">كل أنواع الخدمة</option>
+                    <option value="class">الفصول</option>
+                    <option value="general">الفكرة العامة</option>
+                  </select>
+                </div>
+              )}
               {churchWide && (
                 <div className="fld">
                   <label htmlFor="stats-class">الفصل</label>
@@ -1037,24 +1138,65 @@ export default function ServantAttendancePage() {
                     onChange={(event) => {
                       setHistoryClassId(event.target.value);
                       setHistoryLeaderId("");
+                      setLogPage(1);
                     }}
                   >
                     <option value="">كل الفصول</option>
                     {classes.map((row) => (
                       <option key={row.id} value={row.id}>
-                        {row.name}
+                        {row.grade === "general" ? "✨ الفكرة العامة" : row.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {churchWide && (
+                <div className="fld">
+                  <label htmlFor="stats-leader">قائد الفصل</label>
+                  <select
+                    id="stats-leader"
+                    value={historyLeaderId}
+                    onChange={(event) => {
+                      setHistoryLeaderId(event.target.value);
+                      setLogPage(1);
+                    }}
+                  >
+                    <option value="">كل القادة</option>
+                    {leaders.map((leader) => (
+                      <option key={leader.id} value={leader.id}>
+                        {leader.name} ({leader.className})
                       </option>
                     ))}
                   </select>
                 </div>
               )}
               <div className="fld">
+                <label htmlFor="stats-status">حالة الحضور</label>
+                <select
+                  id="stats-status"
+                  value={filterStatus}
+                  onChange={(event) => {
+                    setFilterStatus(event.target.value as "" | Status);
+                    setLogPage(1);
+                  }}
+                >
+                  <option value="">كل الحالات</option>
+                  <option value="present">حاضر</option>
+                  <option value="late">متأخر</option>
+                  <option value="absent">غائب</option>
+                  <option value="excused">بعذر</option>
+                </select>
+              </div>
+              <div className="fld">
                 <label htmlFor="stats-from">من تاريخ</label>
                 <input
                   id="stats-from"
                   type="date"
                   value={historyFrom}
-                  onChange={(event) => setHistoryFrom(event.target.value)}
+                  onChange={(event) => {
+                    setHistoryFrom(event.target.value);
+                    setLogPage(1);
+                  }}
                 />
               </div>
               <div className="fld">
@@ -1063,7 +1205,10 @@ export default function ServantAttendancePage() {
                   id="stats-to"
                   type="date"
                   value={historyTo}
-                  onChange={(event) => setHistoryTo(event.target.value)}
+                  onChange={(event) => {
+                    setHistoryTo(event.target.value);
+                    setLogPage(1);
+                  }}
                 />
               </div>
             </div>
@@ -1072,42 +1217,77 @@ export default function ServantAttendancePage() {
               <div className="text-center py-10 text-slate-400">جارٍ حساب الإحصائيات...</div>
             ) : (
               <>
-                <div className="kpi-grid mb-4">
-                  <StatCard
-                    label="إجمالي الخدام"
-                    value={stats.totals.servants}
-                    icon={<Users className="h-4 w-4" />}
-                    color="var(--pri)"
-                  />
-                  <StatCard
-                    label="سجلات التحضير"
-                    value={stats.totals.records}
-                    icon={<CalendarCheck className="h-4 w-4" />}
-                    color="var(--violet)"
-                  />
-                  <StatCard
-                    label="الحاضرون"
-                    value={stats.totals.present + stats.totals.late}
-                    hint={`${stats.totals.present} حاضر · ${stats.totals.late} متأخر`}
-                    color="var(--ok)"
-                  />
-                  <StatCard
-                    label="الغائبون"
-                    value={stats.totals.absent}
-                    hint={`${stats.totals.excused} بعذر`}
-                    color="var(--danger)"
-                  />
-                  <StatCard
-                    label="نسبة الحضور"
-                    value={percent(stats.totals.attendanceRate)}
-                    color="var(--ok)"
-                  />
-                  <StatCard
-                    label="نسبة الغياب"
-                    value={percent(stats.totals.absenceRate)}
-                    color="var(--danger)"
-                  />
+                <div className="mb-5 grid grid-cols-1 gap-4 lg:grid-cols-[auto_1fr] items-center">
+                  <div className="flex items-center justify-center rounded-2xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-900/50">
+                    <ProgressRing
+                      value={stats.totals.attendanceRate}
+                      label="نسبة الحضور العامة"
+                      caption="نسبة الحضور"
+                      size={128}
+                      strokeWidth={11}
+                    />
+                  </div>
+                  <div className="kpi-grid">
+                    <StatCard
+                      label="إجمالي الاجتماعات"
+                      value={stats.totals.sessions}
+                      icon={<CalendarCheck className="h-4 w-4" />}
+                      color="var(--pri)"
+                    />
+                    <StatCard
+                      label="سجلات التحضير"
+                      value={stats.totals.records}
+                      icon={<ClipboardList className="h-4 w-4" />}
+                      color="var(--violet)"
+                    />
+                    <StatCard
+                      label="الخدام المحضّرون"
+                      value={stats.totals.attendedServants}
+                      hint={`من إجمالي ${stats.totals.servants} خادم`}
+                      icon={<Users className="h-4 w-4" />}
+                      color="var(--pri)"
+                    />
+                    <StatCard
+                      label="الحاضرون"
+                      value={stats.totals.present + stats.totals.late}
+                      hint={`${stats.totals.present} حاضر · ${stats.totals.late} متأخر`}
+                      color="var(--ok)"
+                    />
+                    <StatCard
+                      label="الغائبون"
+                      value={stats.totals.absent}
+                      hint={`${stats.totals.excused} بعذر`}
+                      color="var(--danger)"
+                    />
+                  </div>
                 </div>
+
+                {stats.generalService && (
+                  <div className="mb-5 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-violet-200 bg-violet-50/50 p-4 dark:border-violet-900/50 dark:bg-violet-950/20">
+                    <div className="flex items-center gap-3">
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-violet-100 text-violet-700 dark:bg-violet-900/60 dark:text-violet-300">
+                        <Sparkles className="h-5 w-5" aria-hidden="true" />
+                      </span>
+                      <div>
+                        <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                          إحصائيات الفكرة العامة
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          {stats.generalService.sessions} اجتماع · {stats.generalService.servants} خادم ·{" "}
+                          {stats.generalService.present + stats.generalService.late} حضور ·{" "}
+                          {stats.generalService.absent} غياب
+                        </p>
+                      </div>
+                    </div>
+                    <ProgressRing
+                      value={stats.generalService.attendanceRate}
+                      label="نسبة حضور الفكرة العامة"
+                      caption="الفكرة العامة"
+                      size={88}
+                      strokeWidth={8}
+                    />
+                  </div>
+                )}
 
                 {stats.byClass.length === 0 ? (
                   <EmptyState
@@ -1231,6 +1411,231 @@ export default function ServantAttendancePage() {
                       </div>
                     </div>
                   ))}
+                </div>
+
+                {/* By Servant & By Leader */}
+                <div className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  <div>
+                    <div className="mb-2 flex items-center justify-between">
+                      <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                        إحصائيات حسب الخادم
+                      </h3>
+                      {filterServantId && (
+                        <button
+                          type="button"
+                          className="text-xs font-semibold text-blue-600 hover:underline"
+                          onClick={() => {
+                            setFilterServantId("");
+                            setLogPage(1);
+                          }}
+                        >
+                          إلغاء تصفية الخادم
+                        </button>
+                      )}
+                    </div>
+                    <div className="table-wrap max-h-80 overflow-y-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="bg-slate-50 text-right text-xs text-slate-500 dark:bg-slate-800/40">
+                            <th className="px-3 py-2">الخادم</th>
+                            <th className="px-3 py-2">السجلات</th>
+                            <th className="px-3 py-2">حاضر</th>
+                            <th className="px-3 py-2">غائب</th>
+                            <th className="px-3 py-2">النسبة</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {stats.byServant.length === 0 ? (
+                            <tr>
+                              <td colSpan={5} className="px-3 py-6 text-center text-slate-400">
+                                لا توجد سجلات خدام.
+                              </td>
+                            </tr>
+                          ) : (
+                            stats.byServant.map((row) => (
+                              <tr
+                                key={row.servantId}
+                                className="border-t border-slate-100 dark:border-slate-800 hover:bg-slate-50/70 dark:hover:bg-slate-800/30 cursor-pointer"
+                                onClick={() => {
+                                  setFilterServantId(
+                                    filterServantId === row.servantId ? "" : row.servantId,
+                                  );
+                                  setLogPage(1);
+                                }}
+                              >
+                                <td className="px-3 py-2 font-semibold">{row.servantName}</td>
+                                <td className="px-3 py-2">{row.total}</td>
+                                <td className="px-3 py-2 text-emerald-600">
+                                  {row.present + row.late}
+                                </td>
+                                <td className="px-3 py-2 text-red-600">{row.absent}</td>
+                                <td className="px-3 py-2 font-bold">
+                                  {percent(row.attendanceRate)}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {churchWide && (
+                    <div>
+                      <h3 className="mb-2 text-sm font-bold text-slate-800 dark:text-slate-100">
+                        إحصائيات حسب قائد الفصل
+                      </h3>
+                      <div className="table-wrap max-h-80 overflow-y-auto">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="bg-slate-50 text-right text-xs text-slate-500 dark:bg-slate-800/40">
+                              <th className="px-3 py-2">القائد</th>
+                              <th className="px-3 py-2">الفصل</th>
+                              <th className="px-3 py-2">الاجتماعات</th>
+                              <th className="px-3 py-2">النسبة</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {stats.byLeader.length === 0 ? (
+                              <tr>
+                                <td colSpan={4} className="px-3 py-6 text-center text-slate-400">
+                                  لا توجد بيانات قادة.
+                                </td>
+                              </tr>
+                            ) : (
+                              stats.byLeader.map((row) => (
+                                <tr
+                                  key={`${row.leaderId}-${row.classId}`}
+                                  className="border-t border-slate-100 dark:border-slate-800"
+                                >
+                                  <td className="px-3 py-2 font-semibold">{row.leaderName}</td>
+                                  <td className="px-3 py-2 text-slate-500">{row.className}</td>
+                                  <td className="px-3 py-2">{row.sessions}</td>
+                                  <td className="px-3 py-2 font-bold">
+                                    {percent(row.attendanceRate)}
+                                  </td>
+                                </tr>
+                              ))
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Full Paginated Attendance Log */}
+                <div className="mt-6">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                        سجل التحضير الكامل
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        إجمالي السجلات المطابقة: {logTotal}
+                      </p>
+                    </div>
+                    {logTotalPages > 1 && (
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          className="btn ghost sm"
+                          disabled={logPage <= 1 || historyLoading}
+                          onClick={() => setLogPage((p) => Math.max(1, p - 1))}
+                        >
+                          السابق
+                        </button>
+                        <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                          صفحة {logPage} من {logTotalPages}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn ghost sm"
+                          disabled={logPage >= logTotalPages || historyLoading}
+                          onClick={() => setLogPage((p) => Math.min(logTotalPages, p + 1))}
+                        >
+                          التالي
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="table-wrap">
+                    <table className="w-full min-w-[54rem] text-sm">
+                      <thead>
+                        <tr className="bg-slate-50 text-right text-xs text-slate-500 dark:bg-slate-800/40">
+                          <th className="px-3 py-2">التاريخ</th>
+                          <th className="px-3 py-2">الاجتماع</th>
+                          <th className="px-3 py-2">نوع الخدمة</th>
+                          <th className="px-3 py-2">الفصل</th>
+                          <th className="px-3 py-2">الخادم</th>
+                          <th className="px-3 py-2">الحالة</th>
+                          <th className="px-3 py-2">سجّله</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {historyLoading ? (
+                          <tr>
+                            <td colSpan={7} className="px-3 py-8 text-center text-slate-400">
+                              جارٍ تحميل السجل...
+                            </td>
+                          </tr>
+                        ) : historyRows.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="px-3 py-8 text-center text-slate-400">
+                              لا توجد سجلات حضور مطابقة للفلاتر الحالية.
+                            </td>
+                          </tr>
+                        ) : (
+                          historyRows.map((row) => {
+                            const isGeneral =
+                              row.serviceType === "general" || row.class.grade === "general";
+                            return (
+                              <tr
+                                key={row.id}
+                                className="border-t border-slate-100 dark:border-slate-800"
+                              >
+                                <td className="px-3 py-2" dir="ltr">
+                                  {row.date}
+                                </td>
+                                <td className="px-3 py-2 text-slate-600 dark:text-slate-300">
+                                  {row.meetingTitle || row.meetingKey || "الافتراضي"}
+                                </td>
+                                <td className="px-3 py-2">
+                                  <Badge tone={isGeneral ? "violet" : "default"}>
+                                    {isGeneral ? "الفكرة العامة" : "فصل"}
+                                  </Badge>
+                                </td>
+                                <td className="px-3 py-2">
+                                  {isGeneral ? "الفكرة العامة" : row.class.name}
+                                </td>
+                                <td className="px-3 py-2 font-semibold">{row.servant.name}</td>
+                                <td className="px-3 py-2">
+                                  <Badge
+                                    tone={
+                                      row.status === "present"
+                                        ? "ok"
+                                        : row.status === "absent"
+                                          ? "danger"
+                                          : row.status === "late"
+                                            ? "warn"
+                                            : "violet"
+                                    }
+                                    dot
+                                  >
+                                    {STATUS_LABELS[row.status]}
+                                  </Badge>
+                                </td>
+                                <td className="px-3 py-2 text-slate-500">
+                                  {row.recordedByName || "-"}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </>
             )}

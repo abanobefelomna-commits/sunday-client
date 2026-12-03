@@ -323,15 +323,6 @@ export default function AnalyticsPage() {
                   <ProgressRing
                     value={totals.attendanceRate}
                     caption={t("analytics.attendanceRate")}
-                    color={
-                      totals.attendanceRate === null
-                        ? "var(--mute)"
-                        : totals.attendanceRate >= 85
-                          ? "var(--ok)"
-                          : totals.attendanceRate >= 70
-                            ? "var(--warn)"
-                            : "var(--danger)"
-                    }
                   />
                 </div>
 

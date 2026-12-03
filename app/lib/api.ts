@@ -203,6 +203,7 @@ export interface ServantItem {
   role: string;
   avatar?: string | null;
   classes?: ClassItem[];
+  generalService?: boolean;
   createdAt?: string;
 }
 
@@ -991,9 +992,27 @@ export async function createServant(data: {
   email?: string;
   role?: string;
   classIds?: string[];
+  generalService?: boolean;
 }): Promise<ServantItem> {
   return request('/api/servants', {
     method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+export async function updateServant(
+  id: string,
+  data: {
+    name?: string;
+    phone?: string;
+    email?: string | null;
+    role?: string;
+    classIds?: string[];
+    generalService?: boolean;
+  },
+): Promise<ServantItem> {
+  return request(`/api/servants/${id}`, {
+    method: 'PATCH',
     body: JSON.stringify(data),
   });
 }

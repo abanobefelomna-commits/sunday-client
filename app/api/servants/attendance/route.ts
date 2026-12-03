@@ -18,8 +18,10 @@ import {
 import { recordAudit, requestIp } from '@/src/server/audit';
 import {
   ensureAttendanceSession,
+  ensureServantAttendanceSchema,
   normalizeMeetingKey,
 } from '@/src/server/servant-attendance';
+import { serviceTypeOf } from '@/src/server/service-places';
 import {
   isUuid,
   isIsoDate,
@@ -83,6 +85,7 @@ async function GETHandler(req: Request) {
 
     const access = await getAccessContext(auth);
     const tenantId = requireTenantContext().churchId;
+    await ensureServantAttendanceSchema(tenantId);
     const { searchParams } = new URL(req.url);
 
     const classId = isUuid(searchParams.get('classId')) ? searchParams.get('classId') : null;
@@ -93,7 +96,9 @@ async function GETHandler(req: Request) {
     const dateFrom = isIsoDate(searchParams.get('dateFrom')) ? searchParams.get('dateFrom') : null;
     const dateTo = isIsoDate(searchParams.get('dateTo')) ? searchParams.get('dateTo') : null;
     const status = oneOf(searchParams.get('status'), ATTENDANCE_STATUSES);
-    const meetingKey = normalizeMeetingKey(searchParams.get('meetingKey'));
+    const rawMeetingKey = searchParams.get('meetingKey');
+    const meetingKey = rawMeetingKey ? normalizeMeetingKey(rawMeetingKey) : null;
+    const serviceType = oneOf(searchParams.get('serviceType'), ['class', 'general'] as const);
     const { page, limit, offset } = parsePagination(searchParams, { limit: 50, maxLimit: 200 });
 
     const scopeIds = servantAttendanceClassScope(access);
@@ -123,6 +128,7 @@ async function GETHandler(req: Request) {
       status,
       meetingKey,
       scopeIds,
+      serviceType,
     ];
 
     const filterSql = `
@@ -137,7 +143,10 @@ async function GETHandler(req: Request) {
        AND ($8::date IS NULL OR a."date" <= $8)
        AND ($9::text IS NULL OR a."status"::text = $9)
        AND ($10::text IS NULL OR ses."meetingKey" = $10)
-       AND ($11::uuid[] IS NULL OR a."classId" = ANY($11::uuid[]))`;
+       AND ($11::uuid[] IS NULL OR a."classId" = ANY($11::uuid[]))
+       AND ($12::text IS NULL
+         OR ($12 = 'general' AND c."grade"::text = 'general')
+         OR ($12 = 'class' AND c."grade"::text <> 'general'))`;
 
     const rows = await query<{
       id: string;
@@ -152,6 +161,7 @@ async function GETHandler(req: Request) {
       servantName: string | null;
       servantRole: string | null;
       className: string | null;
+      classGrade: string | null;
       leaderName: string | null;
       recordedByName: string | null;
       updatedByName: string | null;
@@ -165,7 +175,7 @@ async function GETHandler(req: Request) {
          a."date"::text AS "date", a."status"::text AS "status", a."notes",
          a."recordedBy", a."updatedBy", a."createdAt", a."updatedAt",
          s."name" AS "servantName", s."role"::text AS "servantRole",
-         c."name" AS "className", ls."name" AS "leaderName",
+         c."name" AS "className", c."grade"::text AS "classGrade", ls."name" AS "leaderName",
          ru."name" AS "recordedByName", uu."name" AS "updatedByName",
          ses."meetingKey", ses."title" AS "meetingTitle"
        FROM "servant_attendance" a
@@ -177,7 +187,7 @@ async function GETHandler(req: Request) {
        LEFT JOIN "servant_attendance_sessions" ses ON ses."id" = a."sessionId"
        WHERE ${filterSql}
        ORDER BY a."date" DESC, ses."meetingKey" ASC, c."name" ASC, s."name" ASC
-       LIMIT $12 OFFSET $13`,
+       LIMIT $13 OFFSET $14`,
       [...filters, limit, offset],
     );
 
@@ -259,7 +269,13 @@ async function GETHandler(req: Request) {
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
         servant: { id: row.servantId, name: row.servantName, role: row.servantRole },
-        class: { id: row.classId, name: row.className, leaderName: row.leaderName },
+        class: {
+          id: row.classId,
+          name: row.className,
+          grade: row.classGrade,
+          leaderName: row.leaderName,
+        },
+        serviceType: serviceTypeOf(row.classGrade),
       })),
       total,
       summary: {
@@ -284,6 +300,7 @@ async function POSTHandler(req: Request) {
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
     const tenantId = requireTenantContext().churchId;
+    await ensureServantAttendanceSchema(tenantId);
 
     let body: Record<string, unknown>;
     try {
@@ -371,6 +388,7 @@ async function PUTHandler(req: Request) {
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
     const tenantId = requireTenantContext().churchId;
+    await ensureServantAttendanceSchema(tenantId);
 
     let body: Record<string, unknown>;
     try {

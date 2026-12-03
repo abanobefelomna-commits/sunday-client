@@ -1,6 +1,7 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne } from '@/src/server/db';
-import { DEFAULT_CLASSES, ensureDefaultClasses } from '@/src/server/classes';
+import { ensureDefaultClasses } from '@/src/server/classes';
+import { requireTenantContext } from '@/src/server/tenant/context';
 import {
   getAuthUser,
   getAccessContext,
@@ -19,18 +20,33 @@ import {
   reconcileServantLeadership,
   servantRoleLabel,
 } from '@/src/server/servants';
+import {
+  isGeneralServiceGrade,
+  parseServiceSelection,
+  resolveServiceSelection,
+  type ServiceClass,
+  type ServiceSelectionError,
+} from '@/src/server/service-places';
 import { isUuid } from '@/src/server/validation';
 import { canManagePrivilegedServants } from '@/src/server/access';
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function validUuidList(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return [
-    ...new Set(
-      value.filter((item): item is string => typeof item === 'string' && UUID_RE.test(item)),
-    ),
-  ];
+function serviceSelectionMessage(error: ServiceSelectionError): { status: 400 | 403; message: string } {
+  switch (error) {
+    case 'leader_scope':
+      return { status: 403, message: 'غير مسموح بإضافة خادم خارج فصلك' };
+    case 'general_not_allowed':
+      return { status: 400, message: 'قائد الفصل يُعيَّن لفصل ابتدائي واحد فقط' };
+    case 'leader_requires_single_class':
+      return { status: 400, message: 'قائد الفصل يجب أن يكون مسؤولًا عن فصل واحد فقط' };
+    case 'empty_selection':
+      return { status: 400, message: 'اختر فصلًا واحدًا على الأقل أو الفكرة العامة' };
+    case 'inactive_class':
+      return { status: 400, message: 'أحد الفصول المختارة غير مفعّل' };
+    case 'unknown_class':
+    case 'invalid_class_ids':
+    default:
+      return { status: 400, message: 'أحد أماكن الخدمة المختارة غير صالح' };
+  }
 }
 
 async function GETHandler(req: Request) {
@@ -161,10 +177,14 @@ async function GETHandler(req: Request) {
       }
     }
 
-    const data = servants.map((s) => ({
-      ...s,
-      classes: classesMap[s.id] || [],
-    }));
+    const data = servants.map((s) => {
+      const servantClasses = classesMap[s.id] || [];
+      return {
+        ...s,
+        classes: servantClasses,
+        generalService: servantClasses.some((c) => isGeneralServiceGrade(c.grade)),
+      };
+    });
 
     return jsonResponse({
       data,
@@ -196,7 +216,14 @@ async function POSTHandler(req: Request) {
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') return badRequest('بيانات غير صالحة');
-    const { name, phone, email, role = 'خادم', classIds = [] } = body as Record<string, unknown>;
+    const {
+      name,
+      phone,
+      email,
+      role = 'خادم',
+      classIds = [],
+      generalService,
+    } = body as Record<string, unknown>;
 
     if (typeof name !== 'string' || !name.trim() || typeof phone !== 'string' || !phone.trim()) {
       return badRequest('الاسم ورقم الهاتف مطلوبان');
@@ -215,44 +242,45 @@ async function POSTHandler(req: Request) {
       return forbidden('إضافة مسؤول أو أب كاهن متاحة للمسؤول والكاهن فقط');
     }
 
+    const tenantId = requireTenantContext().churchId;
     await ensureDefaultClasses();
-    let assignedClassIds: string[] = [];
 
-    if (roleCode === 'general_servant') {
-      const generalClass = await queryOne<{ id: string }>(
-        `SELECT "id" FROM "classes" WHERE "grade"::text = 'general' LIMIT 1`,
-      );
-      if (!generalClass) {
-        return serverError('فشل تجهيز فصل الفقرة العامة');
-      }
-      assignedClassIds = [generalClass.id];
-    } else if (roleCode === 'servant' || roleCode === 'class_leader') {
-      const requestedClassIds = validUuidList(classIds);
-      if (requestedClassIds.length !== 1) {
-        return badRequest('اختر فصلًا واحدًا للخادم');
-      }
+    const churchClasses = await query<ServiceClass & { leadServantId: string | null }>(
+      `SELECT "id", "name", "grade"::text AS "grade", "isActive", "leadServantId"
+       FROM "classes"
+       WHERE "churchId" = $1 AND "deletedAt" IS NULL`,
+      [tenantId],
+    );
 
-      if (!broadManager) {
-        const led = access.ledClassIds ?? [];
-        if (!led.includes(requestedClassIds[0])) {
-          return forbidden('غير مسموح بإضافة خادم خارج فصلك');
-        }
-      }
+    const parsed = parseServiceSelection({ classIds, generalService });
+    if (parsed.invalid.length > 0) {
+      return badRequest('أحد معرفات الفصول غير صالح');
+    }
 
-      const selectedClass = await queryOne<{ id: string; leadServantId: string | null }>(
-        `SELECT "id", "leadServantId" FROM "classes"
-         WHERE "id" = $1 AND "grade"::text = ANY($2::text[])
-         LIMIT 1`,
-        [requestedClassIds[0], DEFAULT_CLASSES.map((item) => item.grade)],
-      );
-      if (!selectedClass) {
-        return badRequest('الفصل المختار غير صالح');
-      }
-      if (roleCode === 'class_leader' && selectedClass.leadServantId) {
+    const selection = resolveServiceSelection({
+      classes: churchClasses,
+      requestedClassIds: parsed.classIds ?? [],
+      generalService: parsed.generalService ?? (roleCode === 'general_servant'),
+      roleCode,
+      allowedClassIds: !broadManager ? (access.ledClassIds ?? []) : null,
+    });
+
+    if (!selection.ok) {
+      const err = serviceSelectionMessage(selection.error);
+      return err.status === 403 ? forbidden(err.message) : badRequest(err.message);
+    }
+
+    if (roleCode === 'class_leader' && selection.classIds.length === 1) {
+      const target = churchClasses.find((c) => c.id.toLowerCase() === selection.classIds[0]);
+      if (target?.leadServantId) {
         return forbidden('هذا الفصل لديه قائد بالفعل');
       }
-      assignedClassIds = [selectedClass.id];
     }
+
+    let assignedClassIds: string[] = [
+      ...selection.classIds,
+      ...(selection.generalService && selection.generalClassId ? [selection.generalClassId] : []),
+    ];
 
     const newServant = await queryOne<{
       id: string;
@@ -302,7 +330,18 @@ async function POSTHandler(req: Request) {
 
     await reconcileServantLeadership(newServant.id, newServant.role);
 
-    return jsonResponse(newServant, 201);
+    const assignedClasses = churchClasses
+      .filter((c) => assignedClassIds.includes(c.id.toLowerCase()) || assignedClassIds.includes(c.id))
+      .map((c) => ({ id: c.id, name: c.name, grade: c.grade }));
+
+    return jsonResponse(
+      {
+        ...newServant,
+        classes: assignedClasses,
+        generalService: assignedClasses.some((c) => isGeneralServiceGrade(c.grade)),
+      },
+      201,
+    );
   } catch (error: unknown) {
     console.error('Create servant error:', error);
     return serverError('فشل إضافة الخادم');

@@ -13,7 +13,11 @@ import {
   notFound,
 } from '@/src/server/middleware';
 import { recordAudit, requestIp } from '@/src/server/audit';
-import { normalizeMeetingKey, normalizeMeetingTitle } from '@/src/server/servant-attendance';
+import {
+  ensureServantAttendanceSchema,
+  normalizeMeetingKey,
+  normalizeMeetingTitle,
+} from '@/src/server/servant-attendance';
 import {
   ATTENDANCE_STATUSES,
   isIsoDate,
@@ -40,6 +44,7 @@ async function POSTHandler(req: Request) {
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
     const tenantId = requireTenantContext().churchId;
+    await ensureServantAttendanceSchema(tenantId);
 
     let body: Record<string, unknown>;
     try {

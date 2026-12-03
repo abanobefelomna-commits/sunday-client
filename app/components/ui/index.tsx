@@ -6,6 +6,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { MOTION } from "../motion";
 import { useI18n } from "../../lib/app-i18n";
 import { formatDateTimeFor } from "../../lib/format";
+import { progressRingColor } from "../../lib/progress";
 
 export function PageHeader({
   eyebrow,
@@ -120,31 +121,86 @@ export function ProgressRing({
   label,
   caption,
   color,
+  size = 116,
+  strokeWidth = 10,
 }: {
   value: number | null;
   label?: string;
   caption?: string;
   color?: string;
+  size?: number;
+  strokeWidth?: number;
 }) {
+  const reduceMotion = useReducedMotion();
   const { t } = useI18n();
   const safe = Math.max(0, Math.min(100, value ?? 0));
   const shownLabel = label ?? t("ui.ringDefault");
+  const activeColor = color ?? progressRingColor(value);
+
+  const radius = (size - strokeWidth) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const offset = circumference - (safe / 100) * circumference;
+
   return (
     <div
-      className="ring"
-      style={{
-        ["--val" as string]: safe,
-        ["--ok" as string]: color ?? "var(--ok)",
-      }}
+      className="relative inline-grid place-items-center shrink-0"
+      style={{ width: size, height: size }}
       role="img"
       aria-label={t("ui.ringAria", {
         label: shownLabel,
         value: value === null ? t("ui.ringNoValue") : `${value}%`,
       })}
     >
-      <div>
-        <strong>{value === null ? "—" : `${value}%`}</strong>
-        <small>{caption ?? shownLabel}</small>
+      <svg
+        width={size}
+        height={size}
+        viewBox={`0 0 ${size} ${size}`}
+        className="-rotate-90"
+        aria-hidden="true"
+      >
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="color-mix(in srgb, var(--mute) 16%, transparent)"
+          strokeWidth={strokeWidth}
+        />
+        <motion.circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke={activeColor}
+          strokeWidth={strokeWidth}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          initial={reduceMotion ? false : { strokeDashoffset: circumference }}
+          animate={{ strokeDashoffset: value === null ? circumference : offset }}
+          transition={
+            reduceMotion
+              ? { duration: 0 }
+              : { duration: 0.7, ease: MOTION.ease }
+          }
+          style={{ transition: "stroke 300ms ease" }}
+        />
+      </svg>
+      <div className="absolute inset-0 grid place-items-center text-center leading-tight px-2">
+        <div>
+          <strong
+            className="block font-extrabold text-slate-900 dark:text-slate-100"
+            style={{
+              fontSize: size >= 100 ? "1.35rem" : size >= 72 ? "1rem" : "0.8rem",
+            }}
+          >
+            {value === null ? "—" : `${value}%`}
+          </strong>
+          {(caption ?? shownLabel) && size >= 84 ? (
+            <small className="block text-[11px] font-bold text-slate-500 dark:text-slate-400">
+              {caption ?? shownLabel}
+            </small>
+          ) : null}
+        </div>
       </div>
     </div>
   );

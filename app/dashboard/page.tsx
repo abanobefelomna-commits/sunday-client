@@ -427,15 +427,6 @@ export default function DashboardPage() {
                 <ProgressRing
                   value={attendanceRate}
                   caption={t("dashboard.attendanceRate")}
-                  color={
-                    attendanceRate === null
-                      ? "var(--mute)"
-                      : attendanceRate >= 85
-                        ? "var(--ok)"
-                        : attendanceRate >= 70
-                          ? "var(--warn)"
-                          : "var(--danger)"
-                  }
                 />
                 <div className="stack-sm" style={{ flex: 1, minWidth: 150 }}>
                   <MetricRow label={t("dashboard.present")} value={analytics?.distribution.present ?? 0} tone="var(--ok)" />

@@ -1,4 +1,114 @@
-import { queryOne } from './db';
+import { query, queryOne } from './db';
+
+const ensuredChurches = new Map<string, Promise<void>>();
+
+/**
+ * Ensure the `servant_attendance_sessions` table and session/church columns on
+ * `servant_attendance` exist for the given tenant church.
+ *
+ * Existing church databases provisioned before migration 016 may not have
+ * had `migrate-tenant.mjs` executed yet; without this self-healing check,
+ * `GET /api/servants/attendance/sessions` throws 42P01/42703 ("فشل جلب اجتماعات تحضير الخدام").
+ * Statements are additive and idempotent and cached per churchId in-memory.
+ */
+export async function ensureServantAttendanceSchema(churchId: string): Promise<void> {
+  const existing = ensuredChurches.get(churchId);
+  if (existing) return existing;
+
+  const task = (async () => {
+    try {
+      const check = await queryOne<{ tbl: string | null; cols: number }>(
+        `SELECT to_regclass('public.servant_attendance_sessions')::text AS "tbl",
+                (SELECT COUNT(*)::int
+                 FROM information_schema.columns
+                 WHERE table_schema = 'public'
+                   AND table_name = 'servant_attendance'
+                   AND column_name IN ('churchId', 'sessionId', 'updatedBy')) AS "cols"`,
+      );
+
+      if (check?.tbl && check.cols === 3) {
+        return;
+      }
+
+      const statements = [
+        `CREATE TABLE IF NOT EXISTS "servant_attendance_sessions" (
+          "id" uuid PRIMARY KEY DEFAULT uuid_generate_v4(),
+          "churchId" uuid NOT NULL REFERENCES "tenant_identity"("churchId") ON DELETE CASCADE,
+          "classId" uuid NOT NULL REFERENCES "classes"("id") ON DELETE CASCADE,
+          "date" date NOT NULL,
+          "meetingKey" varchar(40) NOT NULL DEFAULT 'default',
+          "title" varchar(160),
+          "notes" varchar(500),
+          "createdBy" uuid REFERENCES "users"("id") ON DELETE SET NULL,
+          "updatedBy" uuid REFERENCES "users"("id") ON DELETE SET NULL,
+          "createdAt" timestamptz NOT NULL DEFAULT now(),
+          "updatedAt" timestamptz NOT NULL DEFAULT now(),
+          CONSTRAINT "UQ_servant_attendance_sessions_class_date_meeting"
+            UNIQUE ("classId", "date", "meetingKey")
+        )`,
+        `CREATE INDEX IF NOT EXISTS "IDX_servant_attendance_sessions_church_date"
+          ON "servant_attendance_sessions" ("churchId", "date" DESC)`,
+        `CREATE INDEX IF NOT EXISTS "IDX_servant_attendance_sessions_class_date"
+          ON "servant_attendance_sessions" ("classId", "date" DESC)`,
+        `ALTER TABLE "servant_attendance" ADD COLUMN IF NOT EXISTS "churchId" uuid`,
+        `ALTER TABLE "servant_attendance" ADD COLUMN IF NOT EXISTS "sessionId" uuid`,
+        `ALTER TABLE "servant_attendance" ADD COLUMN IF NOT EXISTS "updatedBy" uuid`,
+        `UPDATE "servant_attendance"
+         SET "churchId" = COALESCE(
+           (SELECT "churchId" FROM "tenant_identity" LIMIT 1),
+           $1::uuid
+         )
+         WHERE "churchId" IS NULL`,
+        `INSERT INTO "servant_attendance_sessions"
+           ("id", "churchId", "classId", "date", "meetingKey", "createdBy", "createdAt", "updatedAt")
+         SELECT uuid_generate_v4(), a."churchId", a."classId", a."date", 'default',
+                MIN(a."recordedBy"::text)::uuid, MIN(a."createdAt"), now()
+         FROM "servant_attendance" a
+         WHERE a."sessionId" IS NULL AND a."churchId" IS NOT NULL
+         GROUP BY a."churchId", a."classId", a."date"
+         ON CONFLICT ("classId", "date", "meetingKey") DO NOTHING`,
+        `UPDATE "servant_attendance" a
+         SET "sessionId" = s."id"
+         FROM "servant_attendance_sessions" s
+         WHERE a."sessionId" IS NULL
+           AND s."classId" = a."classId"
+           AND s."date" = a."date"
+           AND s."meetingKey" = 'default'`,
+        `ALTER TABLE "servant_attendance" DROP CONSTRAINT IF EXISTS "UQ_servant_attendance_servant_date"`,
+        `CREATE UNIQUE INDEX IF NOT EXISTS "UQ_servant_attendance_session_servant"
+           ON "servant_attendance" ("sessionId", "servantId")
+           WHERE "sessionId" IS NOT NULL`,
+        `CREATE INDEX IF NOT EXISTS "IDX_servant_attendance_church_class_date"
+           ON "servant_attendance" ("churchId", "classId", "date" DESC)`,
+        `CREATE INDEX IF NOT EXISTS "IDX_servant_attendance_church_servant_date"
+           ON "servant_attendance" ("churchId", "servantId", "date" DESC)`,
+        `CREATE INDEX IF NOT EXISTS "IDX_servant_attendance_session"
+           ON "servant_attendance" ("sessionId")`,
+      ];
+
+      for (const stmt of statements) {
+        if (stmt.includes('$1::uuid')) {
+          await query(stmt, [churchId]);
+        } else {
+          await query(stmt);
+        }
+      }
+
+      // Record migration 016 if tenant_migrations table exists.
+      await query(
+        `INSERT INTO "tenant_migrations" ("name")
+         VALUES ('016_servant_attendance_sessions')
+         ON CONFLICT ("name") DO NOTHING`,
+      ).catch(() => undefined);
+    } catch (error) {
+      ensuredChurches.delete(churchId);
+      throw error;
+    }
+  })();
+
+  ensuredChurches.set(churchId, task);
+  return task;
+}
 
 /**
  * Servant attendance is organised by meeting, not by weekday. A meeting is a

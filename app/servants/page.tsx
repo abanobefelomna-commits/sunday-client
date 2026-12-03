@@ -6,12 +6,14 @@ import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
 import { Modal, PageHeader } from "../components/ui";
 import { toast } from "sonner";
-import { CalendarPlus, CalendarCheck, Plus, Search, Trash2 } from "lucide-react";
+import { CalendarPlus, CalendarCheck, Pencil, Plus, Search, Sparkles, Trash2 } from "lucide-react";
+import { ServicePlacesSelector } from "../components/ServicePlacesSelector";
 import {
   canManageServantRecordUI,
   canManageServantsUI,
   getServants,
   createServant,
+  updateServant,
   deleteServant,
   getClasses,
   uploadServantAvatar,
@@ -60,11 +62,13 @@ export default function ServantsPage() {
 
   // Modal
   const [showModal, setShowModal] = useState(false);
+  const [editingServant, setEditingServant] = useState<ServantItem | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("خادم");
-  const [classId, setClassId] = useState("");
+  const [selectedClassIds, setSelectedClassIds] = useState<string[]>([]);
+  const [generalService, setGeneralService] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -160,11 +164,12 @@ export default function ServantsPage() {
         const allowed = isClassLeaderUser(stored)
           ? items.filter((item) => (stored?.ledClassIds ?? []).includes(item.id))
           : items;
-        const preferred =
-          filterClassId && allowed.some((item) => item.id === filterClassId)
-            ? filterClassId
-            : allowed[0]?.id || "";
-        setClassId(preferred);
+        const preferredItem =
+          (filterClassId ? allowed.find((item) => item.id === filterClassId) : null) ??
+          allowed.find((item) => item.grade !== "general") ??
+          null;
+        setSelectedClassIds(preferredItem && preferredItem.grade !== "general" ? [preferredItem.id] : []);
+        setGeneralService(Boolean(preferredItem && preferredItem.grade === "general"));
       })
       .catch((err: unknown) => {
         toast.error(err instanceof Error ? err.message : t("servants.loadClassesError"));
@@ -181,14 +186,43 @@ export default function ServantsPage() {
   };
 
   const openAddModal = () => {
+    setEditingServant(null);
     setName("");
     setPhone("");
     setEmail("");
     setRole("خادم");
-    setClassId(
-      filterClassId && visibleClasses.some((item) => item.id === filterClassId)
-        ? filterClassId
-        : visibleClasses[0]?.id || "",
+    const defaultClass =
+      filterClassId &&
+      visibleClasses.some((item) => item.id === filterClassId && item.grade !== "general")
+        ? [filterClassId]
+        : visibleClasses.find((item) => item.grade !== "general")?.id
+          ? [visibleClasses.find((item) => item.grade !== "general")!.id]
+          : [];
+    setSelectedClassIds(defaultClass);
+    setGeneralService(
+      Boolean(
+        filterClassId &&
+          visibleClasses.some((item) => item.id === filterClassId && item.grade === "general"),
+      ),
+    );
+    setSelectedFile(null);
+    setFilePreview(null);
+    setError(null);
+    setShowModal(true);
+  };
+
+  const openEditModal = (servant: ServantItem) => {
+    setEditingServant(servant);
+    setName(servant.name);
+    setPhone(servant.phone);
+    setEmail(servant.email || "");
+    setRole(servant.role || "خادم");
+    const servantClasses = servant.classes || [];
+    setSelectedClassIds(
+      servantClasses.filter((c) => c.grade !== "general").map((c) => c.id),
+    );
+    setGeneralService(
+      Boolean(servant.generalService || servantClasses.some((c) => c.grade === "general")),
     );
     setSelectedFile(null);
     setFilePreview(null);
@@ -203,25 +237,53 @@ export default function ServantsPage() {
       return;
     }
 
+    if (role === "قائد فصل" && selectedClassIds.length !== 1) {
+      setError("قائد الفصل يجب أن يكون مسؤولًا عن فصل ابتدائي واحد فقط");
+      return;
+    }
+
+    if (["خادم", "خادم فقرة عامة"].includes(role) && selectedClassIds.length === 0 && !generalService) {
+      setError("اختر فصلًا ابتدائيًا واحدًا على الأقل أو الفكرة العامة");
+      return;
+    }
+
     setSaving(true);
     setError(null);
 
     try {
-      const savedServant = await createServant({
-        name: name.trim(),
-        phone: phone.trim(),
-        email: email.trim() || undefined,
-        role,
-        classIds: ["خادم", "قائد فصل"].includes(role) ? [classId] : [],
-      });
+      const payloadClassIds = ["خادم", "خادم فقرة عامة", "قائد فصل"].includes(role)
+        ? selectedClassIds
+        : [];
+      const payloadGeneral = ["خادم", "خادم فقرة عامة"].includes(role) ? generalService : false;
 
-      // Upload avatar if selected
-      if (selectedFile) {
-        await uploadServantAvatar(savedServant.id, selectedFile);
+      if (editingServant) {
+        await updateServant(editingServant.id, {
+          name: name.trim(),
+          phone: phone.trim(),
+          email: email.trim() || null,
+          role,
+          classIds: payloadClassIds,
+          generalService: payloadGeneral,
+        });
+        toast.success("تم تحديث بيانات الخادم وأماكن خدمته");
+      } else {
+        const savedServant = await createServant({
+          name: name.trim(),
+          phone: phone.trim(),
+          email: email.trim() || undefined,
+          role,
+          classIds: payloadClassIds,
+          generalService: payloadGeneral,
+        });
+
+        // Upload avatar if selected
+        if (selectedFile) {
+          await uploadServantAvatar(savedServant.id, selectedFile);
+        }
+        toast.success(t("servants.added"));
       }
 
       setShowModal(false);
-      toast.success(t("servants.added"));
       fetchServants();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : t("servants.saveError");
@@ -388,14 +450,28 @@ export default function ServantsPage() {
                     )}
                     {s.classes && s.classes.length > 0 && (
                       <div className="flex flex-wrap gap-1 mt-1">
-                        {s.classes.map((c) => (
-                          <span
-                            key={c.id}
-                            className="text-[11px] bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded-md font-semibold"
-                          >
-                            🏫 {c.name}
-                          </span>
-                        ))}
+                        {s.classes.map((c) => {
+                          const isGeneral = c.grade === "general";
+                          return (
+                            <span
+                              key={c.id}
+                              className={
+                                isGeneral
+                                  ? "inline-flex items-center gap-1 text-[11px] bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 px-2 py-0.5 rounded-md font-semibold"
+                                  : "text-[11px] bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded-md font-semibold"
+                              }
+                            >
+                              {isGeneral ? (
+                                <>
+                                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                                  <span>الفكرة العامة</span>
+                                </>
+                              ) : (
+                                <>🏫 {c.name}</>
+                              )}
+                            </span>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -422,6 +498,17 @@ export default function ServantsPage() {
                         title={t("servants.removePhotoTitle")}
                       >
                         🖼
+                      </button>
+                    )}
+                    {canManageRecord && (
+                      <button
+                        type="button"
+                        className="ib hover:text-blue-600 hover:border-blue-500"
+                        onClick={() => openEditModal(s)}
+                        aria-label={`تعديل ${s.name}`}
+                        title="تعديل البيانات وأماكن الخدمة"
+                      >
+                        <Pencil className="h-4 w-4" aria-hidden="true" />
                       </button>
                     )}
                     {canManageRecord && (
@@ -482,11 +569,16 @@ export default function ServantsPage() {
         </Modal>
       )}
 
-      {/* Add Servant Modal */}
+      {/* Add / Edit Servant Modal */}
       {showModal && (
-        <Modal title={t("servants.add")} subtitle={t("servants.subtitle")} onClose={() => setShowModal(false)}>
+        <Modal
+          title={editingServant ? "تعديل بيانات الخادم وأماكن الخدمة" : t("servants.add")}
+          subtitle={editingServant ? editingServant.name : t("servants.subtitle")}
+          onClose={() => setShowModal(false)}
+        >
           <form onSubmit={handleSave} className="f space-y-4">
-            {/* Avatar Upload Section */}
+            {/* Avatar Upload Section (Add mode) */}
+            {!editingServant && (
             <div className="flex justify-center">
               <div
                 className="relative w-28 h-28 rounded-full border-2 border-dashed border-slate-300 dark:border-slate-700 flex items-center justify-center cursor-pointer hover:border-blue-400 dark:hover:border-blue-500 transition overflow-hidden group"
@@ -533,6 +625,7 @@ export default function ServantsPage() {
                 )}
               </div>
             </div>
+            )}
 
             <div className="fld">
               <label htmlFor="s_name">{t("servants.nameLabel")}</label>
@@ -592,23 +685,17 @@ export default function ServantsPage() {
               </select>
             </div>
 
-            {["خادم", "قائد فصل"].includes(role) && (
-              <div className="fld">
-                <label htmlFor="s_class">{t("servants.classLabel")}</label>
-                <select
-                  id="s_class"
-                  value={classId}
-                  onChange={(e) => setClassId(e.target.value)}
-                  disabled={saving || visibleClasses.length === 0}
-                  required
-                >
-                  {visibleClasses.map((classItem) => (
-                    <option key={classItem.id} value={classItem.id}>
-                      {classItem.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            {["خادم", "خادم فقرة عامة", "قائد فصل"].includes(role) && (
+              <ServicePlacesSelector
+                classes={visibleClasses}
+                selectedClassIds={selectedClassIds}
+                generalService={generalService}
+                onChangeClassIds={setSelectedClassIds}
+                onChangeGeneralService={setGeneralService}
+                singleClassOnly={role === "قائد فصل"}
+                allowGeneralService={role !== "قائد فصل" && !isLeader}
+                disabled={saving}
+              />
             )}
 
             {error && <p className="msg err">{error}</p>}
