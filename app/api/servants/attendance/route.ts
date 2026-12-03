@@ -4,6 +4,9 @@ import { requireTenantContext } from '@/src/server/tenant/context';
 import {
   getAuthUser,
   getAccessContext,
+  canReadServantAttendance,
+  canWriteServantAttendance,
+  servantAttendanceClassScope,
   jsonResponse,
   forbidden,
   unauthorized,
@@ -12,6 +15,11 @@ import {
   conflict,
   notFound,
 } from '@/src/server/middleware';
+import { recordAudit, requestIp } from '@/src/server/audit';
+import {
+  ensureAttendanceSession,
+  normalizeMeetingKey,
+} from '@/src/server/servant-attendance';
 import {
   isUuid,
   isIsoDate,
@@ -21,12 +29,17 @@ import {
   type AttendanceStatus,
 } from '@/src/server/validation';
 
-async function canManageServantAttendance(
-  access: Awaited<ReturnType<typeof getAccessContext>>,
-  classId: string,
-): Promise<boolean> {
-  if (access.privileged) return true;
-  return (access.ledClassIds ?? []).includes(classId);
+const ATTENDANCE_DENIED =
+  'تحضير الخدام متاح لقائد الفصل والمسؤول العام والكاهن فقط';
+
+async function classInChurch(classId: string, churchId: string) {
+  return queryOne<{ id: string; name: string; leadServantId: string | null }>(
+    `SELECT "id", "name", "leadServantId"
+     FROM "classes"
+     WHERE "id" = $1 AND "churchId" = $2 AND "deletedAt" IS NULL
+     LIMIT 1`,
+    [classId, churchId],
+  );
 }
 
 async function servantBelongsToClass(servantId: string, classId: string): Promise<boolean> {
@@ -40,6 +53,29 @@ async function servantBelongsToClass(servantId: string, classId: string): Promis
   return !!row;
 }
 
+async function loadAttendanceRow(id: string, churchId: string) {
+  return queryOne<{
+    id: string;
+    servantId: string;
+    classId: string;
+    sessionId: string | null;
+    date: string;
+    status: string;
+    notes: string | null;
+    recordedBy: string | null;
+    updatedBy: string | null;
+  }>(
+    `SELECT a."id", a."servantId", a."classId", a."sessionId",
+            a."date"::text AS "date", a."status"::text AS "status", a."notes",
+            a."recordedBy", a."updatedBy"
+     FROM "servant_attendance" a
+     JOIN "classes" c ON c."id" = a."classId"
+     WHERE a."id" = $1 AND c."churchId" = $2 AND c."deletedAt" IS NULL
+     LIMIT 1`,
+    [id, churchId],
+  );
+}
+
 async function GETHandler(req: Request) {
   try {
     const auth = await getAuthUser(req);
@@ -51,66 +87,97 @@ async function GETHandler(req: Request) {
 
     const classId = isUuid(searchParams.get('classId')) ? searchParams.get('classId') : null;
     const servantId = isUuid(searchParams.get('servantId')) ? searchParams.get('servantId') : null;
+    const leaderId = isUuid(searchParams.get('leaderId')) ? searchParams.get('leaderId') : null;
+    const sessionId = isUuid(searchParams.get('sessionId')) ? searchParams.get('sessionId') : null;
     const date = isIsoDate(searchParams.get('date')) ? searchParams.get('date') : null;
     const dateFrom = isIsoDate(searchParams.get('dateFrom')) ? searchParams.get('dateFrom') : null;
     const dateTo = isIsoDate(searchParams.get('dateTo')) ? searchParams.get('dateTo') : null;
     const status = oneOf(searchParams.get('status'), ATTENDANCE_STATUSES);
+    const meetingKey = normalizeMeetingKey(searchParams.get('meetingKey'));
     const { page, limit, offset } = parsePagination(searchParams, { limit: 50, maxLimit: 200 });
 
-    const emptyResponse = () =>
-      jsonResponse({
+    const scopeIds = servantAttendanceClassScope(access);
+    if (scopeIds !== null && scopeIds.length === 0) {
+      return jsonResponse({
         data: [],
         total: 0,
         summary: { total: 0, present: 0, absent: 0, late: 0, excused: 0 },
         byServant: [],
         meta: { total: 0, page: 1, limit, totalPages: 0 },
       });
-
-    if (classId && !(await canManageServantAttendance(access, classId))) {
-      return forbidden('عرض حضور الخدام متاح لقائد الفصل والمسؤول والكاهن فقط');
     }
 
-    // Non-privileged users only see attendance for classes they lead.
-    const scopeIds: string[] | null = access.privileged ? null : (access.ledClassIds ?? []);
-    if (scopeIds !== null && scopeIds.length === 0) return emptyResponse();
+    if (classId && !canReadServantAttendance(access, classId)) {
+      return forbidden(ATTENDANCE_DENIED);
+    }
 
-    const filters = [tenantId, classId, servantId, date, dateFrom, dateTo, status, scopeIds];
+    const filters = [
+      tenantId,
+      classId,
+      servantId,
+      leaderId,
+      sessionId,
+      date,
+      dateFrom,
+      dateTo,
+      status,
+      meetingKey,
+      scopeIds,
+    ];
+
+    const filterSql = `
+       a."churchId" = $1
+       AND c."deletedAt" IS NULL
+       AND ($2::uuid IS NULL OR a."classId" = $2)
+       AND ($3::uuid IS NULL OR a."servantId" = $3)
+       AND ($4::uuid IS NULL OR c."leadServantId" = $4)
+       AND ($5::uuid IS NULL OR a."sessionId" = $5)
+       AND ($6::date IS NULL OR a."date" = $6)
+       AND ($7::date IS NULL OR a."date" >= $7)
+       AND ($8::date IS NULL OR a."date" <= $8)
+       AND ($9::text IS NULL OR a."status"::text = $9)
+       AND ($10::text IS NULL OR ses."meetingKey" = $10)
+       AND ($11::uuid[] IS NULL OR a."classId" = ANY($11::uuid[]))`;
 
     const rows = await query<{
       id: string;
       servantId: string;
       classId: string;
+      sessionId: string | null;
       date: string;
       status: AttendanceStatus;
       notes: string | null;
       recordedBy: string | null;
+      updatedBy: string | null;
       servantName: string | null;
+      servantRole: string | null;
       className: string | null;
+      leaderName: string | null;
       recordedByName: string | null;
+      updatedByName: string | null;
+      meetingKey: string | null;
+      meetingTitle: string | null;
       createdAt: Date;
       updatedAt: Date;
     }>(
       `SELECT
-         a."id", a."servantId", a."classId", a."date"::text AS "date",
-         a."status"::text AS "status", a."notes", a."recordedBy",
-         a."createdAt", a."updatedAt",
-         s."name" AS "servantName",
-         c."name" AS "className",
-         u."name" AS "recordedByName"
+         a."id", a."servantId", a."classId", a."sessionId",
+         a."date"::text AS "date", a."status"::text AS "status", a."notes",
+         a."recordedBy", a."updatedBy", a."createdAt", a."updatedAt",
+         s."name" AS "servantName", s."role"::text AS "servantRole",
+         c."name" AS "className", ls."name" AS "leaderName",
+         ru."name" AS "recordedByName", uu."name" AS "updatedByName",
+         ses."meetingKey", ses."title" AS "meetingTitle"
        FROM "servant_attendance" a
        JOIN "servants" s ON s."id" = a."servantId"
        JOIN "classes" c ON c."id" = a."classId"
-       LEFT JOIN "users" u ON u."id" = a."recordedBy"
-       WHERE c."churchId" = $1
-         AND ($2::uuid IS NULL OR a."classId" = $2)
-         AND ($3::uuid IS NULL OR a."servantId" = $3)
-         AND ($4::date IS NULL OR a."date" = $4)
-         AND ($5::date IS NULL OR a."date" >= $5)
-         AND ($6::date IS NULL OR a."date" <= $6)
-         AND ($7::text IS NULL OR a."status"::text = $7)
-         AND ($8::uuid[] IS NULL OR a."classId" = ANY($8::uuid[]))
-       ORDER BY a."date" DESC, s."name" ASC
-       LIMIT $9 OFFSET $10`,
+       LEFT JOIN "servants" ls ON ls."id" = c."leadServantId"
+       LEFT JOIN "users" ru ON ru."id" = a."recordedBy"
+       LEFT JOIN "users" uu ON uu."id" = a."updatedBy"
+       LEFT JOIN "servant_attendance_sessions" ses ON ses."id" = a."sessionId"
+       WHERE ${filterSql}
+       ORDER BY a."date" DESC, ses."meetingKey" ASC, c."name" ASC, s."name" ASC
+       LIMIT $12 OFFSET $13`,
       [...filters, limit, offset],
     );
 
@@ -118,14 +185,8 @@ async function GETHandler(req: Request) {
       `SELECT COUNT(*)::int AS total
        FROM "servant_attendance" a
        JOIN "classes" c ON c."id" = a."classId"
-       WHERE c."churchId" = $1
-         AND ($2::uuid IS NULL OR a."classId" = $2)
-         AND ($3::uuid IS NULL OR a."servantId" = $3)
-         AND ($4::date IS NULL OR a."date" = $4)
-         AND ($5::date IS NULL OR a."date" >= $5)
-         AND ($6::date IS NULL OR a."date" <= $6)
-         AND ($7::text IS NULL OR a."status"::text = $7)
-         AND ($8::uuid[] IS NULL OR a."classId" = ANY($8::uuid[]))`,
+       LEFT JOIN "servant_attendance_sessions" ses ON ses."id" = a."sessionId"
+       WHERE ${filterSql}`,
       filters,
     );
 
@@ -144,20 +205,15 @@ async function GETHandler(req: Request) {
          COUNT(*) FILTER (WHERE a."status" = 'excused')::int AS excused
        FROM "servant_attendance" a
        JOIN "classes" c ON c."id" = a."classId"
-       WHERE c."churchId" = $1
-         AND ($2::uuid IS NULL OR a."classId" = $2)
-         AND ($3::uuid IS NULL OR a."servantId" = $3)
-         AND ($4::date IS NULL OR a."date" = $4)
-         AND ($5::date IS NULL OR a."date" >= $5)
-         AND ($6::date IS NULL OR a."date" <= $6)
-         AND ($7::text IS NULL OR a."status"::text = $7)
-         AND ($8::uuid[] IS NULL OR a."classId" = ANY($8::uuid[]))`,
+       LEFT JOIN "servant_attendance_sessions" ses ON ses."id" = a."sessionId"
+       WHERE ${filterSql}`,
       filters,
     );
 
     const byServant = await query<{
       servantId: string;
       servantName: string;
+      className: string | null;
       total: number;
       present: number;
       absent: number;
@@ -167,6 +223,7 @@ async function GETHandler(req: Request) {
       `SELECT
          a."servantId",
          s."name" AS "servantName",
+         MIN(c."name") AS "className",
          COUNT(*)::int AS total,
          COUNT(*) FILTER (WHERE a."status" = 'present')::int AS present,
          COUNT(*) FILTER (WHERE a."status" = 'absent')::int AS absent,
@@ -175,14 +232,8 @@ async function GETHandler(req: Request) {
        FROM "servant_attendance" a
        JOIN "servants" s ON s."id" = a."servantId"
        JOIN "classes" c ON c."id" = a."classId"
-       WHERE c."churchId" = $1
-         AND ($2::uuid IS NULL OR a."classId" = $2)
-         AND ($3::uuid IS NULL OR a."servantId" = $3)
-         AND ($4::date IS NULL OR a."date" = $4)
-         AND ($5::date IS NULL OR a."date" >= $5)
-         AND ($6::date IS NULL OR a."date" <= $6)
-         AND ($7::text IS NULL OR a."status"::text = $7)
-         AND ($8::uuid[] IS NULL OR a."classId" = ANY($8::uuid[]))
+       LEFT JOIN "servant_attendance_sessions" ses ON ses."id" = a."sessionId"
+       WHERE ${filterSql}
        GROUP BY a."servantId", s."name"
        ORDER BY s."name" ASC`,
       filters,
@@ -195,15 +246,20 @@ async function GETHandler(req: Request) {
         id: row.id,
         servantId: row.servantId,
         classId: row.classId,
+        sessionId: row.sessionId,
         date: row.date,
         status: row.status,
         notes: row.notes,
         recordedBy: row.recordedBy,
+        updatedBy: row.updatedBy,
         recordedByName: row.recordedByName,
+        updatedByName: row.updatedByName,
+        meetingKey: row.meetingKey,
+        meetingTitle: row.meetingTitle,
         createdAt: row.createdAt,
         updatedAt: row.updatedAt,
-        servant: { id: row.servantId, name: row.servantName },
-        class: { id: row.classId, name: row.className },
+        servant: { id: row.servantId, name: row.servantName, role: row.servantRole },
+        class: { id: row.classId, name: row.className, leaderName: row.leaderName },
       })),
       total,
       summary: {
@@ -240,42 +296,69 @@ async function POSTHandler(req: Request) {
     const classId = body.classId;
     const date = body.date;
     const status = oneOf(body.status ?? 'present', ATTENDANCE_STATUSES);
-    const notes = typeof body.notes === 'string' ? body.notes.trim() || null : null;
+    const meetingKey = normalizeMeetingKey(body.meetingKey);
+    const notes =
+      typeof body.notes === 'string' ? body.notes.trim().slice(0, 500) || null : null;
 
     if (!isUuid(servantId)) return badRequest('معرّف الخادم غير صالح');
     if (!isUuid(classId)) return badRequest('معرّف الفصل غير صالح');
     if (!isIsoDate(date)) return badRequest('التاريخ غير صالح');
     if (!status) return badRequest('حالة الحضور غير صالحة');
-    if (notes && notes.length > 500) return badRequest('الملاحظات أطول من الحد المسموح');
+    if (!meetingKey) return badRequest('معرّف الاجتماع غير صالح');
 
-    const classRow = await queryOne<{ id: string }>(
-      `SELECT "id" FROM "classes" WHERE "id" = $1 AND "churchId" = $2 AND "deletedAt" IS NULL LIMIT 1`,
-      [classId, tenantId],
-    );
+    const classRow = await classInChurch(classId, tenantId);
     if (!classRow) return notFound('الفصل غير موجود');
-
-    if (!(await canManageServantAttendance(access, classId))) {
-      return forbidden('تسجيل حضور الخدام متاح لقائد الفصل والمسؤول والكاهن فقط');
-    }
-
+    if (!canWriteServantAttendance(access, classId)) return forbidden(ATTENDANCE_DENIED);
     if (!(await servantBelongsToClass(servantId, classId))) {
       return badRequest('الخادم غير معيّن لهذا الفصل');
     }
 
+    const session = await ensureAttendanceSession({
+      churchId: tenantId,
+      classId,
+      date,
+      meetingKey,
+      title: body.meetingTitle as string | undefined,
+      notes: body.sessionNotes as string | undefined,
+      actorId: auth.sub,
+    });
+
     const inserted = await queryOne<{ id: string }>(
       `INSERT INTO "servant_attendance"
-         ("id", "servantId", "classId", "date", "status", "notes", "recordedBy", "createdAt", "updatedAt")
-       VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, now(), now())
-       ON CONFLICT ("servantId", "date") DO NOTHING
+         ("id", "churchId", "servantId", "classId", "sessionId", "date", "status",
+          "notes", "recordedBy", "updatedBy", "createdAt", "updatedAt")
+       VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, $8, $8, now(), now())
+       ON CONFLICT ("sessionId", "servantId") WHERE "sessionId" IS NOT NULL DO NOTHING
        RETURNING "id"`,
-      [servantId, classId, date, status, notes, auth.sub],
+      [tenantId, servantId, classId, session.id, date, status, notes, auth.sub],
     );
 
     if (!inserted) {
-      return conflict('تم تسجيل حضور هذا الخادم مسبقًا في هذا التاريخ');
+      return conflict('تم تسجيل حضور هذا الخادم مسبقًا في هذا الاجتماع');
     }
 
-    return jsonResponse({ id: inserted.id, message: 'تم تسجيل الحضور بنجاح' }, 201);
+    const after = {
+      classId,
+      sessionId: session.id,
+      servantId,
+      date,
+      meetingKey,
+      status,
+      notes,
+    };
+    await recordAudit({
+      actorId: access.userId,
+      action: 'servant_attendance.create',
+      entityType: 'servant_attendance',
+      entityId: inserted.id,
+      after,
+      ip: requestIp(req),
+    });
+
+    return jsonResponse(
+      { id: inserted.id, sessionId: session.id, meetingKey, message: 'تم تسجيل الحضور بنجاح' },
+      201,
+    );
   } catch (error: unknown) {
     console.error('Create servant attendance error:', error);
     return serverError('تعذر تسجيل حضور الخادم');
@@ -299,36 +382,67 @@ async function PUTHandler(req: Request) {
     const id = body.id;
     if (!isUuid(id)) return badRequest('معرّف السجل غير صالح');
 
-    const existing = await queryOne<{ id: string; classId: string }>(
-      `SELECT a."id", a."classId"
-       FROM "servant_attendance" a
-       JOIN "classes" c ON c."id" = a."classId"
-       WHERE a."id" = $1 AND c."churchId" = $2
-       LIMIT 1`,
-      [id, tenantId],
-    );
+    const existing = await loadAttendanceRow(id, tenantId);
     if (!existing) return notFound('سجل الحضور غير موجود');
-
-    if (!(await canManageServantAttendance(access, existing.classId))) {
-      return forbidden('تعديل حضور الخدام متاح لقائد الفصل والمسؤول والكاهن فقط');
+    if (!canWriteServantAttendance(access, existing.classId)) {
+      return forbidden(ATTENDANCE_DENIED);
     }
 
-    const status = body.status === undefined ? undefined : oneOf(body.status, ATTENDANCE_STATUSES);
+    const status =
+      body.status === undefined ? undefined : oneOf(body.status, ATTENDANCE_STATUSES);
     if (body.status !== undefined && !status) return badRequest('حالة الحضور غير صالحة');
+    if (body.status === undefined && body.notes === undefined) {
+      return badRequest('لا يوجد تغيير لتسجيله');
+    }
     const notes =
-      body.notes === undefined ? undefined : typeof body.notes === 'string' ? body.notes.trim() || null : null;
+      body.notes === undefined
+        ? undefined
+        : typeof body.notes === 'string'
+          ? body.notes.trim().slice(0, 500) || null
+          : null;
 
-    const updated = await queryOne<{ id: string }>(
+    const updated = await queryOne<{
+      id: string;
+      status: string;
+      notes: string | null;
+      updatedBy: string | null;
+    }>(
       `UPDATE "servant_attendance"
        SET "status" = COALESCE($2, "status"),
            "notes" = CASE WHEN $3::boolean THEN $4 ELSE "notes" END,
+           "updatedBy" = $5,
            "updatedAt" = now()
        WHERE "id" = $1
-       RETURNING "id"`,
-      [id, status ?? null, body.notes !== undefined, notes ?? null],
+       RETURNING "id", "status"::text AS "status", "notes", "updatedBy"`,
+      [id, status ?? null, body.notes !== undefined, notes ?? null, auth.sub],
     );
 
     if (!updated) return notFound('سجل الحضور غير موجود');
+
+    await recordAudit({
+      actorId: access.userId,
+      action: 'servant_attendance.update',
+      entityType: 'servant_attendance',
+      entityId: id,
+      before: {
+        classId: existing.classId,
+        sessionId: existing.sessionId,
+        servantId: existing.servantId,
+        date: existing.date,
+        status: existing.status,
+        notes: existing.notes,
+      },
+      after: {
+        classId: existing.classId,
+        sessionId: existing.sessionId,
+        servantId: existing.servantId,
+        date: existing.date,
+        status: updated.status,
+        notes: updated.notes,
+      },
+      ip: requestIp(req),
+    });
+
     return jsonResponse({ id: updated.id, message: 'تم تحديث سجل الحضور بنجاح' });
   } catch (error: unknown) {
     console.error('Update servant attendance error:', error);
@@ -346,21 +460,29 @@ async function DELETEHandler(req: Request) {
     const id = searchParams.get('id');
     if (!isUuid(id)) return badRequest('معرّف السجل غير صالح');
 
-    const existing = await queryOne<{ id: string; classId: string }>(
-      `SELECT a."id", a."classId"
-       FROM "servant_attendance" a
-       JOIN "classes" c ON c."id" = a."classId"
-       WHERE a."id" = $1 AND c."churchId" = $2
-       LIMIT 1`,
-      [id, tenantId],
-    );
+    const existing = await loadAttendanceRow(id, tenantId);
     if (!existing) return notFound('سجل الحضور غير موجود');
-
-    if (!(await canManageServantAttendance(access, existing.classId))) {
-      return forbidden('حذف حضور الخدام متاح لقائد الفصل والمسؤول والكاهن فقط');
+    if (!canWriteServantAttendance(access, existing.classId)) {
+      return forbidden(ATTENDANCE_DENIED);
     }
 
     await query(`DELETE FROM "servant_attendance" WHERE "id" = $1`, [id]);
+    await recordAudit({
+      actorId: access.userId,
+      action: 'servant_attendance.delete',
+      entityType: 'servant_attendance',
+      entityId: id,
+      before: {
+        classId: existing.classId,
+        sessionId: existing.sessionId,
+        servantId: existing.servantId,
+        date: existing.date,
+        status: existing.status,
+        notes: existing.notes,
+      },
+      ip: requestIp(req),
+    });
+
     return jsonResponse({ message: 'تم حذف سجل الحضور بنجاح' });
   } catch (error: unknown) {
     console.error('Delete servant attendance error:', error);

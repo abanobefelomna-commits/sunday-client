@@ -75,17 +75,45 @@ test('auth schema required by registration and email verification is applied', {
   assert.equal(unlinked.c, 0, 'unambiguous servant/user matches must be linked');
 });
 
-test('servant attendance table enforces one record per servant per date', { skip: skipTenant }, async () => {
+test('servant attendance is unique per meeting and servant, not per date', { skip: skipTenant }, async () => {
   const [table] = await tenant.query(`SELECT to_regclass('public.servant_attendance') AS name`);
   assert.equal(table.name, 'servant_attendance');
+
+  const [sessions] = await tenant.query(
+    `SELECT to_regclass('public.servant_attendance_sessions') AS name`,
+  );
+  assert.equal(sessions.name, 'servant_attendance_sessions', 'meeting sessions table must exist');
+
+  const indexes = await tenant.query(
+    `SELECT indexname FROM pg_indexes
+     WHERE schemaname = 'public'
+       AND tablename IN ('servant_attendance', 'servant_attendance_sessions')`,
+  );
+  const indexNames = new Set(indexes.map((row) => row.indexname));
+  assert.equal(
+    indexNames.has('UQ_servant_attendance_session_servant'),
+    true,
+    'one attendance row per (session, servant) index must exist',
+  );
+  assert.equal(
+    indexNames.has('UQ_servant_attendance_legacy_servant_date'),
+    true,
+    'legacy rows without a session keep one-per-day protection',
+  );
+  assert.equal(
+    indexNames.has('UQ_servant_attendance_sessions_class_date_meeting'),
+    true,
+    'one session per (class, date, meeting) must be enforced',
+  );
 
   const constraints = await tenant.query(
     `SELECT conname FROM pg_constraint
      WHERE conrelid = 'servant_attendance'::regclass AND contype = 'u'`,
   );
-  assert.ok(
+  assert.equal(
     constraints.some((row) => row.conname === 'UQ_servant_attendance_servant_date'),
-    'servant/date uniqueness constraint must exist',
+    false,
+    'the old servant/date constraint must be replaced so meetings can repeat per day',
   );
 
   const columns = await tenant.query(
@@ -93,8 +121,30 @@ test('servant attendance table enforces one record per servant per date', { skip
      WHERE table_schema = 'public' AND table_name = 'servant_attendance'`,
   );
   const names = new Set(columns.map((row) => row.column_name));
-  for (const required of ['servantId', 'classId', 'date', 'status', 'recordedBy']) {
+  for (const required of [
+    'servantId',
+    'classId',
+    'date',
+    'status',
+    'recordedBy',
+    'churchId',
+    'sessionId',
+    'updatedBy',
+  ]) {
     assert.equal(names.has(required), true, `servant_attendance.${required} must exist`);
+  }
+
+  const sessionColumns = await tenant.query(
+    `SELECT column_name FROM information_schema.columns
+     WHERE table_schema = 'public' AND table_name = 'servant_attendance_sessions'`,
+  );
+  const sessionNames = new Set(sessionColumns.map((row) => row.column_name));
+  for (const required of ['churchId', 'classId', 'date', 'meetingKey', 'createdBy', 'updatedBy']) {
+    assert.equal(
+      sessionNames.has(required),
+      true,
+      `servant_attendance_sessions.${required} must exist`,
+    );
   }
 });
 

@@ -126,6 +126,83 @@ export function canWriteClass(access: AccessContext, classId: string | null | un
   return !!classId && effectiveClassIds(access).includes(classId);
 }
 
+/**
+ * Church-wide servant-attendance manager.
+ *
+ * `privileged` covers the account roles admin/priest and the roster roles
+ * مسؤول / أب كاهن. A supervisor (the seeded SUPERVISOR RBAC role) is not
+ * privileged but holds both `classes.write` and `servants.write`; that pair is
+ * the explicit signal for the general-administration level, not the broad
+ * `attendance.write` permission, because ordinary servants and class leaders
+ * also hold `attendance.write` in the RBAC seed.
+ *
+ * A class leader is never treated as church-wide, even if a legacy RBAC row
+ * grants extra permissions.
+ */
+export function isChurchWideAttendanceManager(
+  access: Pick<AccessContext, 'privileged' | 'permissions' | 'servantRole' | 'ledClassIds'>,
+): boolean {
+  if (isClassLeaderAccess(access)) return false;
+  if (access.privileged) return true;
+  return (
+    access.permissions?.includes('classes.write') === true &&
+    access.permissions?.includes('servants.write') === true
+  );
+}
+
+/**
+ * Classes whose servant attendance the account may read: `null` means the
+ * whole church. Class leaders are always limited to their led class(es),
+ * regardless of permissions or the legacy broad-read setting.
+ */
+export function servantAttendanceClassScope(access: AccessContext): string[] | null {
+  if (isChurchWideAttendanceManager(access)) return null;
+  return effectiveClassIds(access);
+}
+
+/** True when the account may read servant attendance for this class. */
+export function canReadServantAttendance(
+  access: AccessContext,
+  classId: string | null | undefined,
+): boolean {
+  if (isChurchWideAttendanceManager(access)) return true;
+  if (!classId) return false;
+  if (!effectiveClassIds(access).includes(classId)) return false;
+  // Class leaders get their led class from effectiveClassIds. Other scoped
+  // accounts still need the attendance read permission.
+  return (
+    isClassLeaderAccess(access) ||
+    access.permissions?.includes('attendance.read') === true ||
+    access.permissions?.includes('servants.read') === true
+  );
+}
+
+/**
+ * True when the account may create/edit/delete servant attendance in this
+ * class. Only church-wide managers and the class leader of that class pass;
+ * a regular servant assigned to the class cannot record servant attendance.
+ */
+export function canWriteServantAttendance(
+  access: AccessContext,
+  classId: string | null | undefined,
+): boolean {
+  if (isChurchWideAttendanceManager(access)) return true;
+  if (!classId) return false;
+  return isClassLeaderAccess(access) && effectiveClassIds(access).includes(classId);
+}
+
+/**
+ * The audit trail includes who recorded and who edited every attendance row.
+ * Only church-wide managers and explicit `audit.read` holders may inspect it;
+ * class leaders do not receive the church audit log.
+ */
+export function canReadAttendanceAudit(
+  access: Pick<AccessContext, 'privileged' | 'permissions' | 'servantRole' | 'ledClassIds'>,
+): boolean {
+  if (isClassLeaderAccess(access)) return false;
+  return isChurchWideAttendanceManager(access) || access.permissions?.includes('audit.read') === true;
+}
+
 /** The servant role that represents a priest account in the church roster. */
 export const PRIEST_SERVANT_ROLE = 'أب كاهن';
 

@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState, useRef } from "react";
+import Link from "next/link";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
 import { Modal, PageHeader } from "../components/ui";
 import { toast } from "sonner";
-import { CalendarPlus, Plus, Search, Trash2 } from "lucide-react";
+import { CalendarPlus, CalendarCheck, Plus, Search, Trash2 } from "lucide-react";
 import {
   canManageServantRecordUI,
   canManageServantsUI,
@@ -269,12 +270,18 @@ export default function ServantsPage() {
           title={t("nav.servants")}
           subtitle={t("servants.subtitle")}
           actions={
-            canManage ? (
-              <button type="button" className="btn" onClick={openAddModal}>
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                {t("servants.add")}
-              </button>
-            ) : null
+            <div className="flex flex-wrap items-center gap-2">
+              <Link href="/servants/attendance" className="btn ghost">
+                <CalendarCheck className="h-4 w-4" aria-hidden="true" />
+                تحضير الخدام
+              </Link>
+              {canManage ? (
+                <button type="button" className="btn" onClick={openAddModal}>
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  {t("servants.add")}
+                </button>
+              ) : null}
+            </div>
           }
         />
 

@@ -16,14 +16,19 @@ export {
   canAssignServantRole,
   canManageServantRecord,
   canManageServantsInClass,
+  canReadAttendanceAudit,
   canReadClass,
+  canReadServantAttendance,
   canWriteClass,
+  canWriteServantAttendance,
   canViewPrivateNotes,
   effectiveClassIds,
   hasBroadClassRead,
+  isChurchWideAttendanceManager,
   isClassLeaderAccess,
   readAllClassesEnabled,
   readScopeClassIds,
+  servantAttendanceClassScope,
 } from './access';
 export type { AccessContext } from './access';
 
