@@ -2,22 +2,29 @@ import type { NextConfig } from "next";
 
 const isProduction = process.env.NODE_ENV === "production";
 
+const isAppCheckClientEnabled =
+  process.env.NEXT_PUBLIC_FIREBASE_APP_CHECK_ENABLED === "true";
+
 /**
  * Next injects inline bootstrap scripts and styles, so `'unsafe-inline'` is
  * required unless the app adopts nonces. Everything else is restricted to the
- * app origin plus the Vercel Analytics script and collection endpoints.
+ * app origin plus Vercel Analytics and the Firebase Web Push / App Check
+ * endpoints actually used by the client SDK.
  */
 const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com${
-    isProduction ? "" : " 'unsafe-eval'"
-  }`,
+    isAppCheckClientEnabled ? " https://www.google.com https://www.gstatic.com" : ""
+  }${isProduction ? "" : " 'unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  `connect-src 'self' https://va.vercel-scripts.com https://vitals.vercel-insights.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com${
-    isProduction ? "" : " ws: wss:"
-  }`,
+  `connect-src 'self' https://va.vercel-scripts.com https://vitals.vercel-insights.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://fcm.googleapis.com${
+    isAppCheckClientEnabled
+      ? " https://content-firebaseappcheck.googleapis.com https://www.google.com"
+      : ""
+  }${isProduction ? "" : " ws: wss:"}`,
+  ...(isAppCheckClientEnabled ? ["frame-src 'self' https://www.google.com"] : []),
   "worker-src 'self' blob:",
   "frame-ancestors 'self'",
   "base-uri 'self'",

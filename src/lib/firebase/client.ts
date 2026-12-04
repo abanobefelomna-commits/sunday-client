@@ -14,7 +14,7 @@ const CACHE_KEY = "__ssFirebaseClient";
 
 interface FirebaseClientCache {
   app: FirebaseApp;
-  apiKey: string;
+  configKey: string;
 }
 
 type FirebaseGlobal = typeof globalThis & {
@@ -23,10 +23,14 @@ type FirebaseGlobal = typeof globalThis & {
 
 const firebaseGlobal = globalThis as FirebaseGlobal;
 
+function buildConfigKey(config: FirebaseWebConfig): string {
+  return `${config.apiKey}|${config.projectId}|${config.messagingSenderId}|${config.appId}`;
+}
+
 function createClient(config: FirebaseWebConfig): FirebaseClientCache {
   const existing = getApps().find((app) => app.name === APP_NAME);
   const app = existing ?? initializeApp(config, APP_NAME);
-  return { app, apiKey: config.apiKey };
+  return { app, configKey: buildConfigKey(config) };
 }
 
 export function getFirebaseClientApp(): FirebaseApp {
@@ -43,8 +47,9 @@ function clientCache(): FirebaseClientCache {
     throw new Error("Firebase Web App configuration is missing or invalid.");
   }
 
+  const configKey = buildConfigKey(config);
   const cached = firebaseGlobal[CACHE_KEY];
-  if (cached && cached.apiKey === config.apiKey) return cached;
+  if (cached && cached.configKey === configKey) return cached;
 
   const created = createClient(config);
   firebaseGlobal[CACHE_KEY] = created;

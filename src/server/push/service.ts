@@ -119,6 +119,17 @@ export function createPushStore(db: PushDb): PushStore {
          WHERE "token" = $1 AND "userId" <> $2`,
         [input.token, input.userId],
       );
+      if (input.deviceId) {
+        await db.query(
+          `UPDATE "push_device_tokens"
+           SET "enabled" = false, "invalidatedAt" = now(),
+               "invalidReason" = 'rotated', "updatedAt" = now()
+           WHERE "userId" = $1 AND "churchId" = $2
+             AND "deviceId" = $3 AND "token" <> $4
+             AND "enabled" = true`,
+          [input.userId, input.churchId, input.deviceId, input.token],
+        );
+      }
       await db.query(
         `INSERT INTO "push_device_tokens"
            ("id", "userId", "churchId", "token", "platform", "deviceId",

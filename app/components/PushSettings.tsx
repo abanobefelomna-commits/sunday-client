@@ -14,8 +14,10 @@ import {
   currentPushPermission,
   disablePushNotifications,
   enablePushNotifications,
+  getPushErrorMessage,
   isPushConfigured,
   isPushSupported,
+  isSecurePushContext,
   onForegroundPush,
   storedPushToken,
 } from "@/src/lib/firebase/messaging";
@@ -48,7 +50,8 @@ function notifyPushStateChanged() {
 }
 
 export default function PushSettings({ onToast }: { onToast: (message: string) => void }) {
-  const { t, tag } = useI18n();
+  const { t, tag, locale } = useI18n();
+  const secureContext = useSyncExternalStore(subscribePushState, isSecurePushContext, () => false);
   const supported = useSyncExternalStore(subscribePushState, isPushSupported, () => false);
   const configured = useSyncExternalStore(subscribePushState, isPushConfigured, () => false);
   const permission = useSyncExternalStore(
@@ -62,6 +65,7 @@ export default function PushSettings({ onToast }: { onToast: (message: string) =
     () => false,
   );
   const [busy, setBusy] = useState<"enable" | "disable" | "test" | null>(null);
+  const [enableError, setEnableError] = useState<string | null>(null);
   const [canManage, setCanManage] = useState(false);
   const [reminder, setReminder] = useState<ReminderSettings | null>(null);
   const [savingSchedule, setSavingSchedule] = useState(false);
@@ -101,36 +105,38 @@ export default function PushSettings({ onToast }: { onToast: (message: string) =
 
   const enabled = permission === "granted" && registered;
 
-  const statusLabel = !supported
-    ? t("notifications.pushStatusUnsupported")
-    : !configured
-      ? t("notifications.pushStatusNotConfigured")
-      : permission === "denied"
-        ? t("notifications.pushStatusDenied")
-        : enabled
-          ? t("notifications.pushStatusEnabled")
-          : t("notifications.pushStatusOff");
+  const statusLabel = !secureContext
+    ? t("notifications.pushStatusHttpsRequired")
+    : !supported
+      ? t("notifications.pushStatusUnsupported")
+      : !configured
+        ? t("notifications.pushStatusNotConfigured")
+        : permission === "denied"
+          ? t("notifications.pushStatusDenied")
+          : enabled
+            ? t("notifications.pushStatusEnabled")
+            : t("notifications.pushStatusOff");
 
   const enable = useCallback(async () => {
     setBusy("enable");
     try {
-      const result = await enablePushNotifications();
+      const result = await enablePushNotifications({ requestPermission: true });
       notifyPushStateChanged();
       if (result.ok) {
+        setEnableError(null);
         onToast(t("notifications.pushStatusEnabled"));
       } else if (result.reason === "denied") {
+        setEnableError(null);
         onToast(t("notifications.pushDeniedHint"));
-      } else if (result.reason === "not_configured") {
-        onToast(t("notifications.pushStatusNotConfigured"));
-      } else if (result.reason === "unsupported") {
-        onToast(t("notifications.pushStatusUnsupported"));
       } else {
-        onToast(t("notifications.pushTestFailed"));
+        const message = getPushErrorMessage(result.reason, locale === "en" ? "en" : "ar");
+        setEnableError(message);
+        onToast(message);
       }
     } finally {
       setBusy(null);
     }
-  }, [onToast, t]);
+  }, [locale, onToast, t]);
 
   const disable = useCallback(async () => {
     setBusy("disable");
@@ -138,9 +144,10 @@ export default function PushSettings({ onToast }: { onToast: (message: string) =
       const ok = await disablePushNotifications();
       notifyPushStateChanged();
       if (ok) {
+        setEnableError(null);
         onToast(t("notifications.pushStatusOff"));
       } else {
-        onToast(t("notifications.pushTestFailed"));
+        onToast(t("notifications.pushDisableFailed"));
       }
     } finally {
       setBusy(null);
@@ -202,7 +209,7 @@ export default function PushSettings({ onToast }: { onToast: (message: string) =
             {statusLabel}
           </span>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            {supported && configured && !enabled ? (
+            {secureContext && supported && configured && !enabled && permission !== "denied" ? (
               <button type="button" className="btn sm" onClick={enable} disabled={busy !== null}>
                 {busy === "enable" ? (
                   <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -304,8 +311,10 @@ export default function PushSettings({ onToast }: { onToast: (message: string) =
           </div>
         ) : null}
 
+        {!secureContext ? <Notice tone="warn">{t("notifications.pushStatusHttpsRequired")}</Notice> : null}
         {permission === "denied" ? <Notice tone="warn">{t("notifications.pushDeniedHint")}</Notice> : null}
-        {supported && !configured ? <Notice tone="warn">{t("notifications.pushStatusNotConfigured")}</Notice> : null}
+        {secureContext && supported && !configured ? <Notice tone="warn">{t("notifications.pushStatusNotConfigured")}</Notice> : null}
+        {enableError ? <Notice tone="warn">{enableError}</Notice> : null}
       </div>
     </section>
   );

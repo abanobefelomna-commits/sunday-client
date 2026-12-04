@@ -18,7 +18,7 @@ export interface FirebaseWebConfig {
   authDomain: string;
   projectId: string;
   storageBucket?: string;
-  messagingSenderId?: string;
+  messagingSenderId: string;
   appId: string;
 }
 
@@ -36,26 +36,25 @@ function readEnv(value: string | undefined): string {
  * static member expression, so every value below is read literally.
  */
 export function readFirebaseWebConfig(): FirebaseWebConfig | null {
-  const config: FirebaseWebConfig = {
+  const config: Partial<FirebaseWebConfig> = {
     apiKey: readEnv(process.env.NEXT_PUBLIC_FIREBASE_API_KEY),
     authDomain: readEnv(process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN),
     projectId: readEnv(process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID),
     storageBucket: readEnv(process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET) || undefined,
-    messagingSenderId:
-      readEnv(process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID) || undefined,
+    messagingSenderId: readEnv(process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID),
     appId: readEnv(process.env.NEXT_PUBLIC_FIREBASE_APP_ID),
   };
 
   const problem = firebaseWebConfigProblem(config);
-  return problem ? null : config;
+  return problem ? null : (config as FirebaseWebConfig);
 }
 
 export function firebaseWebConfigProblem(
   config: Partial<FirebaseWebConfig>,
 ): FirebaseConfigProblem | null {
-  const missing = (["apiKey", "authDomain", "projectId", "appId"] as const).filter(
-    (key) => !config[key],
-  );
+  const missing = (
+    ["apiKey", "authDomain", "projectId", "messagingSenderId", "appId"] as const
+  ).filter((key) => !config[key]);
 
   const problem: FirebaseConfigProblem = { missing: [...missing] };
 

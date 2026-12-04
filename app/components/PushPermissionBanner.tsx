@@ -7,8 +7,10 @@ import { toast } from "sonner";
 import {
   currentPushPermission,
   enablePushNotifications,
+  getPushErrorMessage,
   isPushConfigured,
   isPushSupported,
+  isSecurePushContext,
   onForegroundPush,
   storedPushToken,
 } from "@/src/lib/firebase/messaging";
@@ -32,6 +34,7 @@ function notifyPushStateChanged() {
 
 export default function PushPermissionBanner() {
   const router = useRouter();
+  const secureContext = useSyncExternalStore(subscribePushState, isSecurePushContext, () => false);
   const supported = useSyncExternalStore(subscribePushState, isPushSupported, () => false);
   const configured = useSyncExternalStore(subscribePushState, isPushConfigured, () => false);
   const permission = useSyncExternalStore(
@@ -54,25 +57,37 @@ export default function PushPermissionBanner() {
     }
   });
   const [busy, setBusy] = useState(false);
+  const [errorHint, setErrorHint] = useState<string | null>(null);
   const autoSyncedRef = useRef(false);
 
   // If the browser already granted notification permission (e.g. from a prior
   // session or after logging in with a different account), silently ensure
-  // this device's FCM token is registered for the current user.
+  // this device's FCM token is registered for the current user without ever
+  // prompting again.
   useEffect(() => {
-    if (!supported || !configured || permission !== "granted" || registered || autoSyncedRef.current) {
+    if (
+      !secureContext ||
+      !supported ||
+      !configured ||
+      permission !== "granted" ||
+      registered ||
+      autoSyncedRef.current
+    ) {
       return;
     }
     autoSyncedRef.current = true;
-    void enablePushNotifications().then((result) => {
-      if (result.ok) notifyPushStateChanged();
+    void enablePushNotifications({ requestPermission: false }).then((result) => {
+      if (result.ok) {
+        setErrorHint(null);
+        notifyPushStateChanged();
+      }
     });
-  }, [supported, configured, permission, registered]);
+  }, [secureContext, supported, configured, permission, registered]);
 
   // Foreground push listener so users inside the app immediately see incoming
   // news announcements and attendance reminders.
   useEffect(() => {
-    if (!supported || !configured) return;
+    if (!secureContext || !supported || !configured) return;
     let unsubscribe: (() => void) | null = null;
     let cancelled = false;
 
@@ -97,19 +112,20 @@ export default function PushPermissionBanner() {
       cancelled = true;
       unsubscribe?.();
     };
-  }, [supported, configured, router]);
+  }, [secureContext, supported, configured, router]);
 
   const handleEnable = useCallback(async () => {
     setBusy(true);
     try {
-      const result = await enablePushNotifications();
+      const result = await enablePushNotifications({ requestPermission: true });
       notifyPushStateChanged();
       if (result.ok) {
+        setErrorHint(null);
         toast.success("تم تفعيل إشعارات المتصفح بنجاح! ستصلك تنبيهات المنشورات وتذكير التحضير.");
-      } else if (result.reason === "denied") {
-        toast.error("تم رفض إذن الإشعارات من المتصفح. يمكنك السماح به من إعدادات الموقع.");
       } else {
-        toast.error("تعذر تفعيل إشعارات المتصفح حاليًا.");
+        const message = getPushErrorMessage(result.reason, "ar");
+        setErrorHint(result.reason === "denied" ? null : message);
+        toast.error(message);
       }
     } finally {
       setBusy(false);
@@ -125,7 +141,7 @@ export default function PushPermissionBanner() {
     }
   };
 
-  if (dismissed || !supported || !configured) return null;
+  if (dismissed || !secureContext || !supported || !configured) return null;
   if (permission === "granted" && registered) return null;
 
   return (
@@ -149,7 +165,7 @@ export default function PushPermissionBanner() {
             <p className="text-xs text-slate-600 dark:text-slate-300">
               {permission === "denied"
                 ? "اسمح بالإشعارات من أيقونة القفل بجانب عنوان الموقع لتصلك تنبيهات المنشورات وتذكير التحضير."
-                : "اسمح بالإشعارات لتصلك تنبيهات المنشورات الجديدة وتذكير تحضير الخدام والحضور فورًا."}
+                : errorHint || "اسمح بالإشعارات لتصلك تنبيهات المنشورات الجديدة وتذكير تحضير الخدام والحضور فورًا."}
             </p>
           </div>
         </div>
@@ -167,7 +183,13 @@ export default function PushPermissionBanner() {
               ) : (
                 <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
               )}
-              <span>{busy ? "جارٍ التفعيل..." : "السماح بالإشعارات"}</span>
+              <span>
+                {busy
+                  ? "جارٍ التفعيل..."
+                  : errorHint
+                    ? "إعادة المحاولة"
+                    : "السماح بالإشعارات"}
+              </span>
             </button>
           )}
           <button

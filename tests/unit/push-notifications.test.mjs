@@ -342,6 +342,7 @@ test('the store scopes tokens by church and user and revokes moved tokens', () =
   const source = read('src/server/push/service.ts');
   assert.match(source, /WHERE t\."churchId" = \$1[\s\S]*t\."userId" = ANY\(\$2::uuid\[\]\)/);
   assert.match(source, /"invalidReason" = 'reassigned'/);
+  assert.match(source, /"invalidReason" = 'rotated'/);
   assert.match(source, /ON CONFLICT \("token"\) DO UPDATE SET/);
   assert.match(source, /DELETE FROM "push_device_tokens"/);
   assert.match(source, /COALESCE\(p\."pushEnabled", true\) = true/);
@@ -502,7 +503,8 @@ test('a stored device token is bound to the signed-in account', () => {
   const messaging = read('src/lib/firebase/messaging.ts');
   assert.match(messaging, /OWNER_STORAGE_KEY/);
   assert.match(messaging, /owner === getStoredUser\(\)\?\.id/);
-  assert.match(messaging, /registerPushToken\(token, deviceId\(\)\)/);
+  assert.match(messaging, /registerPushToken\(token, devId\)/);
+  assert.match(messaging, /registerTokenApi\(token, deviceId\(deps\.getStorage\(\)\)\)/);
   assert.match(messaging, /unregisterPushToken\(token\)/);
 
   const header = read('app/components/AppHeader.tsx');

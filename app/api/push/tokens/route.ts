@@ -67,7 +67,18 @@ async function POSTHandler(req: Request) {
     });
     return jsonResponse({ ok: true });
   } catch (error: unknown) {
-    console.error('Register push token error:', error);
+    const pgCode =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code || '')
+        : '';
+    if (pgCode === '42P01') {
+      console.error('[push] Register push token failed: push_device_tokens table missing (apply tenant migration 014).');
+      return NextResponse.json(
+        { code: 'PUSH_SCHEMA_NOT_READY', message: 'خدمة الإشعارات قيد التجهيز على الخادم.' },
+        { status: 503 },
+      );
+    }
+    console.error('[push] Register push token error:', pgCode || (error instanceof Error ? error.name : 'unknown'));
     return serverError('تعذّر تسجيل الجهاز للإشعارات');
   }
 }

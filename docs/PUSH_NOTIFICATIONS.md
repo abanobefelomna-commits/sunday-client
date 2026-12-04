@@ -63,6 +63,23 @@ Console/Vercel work is required and was **not** done in this task:
 
 Only variable **names** are listed here; never paste secret values into tickets, chat, or logs.
 
+## Content Security Policy (required)
+
+Web Push activation calls Firebase from the page, so the document's
+`Content-Security-Policy` must allow these `connect-src` origins:
+
+- `https://firebaseinstallations.googleapis.com` — Firebase Installation id
+- `https://fcmregistrations.googleapis.com` — FCM token registration
+- `https://fcm.googleapis.com` — FCM endpoint
+
+They are declared in `next.config.ts`. If any is missing, `getToken()` fails
+with a `TypeError: Failed to fetch` and the UI correctly reports that the device
+could not be registered — the browser console shows the CSP violation naming the
+blocked origin. When adding Firebase App Check, also allow
+`https://content-firebaseappcheck.googleapis.com` (and the reCAPTCHA origins in
+`script-src`/`frame-src`); `next.config.ts` adds those when
+`NEXT_PUBLIC_FIREBASE_APP_CHECK_ENABLED=true`.
+
 ## Known limitations
 
 - **Sound is not guaranteed.** Silent mode, Focus/Do Not Disturb, per-site sound settings and battery saver can silence a push. The app cannot force audio.
