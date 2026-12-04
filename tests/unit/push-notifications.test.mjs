@@ -77,6 +77,21 @@ function fakeMessaging(handler) {
   };
 }
 
+function fakeLog() {
+  const entries = [];
+  return {
+    entries,
+    log: {
+      info(message, meta) {
+        entries.push({ level: 'info', message, meta });
+      },
+      warn(message, meta) {
+        entries.push({ level: 'warn', message, meta });
+      },
+    },
+  };
+}
+
 test('push payloads use fixed generic copy and never user text', () => {
   for (const kind of ['news', 'weekly', 'test']) {
     const payload = core.buildPushPayload(kind);
@@ -567,4 +582,157 @@ test('sendNewsPublished excludes the publisher when excludeUserId is provided', 
   const newsRoute = read('app/api/news/route.ts');
   assert.match(newsRoute, /excludeUserId:\s*authorId/);
   assert.match(newsRoute, /notifyNewsPublishedInApp/);
+});
+
+test('a published post pushes to the registered device and logs success', async () => {
+  const token = tokenFor(7);
+  const fake = fakeStore({ audienceIds: [USER_A, USER_B], tokens: [token] });
+  const msg = fakeMessaging();
+  const { entries, log } = fakeLog();
+  const result = await service.sendNewsPublished(
+    { churchId: CHURCH_A, postId: 'post-mobile', excludeUserId: USER_A },
+    { store: fake.store, messaging: msg.messaging, log },
+  );
+
+  assert.equal(result.status, 'sent');
+  assert.equal(result.sent, 1);
+  assert.equal(msg.calls.length, 1);
+  assert.deepEqual(msg.calls[0].tokens, [token]);
+  assert.equal(msg.calls[0].data.kind, 'news');
+  assert.equal(msg.calls[0].notification.title, core.PUSH_COPY.news.title);
+  assert.equal(msg.calls[0].webpush.fcmOptions.link, '/news');
+  assert.deepEqual(fake.calls.active[0].userIds, [USER_B], 'the publisher must be excluded');
+
+  const success = entries.find((entry) => entry.message === 'delivery sent');
+  assert.ok(success, 'a successful delivery must be logged');
+  assert.equal(success.level, 'info');
+  assert.equal(success.meta.sent, 1);
+  assert.equal(fake.calls.finish[0].patch.status, 'sent');
+  assert.equal(fake.calls.finish[0].patch.sentCount, 1);
+  assert.equal(fake.calls.finish[0].patch.errorSummary, null);
+});
+
+test('the newsPublished preference is resolved before device tokens are read', async () => {
+  const fake = fakeStore({ audienceIds: [USER_B] });
+  const msg = fakeMessaging();
+  await service.sendNewsPublished(
+    { churchId: CHURCH_A, postId: 'post-pref' },
+    { store: fake.store, messaging: msg.messaging },
+  );
+  assert.deepEqual(fake.calls.audience[0], {
+    churchId: CHURCH_A,
+    preference: 'newsPublished',
+  });
+  assert.deepEqual(fake.calls.active[0].userIds, [USER_B]);
+
+  const source = read('src/server/push/service.ts');
+  assert.match(source, /newsPublished: '"newsPublished"'/);
+  assert.match(source, /COALESCE\(p\.\$\{column\}, true\) = true/);
+  assert.match(source, /COALESCE\(p\."pushEnabled", true\) = true/);
+});
+
+test('FCM failures are logged with the provider code and persisted', async () => {
+  const fake = fakeStore({ audienceIds: [USER_B], tokens: [tokenFor(1)] });
+  const msg = fakeMessaging((message) => ({
+    successCount: 0,
+    failureCount: message.tokens.length,
+    responses: message.tokens.map(() => ({
+      success: false,
+      error: { code: 'messaging/server-unavailable' },
+    })),
+  }));
+  const { entries, log } = fakeLog();
+  const result = await service.sendNewsPublished(
+    { churchId: CHURCH_A, postId: 'post-fail' },
+    { store: fake.store, messaging: msg.messaging, log },
+  );
+
+  assert.equal(result.status, 'failed');
+  const failure = entries.find((entry) => entry.message === 'delivery failed');
+  assert.ok(failure, 'a failed delivery must be logged');
+  assert.equal(failure.level, 'warn');
+  assert.equal(failure.meta.failed, 1);
+  assert.equal(fake.calls.finish[0].patch.status, 'failed');
+  assert.equal(
+    fake.calls.finish[0].patch.errorSummary,
+    'fcm:messaging/server-unavailable',
+  );
+});
+
+test('a thrown FCM transport error is logged without invalidating tokens', async () => {
+  const fake = fakeStore({ tokens: [tokenFor(1)] });
+  const transportError = new Error('network down');
+  transportError.name = 'MessagingError';
+  const messaging = {
+    async sendEachForMulticast() {
+      throw transportError;
+    },
+  };
+  const { entries, log } = fakeLog();
+  const result = await service.sendNewsPublished(
+    { churchId: CHURCH_A, postId: 'post-transport' },
+    { store: fake.store, messaging, log },
+  );
+
+  assert.equal(result.status, 'failed');
+  assert.equal(fake.calls.invalidate.length, 0);
+  const batchFailure = entries.find((entry) => entry.message === 'fcm batch failed');
+  assert.ok(batchFailure, 'the transport failure must be logged');
+  assert.equal(batchFailure.meta.errorName, 'MessagingError');
+  assert.equal(fake.calls.finish[0].patch.errorSummary, 'fcm:unknown');
+});
+
+test('news delivery never targets devices from another church', async () => {
+  const seen = [];
+  const base = fakeStore();
+  const store = {
+    ...base.store,
+    async audience(churchId) {
+      seen.push({ kind: 'audience', churchId });
+      return [USER_A];
+    },
+    async activeTokens(churchId) {
+      seen.push({ kind: 'active', churchId });
+      return churchId === CHURCH_A ? [tokenFor(1)] : [tokenFor(2)];
+    },
+  };
+  const msg = fakeMessaging();
+  await service.sendNewsPublished(
+    { churchId: CHURCH_A, postId: 'post-iso' },
+    { store, messaging: msg.messaging },
+  );
+
+  assert.deepEqual(msg.calls[0].tokens, [tokenFor(1)]);
+  assert.ok(seen.every((call) => call.churchId === CHURCH_A));
+});
+
+test('audience and in-app news queries never compare the role enum to an unknown label', () => {
+  for (const file of ['src/server/push/service.ts', 'src/server/notifications.ts']) {
+    const source = read(file);
+    assert.doesNotMatch(
+      source,
+      /u\."role"\s*<>\s*'system'/,
+      `${file} must not compare the enum column directly`,
+    );
+    assert.match(source, /u\."role"::text <> 'system'/, `${file} must cast the role enum to text`);
+  }
+
+  const notifications = read('src/server/notifications.ts');
+  assert.match(notifications, /COALESCE\(p\."newsPublished", true\) = true/);
+
+  const pushService = read('src/server/push/service.ts');
+  assert.match(pushService, /COALESCE\(p\."pushEnabled", true\) = true/);
+});
+
+test('the push path never loads firebase-admin/app-check at module load', () => {
+  const adminSource = read('src/server/firebase/admin.ts');
+  assert.equal(
+    /^import[^;]*firebase-admin\/app-check/m.test(adminSource),
+    false,
+    'a static app-check import breaks push delivery with ERR_REQUIRE_ESM',
+  );
+  assert.match(adminSource, /await import\("firebase-admin\/app-check"\)/);
+
+  const appCheckSource = read('src/server/push/app-check.ts');
+  assert.match(appCheckSource, /\(await getFirebaseAdminAppCheck\(\)\)\.verifyToken\(token\)/);
 });

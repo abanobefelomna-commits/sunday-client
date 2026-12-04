@@ -253,7 +253,10 @@ export async function notifyNewsPublishedInApp(input: {
      FROM "users" u
      LEFT JOIN "notification_preferences" p ON p."userId" = u."id"
      WHERE u."isActive" = true
-       AND u."role" <> 'system'
+       -- "users_role_enum" has no 'system' label; comparing the enum column
+       -- with that literal aborts the whole statement (invalid input value).
+       -- Casting to text keeps the exclusion safe if the enum grows later.
+       AND u."role"::text <> 'system'
        AND ($5::uuid IS NULL OR u."id" <> $5::uuid)
        AND COALESCE(p."newsPublished", true) = true
      ON CONFLICT ("userId", "dedupeKey") WHERE "dedupeKey" IS NOT NULL DO NOTHING

@@ -30,7 +30,7 @@ function defaultVerifier(): AppCheckVerifier {
   return async (token) => {
     // Lazy: never load the Admin SDK unless App Check enforcement is on.
     const { getFirebaseAdminAppCheck } = await import('../firebase/admin');
-    return getFirebaseAdminAppCheck().verifyToken(token);
+    return (await getFirebaseAdminAppCheck()).verifyToken(token);
   };
 }
 

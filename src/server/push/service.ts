@@ -74,11 +74,29 @@ export interface MessagingLike {
   }>;
 }
 
+export interface PushLogger {
+  info(message: string, meta?: Record<string, unknown>): void;
+  warn(message: string, meta?: Record<string, unknown>): void;
+}
+
 export interface PushDeps {
   store: PushStore;
   messaging: MessagingLike;
   now?: () => Date;
+  /** Optional sink so delivery outcomes are testable; defaults to console. */
+  log?: PushLogger;
 }
+
+const defaultPushLog: PushLogger = {
+  info(message, meta) {
+    if (meta) console.info(`[push] ${message}`, meta);
+    else console.info(`[push] ${message}`);
+  },
+  warn(message, meta) {
+    if (meta) console.warn(`[push] ${message}`, meta);
+    else console.warn(`[push] ${message}`);
+  },
+};
 
 export interface SendResult {
   status: 'sent' | 'partial' | 'failed' | 'skipped';
@@ -237,7 +255,9 @@ export function createPushStore(db: PushDb): PushStore {
          WHERE u."isActive" = true
            AND COALESCE(p."pushEnabled", true) = true
            AND COALESCE(p.${column}, true) = true
-           AND u."role" <> 'system'
+           -- The role column is a Postgres enum without a 'system' label; a
+           -- bare comparison would fail the entire audience query.
+           AND u."role"::text <> 'system'
          LIMIT 5000`,
         [],
       );
@@ -305,12 +325,14 @@ export async function sendPushToUsers(
   deps: PushDeps,
 ): Promise<SendResult> {
   const payload = buildPushPayload(input.kind, input.link);
+  const log = deps.log ?? defaultPushLog;
   const claimId = await deps.store.claimDelivery({
     churchId: input.churchId,
     scope: input.scope,
     dedupeKey: input.dedupeKey,
   });
   if (!claimId) {
+    log.info('delivery skipped', { scope: input.scope, reason: 'duplicate' });
     return {
       status: 'skipped',
       targetCount: 0,
@@ -336,6 +358,7 @@ export async function sendPushToUsers(
         invalidatedCount: 0,
         errorSummary: 'no_tokens',
       });
+      log.info('delivery skipped', { scope: input.scope, reason: 'no_tokens' });
       return {
         status: 'skipped',
         targetCount: 0,
@@ -349,6 +372,7 @@ export async function sendPushToUsers(
     let sent = 0;
     let failed = 0;
     let invalidated = 0;
+    const failureCodes: string[] = [];
 
     for (const batch of chunk(tokens, FCM_MAX_TOKENS_PER_REQUEST)) {
       try {
@@ -362,9 +386,16 @@ export async function sendPushToUsers(
         failed += response.failureCount;
         const deadTokens: string[] = [];
         response.responses.forEach((result, index) => {
-          if (!result.success && isPermanentFcmError(result.error?.code)) {
-            const token = batch[index];
-            if (token) deadTokens.push(token);
+          if (!result.success) {
+            // Keep the first provider code for the delivery log. Codes are
+            // safe to persist; messages and tokens are not.
+            if (result.error?.code && failureCodes.length === 0) {
+              failureCodes.push(result.error.code);
+            }
+            if (isPermanentFcmError(result.error?.code)) {
+              const token = batch[index];
+              if (token) deadTokens.push(token);
+            }
           }
         });
         if (deadTokens.length > 0) {
@@ -374,25 +405,42 @@ export async function sendPushToUsers(
             'unregistered',
           );
         }
-      } catch {
+      } catch (error) {
         // A transport failure is retried by the next scheduled run; it must
         // never invalidate a healthy token or leak provider details to logs.
         failed += batch.length;
+        log.warn('fcm batch failed', {
+          scope: input.scope,
+          batchSize: batch.length,
+          errorName: error instanceof Error ? error.name : 'unknown',
+        });
       }
     }
 
     const status: SendResult['status'] =
       failed === 0 ? 'sent' : sent > 0 ? 'partial' : 'failed';
+    const errorSummary =
+      failed > 0 ? `fcm:${failureCodes[0] ?? 'unknown'}`.slice(0, 200) : null;
     await deps.store.finishDelivery(claimId, {
       status,
       targetCount: tokens.length,
       sentCount: sent,
       failedCount: failed,
       invalidatedCount: invalidated,
-      errorSummary: failed > 0 ? 'some_devices_failed' : null,
+      errorSummary,
     });
+    const meta = {
+      scope: input.scope,
+      status,
+      target: tokens.length,
+      sent,
+      failed,
+      invalidated,
+    };
+    if (status === 'sent') log.info('delivery sent', meta);
+    else log.warn('delivery failed', { ...meta, error: errorSummary });
     return { status, targetCount: tokens.length, sent, failed, invalidated };
-  } catch {
+  } catch (error) {
     await deps.store.finishDelivery(claimId, {
       status: 'failed',
       targetCount: 0,
@@ -400,6 +448,10 @@ export async function sendPushToUsers(
       failedCount: 0,
       invalidatedCount: 0,
       errorSummary: 'delivery_error',
+    });
+    log.warn('delivery error', {
+      scope: input.scope,
+      errorName: error instanceof Error ? error.name : 'unknown',
     });
     return {
       status: 'failed',

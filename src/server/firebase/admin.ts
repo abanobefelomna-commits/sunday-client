@@ -6,7 +6,6 @@ import {
   type App,
 } from "firebase-admin/app";
 import { getMessaging, type Messaging } from "firebase-admin/messaging";
-import { getAppCheck, type AppCheck } from "firebase-admin/app-check";
 import { FIREBASE_PROJECT_ID } from "../../lib/firebase/config";
 import { isFirebaseAdminConfigured } from "./admin-config";
 
@@ -28,7 +27,15 @@ const CACHE_KEY = "__ssFirebaseAdmin";
 interface AdminCache {
   app: App;
   messaging?: Messaging;
-  appCheck?: AppCheck;
+  appCheck?: AppCheckClient;
+}
+
+/**
+ * Structural view of the App Check client. Keeping the type local means the
+ * App Check SDK is never imported (even type-only) by the push path.
+ */
+export interface AppCheckClient {
+  verifyToken(token: string): Promise<unknown>;
 }
 
 type AdminGlobal = typeof globalThis & { [CACHE_KEY]?: AdminCache };
@@ -147,11 +154,23 @@ export function getFirebaseAdminMessaging(): Messaging {
   return cache.messaging;
 }
 
-/** App Check verifier. App Check complements authentication; it never replaces it. */
-export function getFirebaseAdminAppCheck(): AppCheck {
+/**
+ * App Check verifier. App Check complements authentication; it never replaces it.
+ *
+ * Loaded lazily on purpose: `firebase-admin/app-check` pulls `jwks-rsa`, whose
+ * CommonJS entry point `require()`s the ESM-only `jose` build. A static import
+ * therefore crashes the whole server bundle with ERR_REQUIRE_ESM at module load
+ * — including the push path, which does not use App Check at all. Keeping the
+ * SDK behind this call means push delivery loads only `firebase-admin/app` and
+ * `firebase-admin/messaging`, while enforced App Check pays the cost on demand.
+ */
+export async function getFirebaseAdminAppCheck(): Promise<AppCheckClient> {
   if (!isFirebaseAdminConfigured()) throw new FirebaseAdminNotConfiguredError();
   const cache = adminCache();
-  if (!cache.appCheck) cache.appCheck = getAppCheck(cache.app);
+  if (!cache.appCheck) {
+    const { getAppCheck } = await import("firebase-admin/app-check");
+    cache.appCheck = getAppCheck(cache.app);
+  }
   return cache.appCheck;
 }
 
