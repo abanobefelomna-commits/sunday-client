@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Baby,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
+import OfflineDataNotice from "../components/OfflineDataNotice";
 import {
   Badge,
   EmptyState,
@@ -39,20 +40,20 @@ import {
 } from "../lib/api";
 import { formatDateFor, initials } from "../lib/format";
 import { useI18n } from "../lib/app-i18n";
+import {
+  invalidateDataCache,
+  prefetchCachedQuery,
+  useCachedQuery,
+} from "../lib/data-cache";
 
 const PAGE_SIZE = 24;
 
 export default function ChildrenPage() {
   const { t, locale, number } = useI18n();
-  const [children, setChildren] = useState<ChildItem[]>([]);
-  const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedClassId, setSelectedClassId] = useState<string>("all");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
 
   const [showModal, setShowModal] = useState(false);
@@ -72,6 +73,7 @@ export default function ChildrenPage() {
 
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [mutationError, setMutationError] = useState<string | null>(null);
 
   useEffect(() => {
     setCurrentUser(getStoredUser());
@@ -85,31 +87,37 @@ export default function ChildrenPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const fetchData = useCallback(async () => {
-    try {
-      const [resCh, resCl] = await Promise.all([
-        getChildren({
-          search: debouncedSearch || undefined,
-          classId: selectedClassId !== "all" ? selectedClassId : undefined,
-          page,
-          limit: PAGE_SIZE,
-        }),
-        getClasses(),
-      ]);
-      setChildren(resCh.data);
-      setTotal(resCh.total);
-      setClasses(resCl);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("children.loadError"));
-    } finally {
-      setLoading(false);
-    }
-  }, [debouncedSearch, selectedClassId, page]);
+  const childrenQuery = useCachedQuery<{ data: ChildItem[]; total: number }>({
+    type: "children",
+    params: {
+      search: debouncedSearch || null,
+      classId: selectedClassId !== "all" ? selectedClassId : null,
+      page,
+      limit: PAGE_SIZE,
+    },
+    tags: ["children"],
+    fetcher: (signal) =>
+      getChildren({
+        search: debouncedSearch || undefined,
+        classId: selectedClassId !== "all" ? selectedClassId : undefined,
+        page,
+        limit: PAGE_SIZE,
+        signal,
+      }),
+    enabled: !!currentUser,
+  });
+  const classesQuery = useCachedQuery<ClassItem[]>({
+    type: "classes",
+    tags: ["classes"],
+    fetcher: (signal) => getClasses(undefined, false, signal),
+    enabled: !!currentUser,
+  });
 
-  useEffect(() => {
-    fetchData();
-  }, [fetchData]);
+  const children = useMemo(() => childrenQuery.data?.data ?? [], [childrenQuery.data]);
+  const classes = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
+  const total = childrenQuery.data?.total ?? 0;
+  const loading = childrenQuery.loading || classesQuery.loading;
+  const error = childrenQuery.error ?? classesQuery.error;
 
   useEffect(() => {
     if (!formClassId) return;
@@ -128,6 +136,39 @@ export default function ChildrenPage() {
   }, [formClassId]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+
+  // Warm the next page after the current one renders, so pagination feels
+  // instant without issuing the request twice (the hook dedupes by key).
+  useEffect(() => {
+    if (!currentUser || page >= totalPages || !childrenQuery.data) return;
+    const nextPage = page + 1;
+    void prefetchCachedQuery({
+      type: "children",
+      params: {
+        search: debouncedSearch || null,
+        classId: selectedClassId !== "all" ? selectedClassId : null,
+        page: nextPage,
+        limit: PAGE_SIZE,
+      },
+      tags: ["children"],
+      fetcher: (signal) =>
+        getChildren({
+          search: debouncedSearch || undefined,
+          classId: selectedClassId !== "all" ? selectedClassId : undefined,
+          page: nextPage,
+          limit: PAGE_SIZE,
+          signal,
+        }),
+    });
+  }, [
+    childrenQuery.data,
+    currentUser,
+    debouncedSearch,
+    page,
+    selectedClassId,
+    totalPages,
+  ]);
+
   const classCount = classes.length;
   const withServant = useMemo(
     () => children.filter((child) => child.assignedServantId).length,
@@ -214,7 +255,11 @@ export default function ChildrenPage() {
       }
 
       setShowModal(false);
-      fetchData();
+      setMutationError(null);
+      await Promise.all([
+        invalidateDataCache({ types: ["children"], tags: ["children"] }),
+        invalidateDataCache({ types: ["classes"], tags: ["classes"] }),
+      ]);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : t("children.saveError"));
     } finally {
@@ -227,9 +272,13 @@ export default function ChildrenPage() {
     try {
       await deleteChild(id);
       setDeletingId(null);
-      fetchData();
+      setMutationError(null);
+      await Promise.all([
+        invalidateDataCache({ types: ["children"], tags: ["children"] }),
+        invalidateDataCache({ types: ["classes"], tags: ["classes"] }),
+      ]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("children.deleteError"));
+      setMutationError(err instanceof Error ? err.message : t("children.deleteError"));
     } finally {
       setDeleting(false);
     }
@@ -256,6 +305,16 @@ export default function ChildrenPage() {
               </button>
             ) : null
           }
+        />
+
+        <OfflineDataNotice
+          visible={childrenQuery.stale}
+          cached={childrenQuery.fromCache}
+          updatedAt={childrenQuery.updatedAt}
+          onRetry={() => {
+            childrenQuery.refetch();
+            classesQuery.refetch();
+          }}
         />
 
         <div className="kpi-grid" aria-label={t("children.summaryAria")}>
@@ -296,7 +355,9 @@ export default function ChildrenPage() {
             </label>
           </div>
 
-          {error ? <div className="notice danger">{error}</div> : null}
+          {error || mutationError ? (
+            <div className="notice danger">{error || mutationError}</div>
+          ) : null}
 
           {loading ? (
             <SkeletonRows rows={5} height={72} />

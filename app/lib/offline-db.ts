@@ -24,6 +24,11 @@ export interface QueuedAttendanceOp {
   operationId: string;
   /** Authenticated user ID that created this operation (isolation boundary). */
   userId: string;
+  /**
+   * Tenant (church) slug that created this operation. Optional only for
+   * backward compatibility with queues written before tenant scoping existed.
+   */
+  tenantId?: string;
   /** classId the record belongs to. */
   classId: string;
   /** ISO date string (YYYY-MM-DD). */
@@ -47,6 +52,7 @@ export interface QueuedAttendanceOp {
 export interface CachedClass {
   key?: string;
   userId?: string;
+  tenantId?: string;
   id: string;
   name: string;
   grade: string;
@@ -58,6 +64,7 @@ export interface CachedClass {
 export interface CachedChild {
   key?: string;
   userId?: string;
+  tenantId?: string;
   id: string;
   name: string;
   classId: string | null;
@@ -67,9 +74,10 @@ export interface CachedChild {
 }
 
 export interface CachedAttendanceEntry {
-  /** Composite key: `${userId}:${classId}:${date}:${childId}` */
+  /** Composite key: `${tenantId}:${userId}:${classId}:${date}:${childId}` */
   key: string;
   userId?: string;
+  tenantId?: string;
   classId: string;
   date: string;
   childId: string;
@@ -77,17 +85,33 @@ export interface CachedAttendanceEntry {
   cachedAt: number;
 }
 
+/**
+ * Persisted query-cache entry. Mirrors `CacheEntry` in `data-cache-core.ts`
+ * without importing the React layer into the IndexedDB module.
+ */
+export interface PersistedQueryEntry {
+  key: string;
+  tenantId: string;
+  userId: string;
+  type: string;
+  tags: string[];
+  data: unknown;
+  updatedAt: number;
+  expiresAt: number;
+}
+
 // ---------------------------------------------------------------------------
 // DB bootstrap & schema migration
 // ---------------------------------------------------------------------------
 
 const DB_NAME = "sunday-school-offline";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const ALL_STORES = [
   "attendance_queue",
   "cached_classes",
   "cached_children",
   "cached_attendance",
+  "query_cache",
 ] as const;
 
 let _db: IDBDatabase | null = null;
@@ -152,6 +176,14 @@ function openDb(): Promise<IDBDatabase> {
         store.createIndex("userId_date", ["userId", "date"]);
         store.createIndex("userId_classId_date", ["userId", "classId", "date"]);
       }
+
+      if (!db.objectStoreNames.contains("query_cache")) {
+        const store = db.createObjectStore("query_cache", { keyPath: "key" });
+        store.createIndex("tenantId", "tenantId");
+        store.createIndex("userId", "userId");
+        store.createIndex("tenantId_userId", ["tenantId", "userId"]);
+        store.createIndex("expiresAt", "expiresAt");
+      }
     };
 
     req.onsuccess = () => {
@@ -197,6 +229,51 @@ function txComplete(tx: IDBTransaction): Promise<void> {
   });
 }
 
+/**
+ * Tenant isolation for legacy records: when a tenant is known, only rows
+ * written for that exact tenant match. Rows created before tenant scoping
+ * (or while the tenant was still resolving) only match an unknown tenant,
+ * so a resolved tenant never reads another church's cached data.
+ */
+function tenantMatches(recordTenant: string | undefined, tenantId: string | undefined): boolean {
+  return tenantId ? recordTenant === tenantId : !recordTenant;
+}
+
+/**
+ * Writes replace legacy (pre-tenant-scoping) rows for the same user as well as
+ * rows for the active tenant. A write with no resolved tenant only replaces
+ * legacy rows, so it can never destroy another church's cache.
+ */
+function cacheWriteMatches(
+  recordTenant: string | undefined,
+  tenantId: string | undefined,
+): boolean {
+  if (!tenantId) return !recordTenant;
+  return !recordTenant || recordTenant === tenantId;
+}
+
+/**
+ * Pending attendance created before tenant scoping (or while the tenant was
+ * still resolving) belongs to the signed-in user and must remain syncable.
+ * The server re-checks the tenant, class permissions, and child membership,
+ * so including these legacy rows cannot write across churches.
+ */
+function queueTenantMatches(
+  recordTenant: string | undefined,
+  tenantId: string | undefined,
+): boolean {
+  if (!tenantId) return true;
+  return !recordTenant || recordTenant === tenantId;
+}
+
+function cacheRowKey(
+  tenantId: string | undefined,
+  userId: string,
+  ...parts: string[]
+): string {
+  return [tenantId ?? "", userId, ...parts].join(":");
+}
+
 // ---------------------------------------------------------------------------
 // Attendance queue
 // ---------------------------------------------------------------------------
@@ -221,7 +298,10 @@ export async function enqueueAttendance(
   );
 
   for (const prev of existing) {
-    if (prev.syncState === "pending" || prev.syncState === "failed") {
+    if (
+      (prev.syncState === "pending" || prev.syncState === "failed") &&
+      queueTenantMatches(prev.tenantId, op.tenantId)
+    ) {
       store.delete(prev.operationId);
     }
   }
@@ -246,6 +326,7 @@ export async function supersedePendingForChild(
   classId: string,
   date: string,
   childId: string,
+  tenantId?: string,
 ): Promise<void> {
   if (!userId) return;
   const db = await openDb();
@@ -256,32 +337,39 @@ export async function supersedePendingForChild(
     index.getAll([userId, classId, date, childId]),
   );
   for (const op of existing) {
-    if (op.syncState === "pending" || op.syncState === "failed") {
+    if (
+      (op.syncState === "pending" || op.syncState === "failed") &&
+      queueTenantMatches(op.tenantId, tenantId)
+    ) {
       store.delete(op.operationId);
     }
   }
   await txComplete(tx);
 }
 
-/** Retrieve all operations for a user, optionally filtered by state. */
+/** Retrieve all operations for a user, optionally filtered by state and tenant. */
 export async function getQueuedOps(
   userId: string,
   state?: SyncState,
+  tenantId?: string,
 ): Promise<QueuedAttendanceOp[]> {
   if (!userId) return [];
   const db = await openDb();
   const tx = db.transaction("attendance_queue", "readonly");
   const store = tx.objectStore("attendance_queue");
 
-  if (!state) {
-    return idbRequest(store.index("userId").getAll(userId));
-  }
-  return idbRequest(store.index("userId_syncState").getAll([userId, state]));
+  const rows = state
+    ? await idbRequest<QueuedAttendanceOp[]>(store.index("userId_syncState").getAll([userId, state]))
+    : await idbRequest<QueuedAttendanceOp[]>(store.index("userId").getAll(userId));
+  return rows.filter((op) => queueTenantMatches(op.tenantId, tenantId));
 }
 
 /** Retrieve all unsynced operations (`pending`, `syncing`, `failed`) for a user. */
-export async function getUnsyncedOps(userId: string): Promise<QueuedAttendanceOp[]> {
-  const all = await getQueuedOps(userId);
+export async function getUnsyncedOps(
+  userId: string,
+  tenantId?: string,
+): Promise<QueuedAttendanceOp[]> {
+  const all = await getQueuedOps(userId, undefined, tenantId);
   return all
     .filter((op) => op.syncState !== "synced")
     .sort((a, b) => a.queuedAt - b.queuedAt);
@@ -291,14 +379,16 @@ export async function getUnsyncedOps(userId: string): Promise<QueuedAttendanceOp
  * Reset any operations stranded in `syncing` (e.g. after a page reload or crash
  * mid-request) back to `pending` so they are safely retried with the same UUID.
  */
-export async function recoverStaleSyncingOps(userId: string): Promise<number> {
+export async function recoverStaleSyncingOps(userId: string, tenantId?: string): Promise<number> {
   if (!userId) return 0;
   const db = await openDb();
   const tx = db.transaction("attendance_queue", "readwrite");
   const store = tx.objectStore("attendance_queue");
-  const stale = await idbRequest<QueuedAttendanceOp[]>(
-    store.index("userId_syncState").getAll([userId, "syncing"]),
-  );
+  const stale = (
+    await idbRequest<QueuedAttendanceOp[]>(
+      store.index("userId_syncState").getAll([userId, "syncing"]),
+    )
+  ).filter((op) => queueTenantMatches(op.tenantId, tenantId));
   for (const op of stale) {
     store.put({ ...op, syncState: "pending" });
   }
@@ -332,7 +422,7 @@ export async function removeQueuedOp(operationId: string): Promise<void> {
 }
 
 /** Remove all synced operations for a user (housekeeping). */
-export async function purgeSyncedOps(userId: string): Promise<void> {
+export async function purgeSyncedOps(userId: string, tenantId?: string): Promise<void> {
   if (!userId) return;
   const db = await openDb();
   const tx = db.transaction("attendance_queue", "readwrite");
@@ -341,13 +431,13 @@ export async function purgeSyncedOps(userId: string): Promise<void> {
     store.index("userId_syncState").getAll([userId, "synced"]),
   );
   for (const op of synced) {
-    store.delete(op.operationId);
+    if (queueTenantMatches(op.tenantId, tenantId)) store.delete(op.operationId);
   }
   await txComplete(tx);
 }
 
 /** Remove permanently rejected/failed operations when explicitly dismissed by user. */
-export async function dismissFailedOps(userId: string): Promise<void> {
+export async function dismissFailedOps(userId: string, tenantId?: string): Promise<void> {
   if (!userId) return;
   const db = await openDb();
   const tx = db.transaction("attendance_queue", "readwrite");
@@ -356,14 +446,14 @@ export async function dismissFailedOps(userId: string): Promise<void> {
     store.index("userId_syncState").getAll([userId, "failed"]),
   );
   for (const op of failed) {
-    store.delete(op.operationId);
+    if (queueTenantMatches(op.tenantId, tenantId)) store.delete(op.operationId);
   }
   await txComplete(tx);
 }
 
 /** Count unsynced operations (`pending` + `failed`) for a user. */
-export async function pendingCount(userId: string): Promise<number> {
-  const ops = await getUnsyncedOps(userId);
+export async function pendingCount(userId: string, tenantId?: string): Promise<number> {
+  const ops = await getUnsyncedOps(userId, tenantId);
   return ops.length;
 }
 
@@ -374,35 +464,41 @@ export async function pendingCount(userId: string): Promise<number> {
 export async function cacheClasses(
   userId: string,
   classes: Array<Omit<CachedClass, "key" | "userId" | "cachedAt"> & { cachedAt?: number }>,
+  tenantId?: string,
 ): Promise<void> {
   if (!userId) return;
   const db = await openDb();
   const tx = db.transaction("cached_classes", "readwrite");
   const store = tx.objectStore("cached_classes");
-  const existingKeys = await idbRequest<IDBValidKey[]>(
-    store.index("userId").getAllKeys(userId),
-  );
-  for (const k of existingKeys) {
-    store.delete(k);
+  const existing = await idbRequest<CachedClass[]>(store.index("userId").getAll(userId));
+  for (const row of existing) {
+    if (row.key && cacheWriteMatches(row.tenantId, tenantId)) {
+      store.delete(row.key);
+    }
   }
   const now = Date.now();
   for (const cls of classes) {
     store.put({
       ...cls,
       userId,
-      key: `${userId}:${cls.id}`,
+      ...(tenantId ? { tenantId } : {}),
+      key: cacheRowKey(tenantId, userId, cls.id),
       cachedAt: now,
     });
   }
   await txComplete(tx);
 }
 
-export async function getCachedClasses(userId: string): Promise<CachedClass[]> {
+export async function getCachedClasses(
+  userId: string,
+  tenantId?: string,
+): Promise<CachedClass[]> {
   if (!userId) return [];
   const db = await openDb();
   const tx = db.transaction("cached_classes", "readonly");
   const store = tx.objectStore("cached_classes");
-  return idbRequest(store.index("userId").getAll(userId));
+  const rows = await idbRequest<CachedClass[]>(store.index("userId").getAll(userId));
+  return rows.filter((row) => tenantMatches(row.tenantId, tenantId));
 }
 
 // ---------------------------------------------------------------------------
@@ -413,20 +509,23 @@ export async function cacheChildren(
   userId: string,
   children: Array<Omit<CachedChild, "key" | "userId" | "cachedAt"> & { cachedAt?: number }>,
   scopedClassId?: string,
+  tenantId?: string,
 ): Promise<void> {
   if (!userId) return;
   const db = await openDb();
   const tx = db.transaction("cached_children", "readwrite");
   const store = tx.objectStore("cached_children");
 
-  const existingKeys = scopedClassId
-    ? await idbRequest<IDBValidKey[]>(
-        store.index("userId_classId").getAllKeys([userId, scopedClassId]),
+  const existing = scopedClassId
+    ? await idbRequest<CachedChild[]>(
+        store.index("userId_classId").getAll([userId, scopedClassId]),
       )
-    : await idbRequest<IDBValidKey[]>(store.index("userId").getAllKeys(userId));
+    : await idbRequest<CachedChild[]>(store.index("userId").getAll(userId));
 
-  for (const k of existingKeys) {
-    store.delete(k);
+  for (const row of existing) {
+    if (row.key && cacheWriteMatches(row.tenantId, tenantId)) {
+      store.delete(row.key);
+    }
   }
 
   const now = Date.now();
@@ -434,7 +533,8 @@ export async function cacheChildren(
     store.put({
       ...child,
       userId,
-      key: `${userId}:${child.id}`,
+      ...(tenantId ? { tenantId } : {}),
+      key: cacheRowKey(tenantId, userId, child.id),
       cachedAt: now,
     });
   }
@@ -444,16 +544,17 @@ export async function cacheChildren(
 export async function getCachedChildren(
   userId: string,
   classId?: string,
+  tenantId?: string,
 ): Promise<CachedChild[]> {
   if (!userId) return [];
   const db = await openDb();
   const tx = db.transaction("cached_children", "readonly");
   const store = tx.objectStore("cached_children");
 
-  if (classId) {
-    return idbRequest(store.index("userId_classId").getAll([userId, classId]));
-  }
-  return idbRequest(store.index("userId").getAll(userId));
+  const rows = classId
+    ? await idbRequest<CachedChild[]>(store.index("userId_classId").getAll([userId, classId]))
+    : await idbRequest<CachedChild[]>(store.index("userId").getAll(userId));
+  return rows.filter((row) => tenantMatches(row.tenantId, tenantId));
 }
 
 // ---------------------------------------------------------------------------
@@ -464,6 +565,7 @@ export async function cacheAttendance(
   userId: string,
   entries: Array<Omit<CachedAttendanceEntry, "key" | "userId" | "cachedAt"> & { cachedAt?: number }>,
   scope?: { date: string; classId?: string },
+  tenantId?: string,
 ): Promise<void> {
   if (!userId) return;
   const db = await openDb();
@@ -471,15 +573,17 @@ export async function cacheAttendance(
   const store = tx.objectStore("cached_attendance");
 
   if (scope) {
-    const existingKeys = scope.classId
-      ? await idbRequest<IDBValidKey[]>(
-          store.index("userId_classId_date").getAllKeys([userId, scope.classId, scope.date]),
+    const existing = scope.classId
+      ? await idbRequest<CachedAttendanceEntry[]>(
+          store.index("userId_classId_date").getAll([userId, scope.classId, scope.date]),
         )
-      : await idbRequest<IDBValidKey[]>(
-          store.index("userId_date").getAllKeys([userId, scope.date]),
+      : await idbRequest<CachedAttendanceEntry[]>(
+          store.index("userId_date").getAll([userId, scope.date]),
         );
-    for (const k of existingKeys) {
-      store.delete(k);
+    for (const row of existing) {
+      if (cacheWriteMatches(row.tenantId, tenantId)) {
+        store.delete(row.key);
+      }
     }
   }
 
@@ -488,7 +592,8 @@ export async function cacheAttendance(
     store.put({
       ...entry,
       userId,
-      key: `${userId}:${entry.classId}:${entry.date}:${entry.childId}`,
+      ...(tenantId ? { tenantId } : {}),
+      key: cacheRowKey(tenantId, userId, entry.classId, entry.date, entry.childId),
       cachedAt: now,
     });
   }
@@ -499,16 +604,146 @@ export async function getCachedAttendance(
   userId: string,
   date: string,
   classId?: string,
+  tenantId?: string,
 ): Promise<CachedAttendanceEntry[]> {
   if (!userId) return [];
   const db = await openDb();
   const tx = db.transaction("cached_attendance", "readonly");
   const store = tx.objectStore("cached_attendance");
 
-  if (classId) {
-    return idbRequest(store.index("userId_classId_date").getAll([userId, classId, date]));
+  const rows = classId
+    ? await idbRequest<CachedAttendanceEntry[]>(
+        store.index("userId_classId_date").getAll([userId, classId, date]),
+      )
+    : await idbRequest<CachedAttendanceEntry[]>(
+        store.index("userId_date").getAll([userId, date]),
+      );
+  return rows.filter((row) => tenantMatches(row.tenantId, tenantId));
+}
+
+// ---------------------------------------------------------------------------
+// Query cache (tenant/user/permission scoped structured reads)
+// ---------------------------------------------------------------------------
+
+function queryTypeMatches(entryType: string, requested: string): boolean {
+  if (requested === entryType) return true;
+  if (requested.endsWith("*")) return entryType.startsWith(requested.slice(0, -1));
+  return false;
+}
+
+function queryEntryMatchesScope(
+  entry: PersistedQueryEntry,
+  scope: {
+    tenantId?: string;
+    userId?: string;
+    types?: string[];
+    tags?: string[];
+  },
+): boolean {
+  if (scope.tenantId && entry.tenantId !== scope.tenantId) return false;
+  if (scope.userId && entry.userId !== scope.userId) return false;
+  if (
+    scope.types &&
+    scope.types.length > 0 &&
+    !scope.types.some((type) => queryTypeMatches(entry.type, type))
+  ) {
+    return false;
   }
-  return idbRequest(store.index("userId_date").getAll([userId, date]));
+  if (
+    scope.tags &&
+    scope.tags.length > 0 &&
+    !scope.tags.some((tag) => entry.tags.includes(tag))
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export async function getCachedQueryEntry(
+  key: string,
+): Promise<PersistedQueryEntry | undefined> {
+  if (!key) return undefined;
+  const db = await openDb();
+  const tx = db.transaction("query_cache", "readonly");
+  return idbRequest<PersistedQueryEntry | undefined>(
+    tx.objectStore("query_cache").get(key),
+  );
+}
+
+export async function putCachedQueryEntry(entry: PersistedQueryEntry): Promise<void> {
+  if (!entry.key || !entry.tenantId || !entry.userId) return;
+  const db = await openDb();
+  const tx = db.transaction("query_cache", "readwrite");
+  tx.objectStore("query_cache").put(entry);
+  await txComplete(tx);
+}
+
+export async function deleteCachedQueryEntries(keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  const db = await openDb();
+  const tx = db.transaction("query_cache", "readwrite");
+  const store = tx.objectStore("query_cache");
+  for (const key of keys) store.delete(key);
+  await txComplete(tx);
+}
+
+/**
+ * Delete persisted query entries by tenant/user/type/tag. `all` must be set
+ * explicitly to wipe the whole store so a bug cannot accidentally clear every
+ * church's cache.
+ */
+export async function deleteCachedQueryEntriesByScope(scope: {
+  tenantId?: string;
+  userId?: string;
+  types?: string[];
+  tags?: string[];
+  all?: boolean;
+}): Promise<number> {
+  const db = await openDb();
+  const tx = db.transaction("query_cache", "readwrite");
+  const store = tx.objectStore("query_cache");
+
+  if (scope.all) {
+    const count = await idbRequest<number>(store.count());
+    store.clear();
+    await txComplete(tx);
+    return count;
+  }
+
+  const rows = await idbRequest<PersistedQueryEntry[]>(store.getAll());
+  let deleted = 0;
+  for (const row of rows) {
+    if (queryEntryMatchesScope(row, scope)) {
+      store.delete(row.key);
+      deleted += 1;
+    }
+  }
+  await txComplete(tx);
+  return deleted;
+}
+
+export async function purgeExpiredQueryEntries(now = Date.now()): Promise<number> {
+  const db = await openDb();
+  const tx = db.transaction("query_cache", "readwrite");
+  const store = tx.objectStore("query_cache");
+  const rows = await idbRequest<PersistedQueryEntry[]>(store.getAll());
+  let deleted = 0;
+  for (const row of rows) {
+    if (row.expiresAt <= now) {
+      store.delete(row.key);
+      deleted += 1;
+    }
+  }
+  await txComplete(tx);
+  return deleted;
+}
+
+export async function clearQueryCache(): Promise<void> {
+  if (typeof indexedDB === "undefined") return;
+  const db = await openDb();
+  const tx = db.transaction("query_cache", "readwrite");
+  tx.objectStore("query_cache").clear();
+  await txComplete(tx);
 }
 
 // ---------------------------------------------------------------------------

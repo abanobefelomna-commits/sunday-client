@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
+import OfflineDataNotice from "../components/OfflineDataNotice";
 import { Modal, PageHeader } from "../components/ui";
 import { toast } from "sonner";
 import { CalendarPlus, CalendarCheck, Pencil, Plus, Search, Sparkles, Trash2 } from "lucide-react";
@@ -29,6 +30,7 @@ import {
 } from "../lib/api";
 import { initials, SERVICE_ROLE_KEYS } from "../lib/format";
 import { useI18n } from "../lib/app-i18n";
+import { invalidateDataCache, useCachedQuery } from "../lib/data-cache";
 
 const ROLE_COLORS: Record<string, string> = {
   "خادم": "#3b6ff5",
@@ -54,11 +56,9 @@ const ROLE_KEYS: Record<string, string> = SERVICE_ROLE_KEYS;
 
 export default function ServantsPage() {
   const { t } = useI18n();
-  const [servants, setServants] = useState<ServantItem[]>([]);
-  const [classes, setClasses] = useState<ClassItem[]>([]);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filterClassId, setFilterClassId] = useState("");
-  const [loading, setLoading] = useState(true);
 
   // Modal
   const [showModal, setShowModal] = useState(false);
@@ -95,6 +95,37 @@ export default function ServantsPage() {
     }
   }, []);
 
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const servantsQuery = useCachedQuery<{ data: ServantItem[]; total: number }>({
+    type: "servants",
+    params: {
+      search: debouncedSearch || null,
+      classId: filterClassId || null,
+    },
+    tags: ["servants"],
+    fetcher: (signal) =>
+      getServants(
+        debouncedSearch || undefined,
+        filterClassId || undefined,
+        signal,
+      ),
+    enabled: !!currentUser,
+  });
+  const classesQuery = useCachedQuery<ClassItem[]>({
+    type: "classes",
+    tags: ["classes"],
+    fetcher: (signal) => getClasses(undefined, false, signal),
+    enabled: !!currentUser,
+  });
+
+  const servants = servantsQuery.data?.data ?? [];
+  const classes = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
+  const loading = !currentUser || servantsQuery.loading;
+
   const isAdminOrPriest =
     currentUser?.role === "admin" ||
     currentUser?.role === "priest" ||
@@ -102,9 +133,13 @@ export default function ServantsPage() {
     currentUser?.servantRole === "أب كاهن";
   const isLeader = isClassLeaderUser(currentUser);
   const canManage = canManageServantsUI(currentUser);
-  const visibleClasses = isLeader
-    ? classes.filter((item) => (currentUser?.ledClassIds ?? []).includes(item.id))
-    : classes;
+  const visibleClasses = useMemo(
+    () =>
+      isLeader
+        ? classes.filter((item) => (currentUser?.ledClassIds ?? []).includes(item.id))
+        : classes,
+    [classes, currentUser?.ledClassIds, isLeader],
+  );
   const bookingServantName = servants.find((servant) => servant.id === bookingServantId)?.name;
 
   const roleLabel = (value: string) => {
@@ -140,41 +175,33 @@ export default function ServantsPage() {
     }
   };
 
-  const fetchServants = async () => {
-    try {
-      setLoading(true);
-      const res = await getServants(search.trim() || undefined, filterClassId || undefined);
-      setServants(res.data);
-    } catch {
-      // fallback
-    } finally {
-      setLoading(false);
-    }
-  };
+  const refreshServants = () =>
+    Promise.all([
+      invalidateDataCache({ types: ["servants"], tags: ["servants"] }),
+      invalidateDataCache({ types: ["classes"], tags: ["classes"] }),
+    ]);
+
+  const defaultsKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    fetchServants();
-  }, [search, filterClassId]);
+    const items = classesQuery.data;
+    if (!items) return;
+    if (defaultsKeyRef.current === filterClassId) return;
+    defaultsKeyRef.current = filterClassId;
 
-  useEffect(() => {
-    getClasses()
-      .then((items) => {
-        setClasses(items);
-        const stored = getStoredUser();
-        const allowed = isClassLeaderUser(stored)
-          ? items.filter((item) => (stored?.ledClassIds ?? []).includes(item.id))
-          : items;
-        const preferredItem =
-          (filterClassId ? allowed.find((item) => item.id === filterClassId) : null) ??
-          allowed.find((item) => item.grade !== "general") ??
-          null;
-        setSelectedClassIds(preferredItem && preferredItem.grade !== "general" ? [preferredItem.id] : []);
-        setGeneralService(Boolean(preferredItem && preferredItem.grade === "general"));
-      })
-      .catch((err: unknown) => {
-        toast.error(err instanceof Error ? err.message : t("servants.loadClassesError"));
-      });
-  }, [filterClassId, t]);
+    const stored = getStoredUser();
+    const allowed = isClassLeaderUser(stored)
+      ? items.filter((item) => (stored?.ledClassIds ?? []).includes(item.id))
+      : items;
+    const preferredItem =
+      (filterClassId ? allowed.find((item) => item.id === filterClassId) : null) ??
+      allowed.find((item) => item.grade !== "general") ??
+      null;
+    setSelectedClassIds(
+      preferredItem && preferredItem.grade !== "general" ? [preferredItem.id] : [],
+    );
+    setGeneralService(Boolean(preferredItem && preferredItem.grade === "general"));
+  }, [classesQuery.data, filterClassId]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -284,7 +311,7 @@ export default function ServantsPage() {
       }
 
       setShowModal(false);
-      fetchServants();
+      void refreshServants();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : t("servants.saveError");
       setError(msg);
@@ -298,7 +325,7 @@ export default function ServantsPage() {
     try {
       await deleteServantAvatar(id);
       toast.success(t("servants.photoDeleted"));
-      fetchServants();
+      void refreshServants();
     } catch {
       toast.error(t("servants.photoDeleteError"));
     }
@@ -315,7 +342,7 @@ export default function ServantsPage() {
       await deleteServant(id);
       setDeletingId(null);
       toast.success(t("servants.deleted"));
-      fetchServants();
+      void refreshServants();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : t("servants.deleteError");
       toast.error(msg);
@@ -345,6 +372,16 @@ export default function ServantsPage() {
               ) : null}
             </div>
           }
+        />
+
+        <OfflineDataNotice
+          visible={servantsQuery.stale}
+          cached={servantsQuery.fromCache}
+          updatedAt={servantsQuery.updatedAt}
+          onRetry={() => {
+            servantsQuery.refetch();
+            classesQuery.refetch();
+          }}
         />
 
         {/* Search Input */}

@@ -1,24 +1,26 @@
 "use client";
 
-import { ChangeEvent, type CSSProperties, useCallback, useEffect, useRef, useState } from "react";
+import { ChangeEvent, type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, Camera, CheckCircle2, ImageIcon, LayoutGrid, LoaderCircle, Pencil, Plus, ShieldCheck, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
+import OfflineDataNotice from "../components/OfflineDataNotice";
 import { Modal } from "../components/ui";
 import { MotionCard, MotionGroup, MotionInView } from "../components/motion";
 import { useI18n } from "../lib/app-i18n";
+import { invalidateDataCache, useCachedQuery } from "../lib/data-cache";
 import { canManageClass, createClass, deleteClassImage, getClasses, getImageUrl, getStoredUser, isPrivilegedUser, reorderClasses, restoreDefaultClasses, updateClass, uploadClassImage, type AuthUser, type ClassItem } from "../lib/api";
 
 const GRADE_STYLES = ["#3867d6", "#8e5bbd", "#d27642", "#149273", "#2e8cbf", "#c45866", "#526778"];
 
 export default function ClassesPage() {
   const { t, number } = useI18n();
-  const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
+  const [imageOverrides, setImageOverrides] = useState<Record<string, string | null>>({});
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<ClassItem | null>(null);
   const [name, setName] = useState("");
@@ -31,25 +33,52 @@ export default function ClassesPage() {
   const canPromote =
     isPrivileged || currentUser?.permissions?.includes("classes.write") === true;
 
+  const classesQuery = useCachedQuery<ClassItem[]>({
+    type: "classes",
+    params: isPrivileged ? { includeInactive: true } : undefined,
+    tags: ["classes"],
+    fetcher: (signal) => getClasses(undefined, isPrivileged, signal),
+    enabled: !!currentUser,
+  });
+
+  const baseClasses = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
+  const classes = useMemo(() => {
+    const withImages = baseClasses.map((item) =>
+      imageOverrides[item.id] !== undefined
+        ? { ...item, image: imageOverrides[item.id] }
+        : item,
+    );
+    if (!optimisticOrder) return withImages;
+    const byId = new Map(withImages.map((item) => [item.id, item]));
+    return optimisticOrder
+      .map((id) => byId.get(id))
+      .filter((item): item is ClassItem => Boolean(item));
+  }, [baseClasses, imageOverrides, optimisticOrder]);
+  const loading = !currentUser || classesQuery.loading;
+
   const gradeLabel = (grade: string) =>
     grade === "general" ? t("classes.gradeGeneral") : t("classes.gradeService");
 
-  const loadClasses = useCallback(async (includeInactive = false) => {
-    await Promise.resolve();
-    try {
-      setLoading(true);
-      setClasses(await getClasses(undefined, includeInactive));
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : t("classes.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
+  const refreshClasses = () =>
+    invalidateDataCache({ types: ["classes"], tags: ["classes"] });
+
   useEffect(() => {
     const user = getStoredUser();
-    Promise.resolve().then(() => setCurrentUser(user));
-    void Promise.resolve().then(() => loadClasses(isPrivilegedUser(user)));
-  }, [loadClasses]);
+    void Promise.resolve().then(() => setCurrentUser(user));
+  }, []);
+
+  // Clear the optimistic order once the server order matches it.
+  useEffect(() => {
+    if (!optimisticOrder || !classesQuery.data) return;
+    const current = classesQuery.data.map((item) => item.id);
+    if (
+      current.length === optimisticOrder.length &&
+      current.every((id, index) => id === optimisticOrder[index])
+    ) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- reconcile local optimistic order with server data
+      setOptimisticOrder(null);
+    }
+  }, [classesQuery.data, optimisticOrder]);
   const openCreate = () => { setEditing(null); setName(""); setDescription(""); setDialogOpen(true); };
   const openEdit = (item: ClassItem) => { setEditing(item); setName(item.name); setDescription(item.description ?? ""); setDialogOpen(true); };
   const saveClass = async () => {
@@ -60,7 +89,7 @@ export default function ClassesPage() {
       else await createClass({ name: name.trim(), description: description.trim() || null });
       setDialogOpen(false);
       toast.success(editing ? t("classes.updated") : t("classes.created"));
-      await loadClasses(isPrivileged);
+      await refreshClasses();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : t("classes.saveFailed"));
     } finally {
@@ -71,7 +100,7 @@ export default function ClassesPage() {
     try {
       await updateClass(item.id, { isActive: item.isActive === false });
       toast.success(item.isActive === false ? t("classes.activated") : t("classes.deactivated"));
-      await loadClasses(true);
+      await refreshClasses();
     } catch (error) { toast.error(error instanceof Error ? error.message : t("classes.toggleFailed")); }
   };
   const moveClass = async (index: number, direction: -1 | 1) => {
@@ -79,13 +108,14 @@ export default function ClassesPage() {
     if (target < 0 || target >= classes.length) return;
     const reordered = [...classes];
     [reordered[index], reordered[target]] = [reordered[target], reordered[index]];
-    setClasses(reordered);
+    setOptimisticOrder(reordered.map((item) => item.id));
     try {
       await reorderClasses(reordered.map((item) => item.id));
-      await loadClasses(true);
+      await refreshClasses();
     } catch (error) {
+      setOptimisticOrder(null);
       toast.error(error instanceof Error ? error.message : t("classes.reorderFailed"));
-      await loadClasses(true);
+      await refreshClasses();
     }
   };
   const restoreDefaults = async () => {
@@ -94,7 +124,7 @@ export default function ClassesPage() {
     try {
       await restoreDefaultClasses();
       toast.success(t("classes.restored"));
-      await loadClasses(true);
+      await refreshClasses();
     } catch (error) { toast.error(error instanceof Error ? error.message : t("classes.restoreFailed")); }
     finally { setRestoring(false); }
   };
@@ -105,8 +135,9 @@ export default function ClassesPage() {
     setUploadingId(classId);
     try {
       const { image } = await uploadClassImage(classId, file);
-      setClasses(items => items.map(item => item.id === classId ? { ...item, image } : item));
+      setImageOverrides((current) => ({ ...current, [classId]: image }));
       toast.success(t("classes.imageUpdated"));
+      await refreshClasses();
     } catch (error) { toast.error(error instanceof Error ? error.message : t("classes.imageUploadFailed")); }
     finally { setUploadingId(null); pendingClassId.current = null; }
   };
@@ -114,8 +145,9 @@ export default function ClassesPage() {
     setUploadingId(classId);
     try {
       await deleteClassImage(classId);
-      setClasses(items => items.map(item => item.id === classId ? { ...item, image: null } : item));
+      setImageOverrides((current) => ({ ...current, [classId]: null }));
       toast.success(t("classes.imageRemoved"));
+      await refreshClasses();
     } catch (error) { toast.error(error instanceof Error ? error.message : t("classes.imageRemoveFailed")); }
     finally { setUploadingId(null); }
   };
@@ -130,6 +162,12 @@ export default function ClassesPage() {
         <div><span className="classes-eyebrow"><LayoutGrid size={15} /> {t("classes.eyebrow")}</span><h1>{t("classes.title")}</h1><p>{t("classes.subtitle")}</p></div>
         <div className="classes-permission"><ShieldCheck size={19} /><span>{isPrivileged ? t("classes.manageAll") : t("classes.browseAll")}</span></div>
       </MotionInView>
+      <OfflineDataNotice
+        visible={classesQuery.stale}
+        cached={classesQuery.fromCache}
+        updatedAt={classesQuery.updatedAt}
+        onRetry={classesQuery.refetch}
+      />
       <MotionInView as="section" className="classes-summary" ariaLabel={t("classes.summaryAria")} delay={0.05}>
         <div><span className="summary-icon blue"><LayoutGrid size={20} /></span><div><strong>{number(activeClasses.length)}</strong><small>{t("classes.active")}</small></div></div>
         <div><span className="summary-icon gold"><Users size={20} /></span><div><strong>{number(totalChildren)}</strong><small>{t("classes.registeredChildren")}</small></div></div>

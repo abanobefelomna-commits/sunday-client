@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef } from "react";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
+import OfflineDataNotice from "../components/OfflineDataNotice";
 import {
   getNews,
   createNews,
@@ -17,12 +18,12 @@ import { toast } from "sonner";
 import { ThumbsUp, MessageCircle, Share2, Image as ImageIcon, Pin, Trash2, Globe, Sparkles, MoreHorizontal, X, Camera } from "lucide-react";
 import { formatShortDateFor, initials } from "../lib/format";
 import { useI18n } from "../lib/app-i18n";
+import { invalidateDataCache, useCachedQuery } from "../lib/data-cache";
 
 export default function NewsPage() {
   const { t, locale } = useI18n();
-  const [news, setNews] = useState<NewsItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [user, setUser] = useState<AuthUser | null>(null);
 
   // Modal State
@@ -46,22 +47,29 @@ export default function NewsPage() {
   // Lightbox
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
 
-  const fetchNews = async () => {
-    try {
-      setLoading(true);
-      const res = await getNews(search.trim() || undefined, 1, 50);
-      setNews(res.data);
-    } catch {
-      // fallback
-    } finally {
-      setLoading(false);
-    }
-  };
+  const newsQuery = useCachedQuery<NewsItem[]>({
+    type: "news",
+    params: { search: debouncedSearch || null, page: 1, limit: 50 },
+    tags: ["news"],
+    fetcher: async (signal) =>
+      (await getNews(debouncedSearch || undefined, 1, 50, signal)).data,
+    enabled: !!user,
+  });
+
+  const news = newsQuery.data ?? [];
+  const loading = newsQuery.loading;
 
   useEffect(() => {
     setUser(getStoredUser());
-    fetchNews();
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    return () => window.clearTimeout(timer);
   }, [search]);
+
+  const refreshNews = () =>
+    invalidateDataCache({ types: ["news", "news.latest"], tags: ["news"] });
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -106,7 +114,7 @@ export default function NewsPage() {
 
       setShowModal(false);
       toast.success(t("news.publishSuccess"), { id: toastId });
-      fetchNews();
+      await refreshNews();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : t("news.publishError");
       toast.error(msg, { id: toastId });
@@ -121,7 +129,7 @@ export default function NewsPage() {
     try {
       await deleteNews(id);
       toast.success(t("news.deleteSuccess"), { id: toastId });
-      fetchNews();
+      await refreshNews();
     } catch {
       toast.error(t("news.deleteError"), { id: toastId });
     }
@@ -271,6 +279,13 @@ export default function NewsPage() {
             className="w-full px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         </div>
+
+        <OfflineDataNotice
+          visible={newsQuery.stale}
+          cached={newsQuery.fromCache}
+          updatedAt={newsQuery.updatedAt}
+          onRetry={newsQuery.refetch}
+        />
 
         {/* Feed of Posts (Facebook Card Style) */}
         <div className="space-y-4">

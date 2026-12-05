@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
+import OfflineDataNotice from "../components/OfflineDataNotice";
 import {
   Badge,
   EmptyState,
@@ -46,6 +47,7 @@ import {
 } from "../lib/format";
 import { useI18n } from "../lib/app-i18n";
 import { useOnlineStatus } from "../lib/use-online-status";
+import { getTenantSlugSync, resolveTenantSlug } from "../lib/tenant-scope";
 import {
   enqueueAttendance,
   supersedePendingForChild,
@@ -108,6 +110,10 @@ export default function AttendancePage() {
   const [offlineQueueCount, setOfflineQueueCount] = useState(0);
   const [failedQueueCount, setFailedQueueCount] = useState(0);
   const [failedErrorMsg, setFailedErrorMsg] = useState<string | null>(null);
+  const [cacheFallback, setCacheFallback] = useState<{
+    used: boolean;
+    updatedAt: number | null;
+  }>({ used: false, updatedAt: null });
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevSyncStatusRef = useRef<SyncStatus>("idle");
@@ -119,6 +125,11 @@ export default function AttendancePage() {
   }, []);
 
   const currentUserId = useCallback(() => getStoredUser()?.id ?? "", []);
+  const resolveTenant = useCallback(
+    async (): Promise<string | undefined> =>
+      (getTenantSlugSync() ?? (await resolveTenantSlug())) ?? undefined,
+    [],
+  );
 
   // ── Connectivity listener ─────────────────────────────────────────────────
   useEffect(() => {
@@ -127,7 +138,7 @@ export default function AttendancePage() {
   }, []);
 
   // ── Overlay unsynced queue entries for selectedDate ──────────────────────
-  const refreshPendingMap = useCallback(async () => {
+  const refreshPendingMap = useCallback(async (tenantOverride?: string) => {
     const userId = currentUserId();
     if (!userId) {
       setPendingMap({});
@@ -137,7 +148,8 @@ export default function AttendancePage() {
       return;
     }
 
-    const ops = await getUnsyncedOps(userId).catch(() => []);
+    const tenantId = tenantOverride ?? (await resolveTenant());
+    const ops = await getUnsyncedOps(userId, tenantId).catch(() => []);
     const map: Record<string, QueueBadgeInfo> = {};
     for (const op of ops) {
       if (op.date === selectedDate) {
@@ -149,26 +161,30 @@ export default function AttendancePage() {
     setOfflineQueueCount(ops.length);
     setFailedQueueCount(failedOps.length);
     setFailedErrorMsg(failedOps[0]?.lastError ?? null);
-  }, [currentUserId, selectedDate]);
+  }, [currentUserId, resolveTenant, selectedDate]);
 
   // ── Load from IndexedDB (offline mode or network fallback) ───────────────
-  const loadFromOfflineCache = useCallback(async () => {
+  const loadFromOfflineCache = useCallback(async (
+    tenantOverride?: string,
+    markStaleFallback = false,
+  ) => {
     const userId = currentUserId();
     if (!userId) {
       setClasses([]);
       setChildren([]);
       setAttendanceMap({});
       setSessions([]);
-      return;
+      return false;
     }
 
+    const tenantId = tenantOverride ?? (await resolveTenant());
     const classFilter = selectedClassId !== "all" ? selectedClassId : undefined;
     const [cachedClasses, cachedChildrenData, cachedAttendanceData, unsyncedOps] =
       await Promise.all([
-        getCachedClasses(userId),
-        getCachedChildren(userId, classFilter),
-        getCachedAttendance(userId, selectedDate, classFilter),
-        getUnsyncedOps(userId),
+        getCachedClasses(userId, tenantId),
+        getCachedChildren(userId, classFilter, tenantId),
+        getCachedAttendance(userId, selectedDate, classFilter, tenantId),
+        getUnsyncedOps(userId, tenantId),
       ]);
 
     setClasses(
@@ -209,12 +225,37 @@ export default function AttendancePage() {
     setAttendanceMap(map);
     setSessions([]);
     setError(null);
-  }, [currentUserId, selectedClassId, selectedDate]);
+    const hasCache =
+      cachedChildrenData.length > 0 || cachedAttendanceData.length > 0;
+    if (markStaleFallback && hasCache) {
+      const newest = Math.max(
+        0,
+        ...cachedClasses.map((row) => row.cachedAt),
+        ...cachedChildrenData.map((row) => row.cachedAt),
+        ...cachedAttendanceData.map((row) => row.cachedAt),
+      );
+      setCacheFallback({ used: true, updatedAt: newest || null });
+    }
+    return hasCache;
+  }, [currentUserId, resolveTenant, selectedClassId, selectedDate]);
 
   // ── Load data ─────────────────────────────────────────────────────────────
   const loadData = useCallback(async () => {
     setLoading(true);
     const userId = currentUserId();
+    const tenantId = await resolveTenant();
+
+    // Cached-first: paint the last snapshot immediately (online or offline)
+    // while the network request below revalidates it.
+    let paintedFromCache = false;
+    if (userId) {
+      try {
+        paintedFromCache = await loadFromOfflineCache(tenantId);
+      } catch {
+        paintedFromCache = false;
+      }
+      if (paintedFromCache) setLoading(false);
+    }
 
     if (isOnline) {
       try {
@@ -236,7 +277,9 @@ export default function AttendancePage() {
 
         // Preserve any pending local offline marks not yet synced so an
         // immediate online reload never hides un-synced work.
-        const unsyncedOps = userId ? await getUnsyncedOps(userId).catch(() => []) : [];
+        const unsyncedOps = userId
+          ? await getUnsyncedOps(userId, tenantId).catch(() => [])
+          : [];
         for (const op of unsyncedOps) {
           if (op.date !== selectedDate) continue;
           if (classFilter && op.classId !== classFilter) continue;
@@ -246,6 +289,7 @@ export default function AttendancePage() {
         setAttendanceMap(map);
         setSessions(resSessions.data);
         setError(null);
+        setCacheFallback({ used: false, updatedAt: null });
 
         if (userId) {
           await Promise.all([
@@ -258,6 +302,7 @@ export default function AttendancePage() {
                 academicYear: cls.academicYear,
                 childrenCount: cls.childrenCount,
               })),
+              tenantId,
             ),
             cacheChildren(
               userId,
@@ -269,6 +314,7 @@ export default function AttendancePage() {
                 assignedServantName: child.assignedServant?.name ?? undefined,
               })),
               classFilter,
+              tenantId,
             ),
             cacheAttendance(
               userId,
@@ -279,12 +325,13 @@ export default function AttendancePage() {
                 status: rec.status,
               })),
               { date: selectedDate, classId: classFilter },
+              tenantId,
             ),
           ]);
         }
       } catch (err) {
         if (isNetworkFailure(err)) {
-          await loadFromOfflineCache().catch(() => {
+          await loadFromOfflineCache(tenantId, true).catch(() => {
             setError(t("attendance.loadError"));
           });
         } else {
@@ -295,7 +342,7 @@ export default function AttendancePage() {
       }
     } else {
       try {
-        await loadFromOfflineCache();
+        await loadFromOfflineCache(tenantId);
       } catch {
         setError(t("attendance.loadError"));
       } finally {
@@ -303,13 +350,14 @@ export default function AttendancePage() {
       }
     }
 
-    await refreshPendingMap();
+    await refreshPendingMap(tenantId);
   }, [
     currentUserId,
     isOnline,
     selectedClassId,
     selectedDate,
     t,
+    resolveTenant,
     loadFromOfflineCache,
     refreshPendingMap,
   ]);
@@ -363,22 +411,24 @@ export default function AttendancePage() {
     async (userId: string, classId: string, childId: string, status: Status) => {
       setSavingLocally(true);
       try {
+        const tenantId = await resolveTenant();
         await enqueueAttendance({
           operationId: uuidv4(),
           userId,
+          tenantId,
           classId,
           date: selectedDate,
           childId,
           status,
         });
         await recheckPending();
-        await refreshPendingMap();
+        await refreshPendingMap(tenantId);
         showToast(t("offline.savedOffline"));
       } finally {
         setSavingLocally(false);
       }
     },
-    [selectedDate, refreshPendingMap, showToast, t],
+    [selectedDate, resolveTenant, refreshPendingMap, showToast, t],
   );
 
   // ── Mark attendance ───────────────────────────────────────────────────────
@@ -406,19 +456,25 @@ export default function AttendancePage() {
         });
 
         if (userId) {
+          const tenantId = await resolveTenant();
           await Promise.all([
-            supersedePendingForChild(userId, classId, selectedDate, child.id),
-            cacheAttendance(userId, [
-              {
-                classId,
-                date: selectedDate,
-                childId: child.id,
-                status,
-              },
-            ]),
+            supersedePendingForChild(userId, classId, selectedDate, child.id, tenantId),
+            cacheAttendance(
+              userId,
+              [
+                {
+                  classId,
+                  date: selectedDate,
+                  childId: child.id,
+                  status,
+                },
+              ],
+              undefined,
+              tenantId,
+            ),
           ]);
           await recheckPending();
-          await refreshPendingMap();
+          await refreshPendingMap(tenantId);
         }
       } catch (err) {
         if (isNetworkFailure(err) && userId) {
@@ -480,9 +536,16 @@ export default function AttendancePage() {
             records: childIds.map((childId) => ({ childId, status: "present" as const })),
           });
           if (userId) {
+            const tenantId = await resolveTenant();
             await Promise.all(
               childIds.map((childId) =>
-                supersedePendingForChild(userId, classId, selectedDate, childId),
+                supersedePendingForChild(
+                  userId,
+                  classId,
+                  selectedDate,
+                  childId,
+                  tenantId,
+                ),
               ),
             );
           }
@@ -494,11 +557,13 @@ export default function AttendancePage() {
         if (isNetworkFailure(err) && userId) {
           setSavingLocally(true);
           try {
+            const tenantId = await resolveTenant();
             for (const [classId, childIds] of grouped) {
               for (const childId of childIds) {
                 await enqueueAttendance({
                   operationId: uuidv4(),
                   userId,
+                  tenantId,
                   classId,
                   date: selectedDate,
                   childId,
@@ -507,7 +572,7 @@ export default function AttendancePage() {
               }
             }
             await recheckPending();
-            await refreshPendingMap();
+            await refreshPendingMap(tenantId);
             showToast(t("offline.savedOffline"));
           } finally {
             setSavingLocally(false);
@@ -522,11 +587,13 @@ export default function AttendancePage() {
     } else if (userId) {
       setSavingLocally(true);
       try {
+        const tenantId = await resolveTenant();
         for (const [classId, childIds] of grouped) {
           for (const childId of childIds) {
             await enqueueAttendance({
               operationId: uuidv4(),
               userId,
+              tenantId,
               classId,
               date: selectedDate,
               childId,
@@ -535,7 +602,7 @@ export default function AttendancePage() {
           }
         }
         await recheckPending();
-        await refreshPendingMap();
+        await refreshPendingMap(tenantId);
         showToast(t("offline.savedOffline"));
       } finally {
         setSavingLocally(false);
@@ -561,7 +628,8 @@ export default function AttendancePage() {
   const handleDismissFailed = async () => {
     const userId = currentUserId();
     if (!userId) return;
-    await dismissFailedOps(userId);
+    const tenantId = await resolveTenant();
+    await dismissFailedOps(userId, tenantId);
     await recheckPending();
     await loadData();
   };
@@ -658,6 +726,13 @@ export default function AttendancePage() {
               </button>
             </>
           }
+        />
+
+        <OfflineDataNotice
+          visible={cacheFallback.used && isOnline}
+          cached={false}
+          updatedAt={cacheFallback.updatedAt}
+          onRetry={() => void loadData()}
         />
 
         {/* Failed sync banner */}

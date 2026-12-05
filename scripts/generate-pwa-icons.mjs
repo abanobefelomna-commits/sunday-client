@@ -1,45 +1,77 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import sharp from 'sharp';
+
+// Regenerates the app icon set from square master artwork.
+//
+// Usage (from the repository root):
+//   ICON_SOURCE=/path/to/icon-master.png \
+//   ICON_MASKABLE_SOURCE=/path/to/icon-master-maskable.png \
+//   node scripts/generate-pwa-icons.mjs
+//
+// The current Saint Habib Girgis masters were cropped from the original
+// portrait at (165,78) 520x520 for the standard icon and at (130,60) 560x560
+// for the maskable icon. If ICON_MASKABLE_SOURCE is omitted, ICON_SOURCE is
+// used for the maskable icon as well.
+
+const source = process.env.ICON_SOURCE;
+const maskableSource = process.env.ICON_MASKABLE_SOURCE || source;
+
+if (!source) {
+  console.error('Set ICON_SOURCE to a square master image (512x512 or larger).');
+  process.exit(1);
+}
 
 const OUT = 'public/icons';
 mkdirSync(OUT, { recursive: true });
 
-// Brand mark: white cross over an open book on the app's navy background.
-// `maskable` keeps the artwork inside the safe zone so Android can crop it.
-const artwork = (size, maskable) => {
-  const scale = size / 512;
-  const pad = maskable ? 66 : 0;
-  const inner = 512 - pad * 2;
-  const crossX = pad + inner / 2;
-  const crossW = inner * 0.085;
-  const crossH = inner * 0.52;
-  const crossY = pad + inner * 0.13;
-  const armW = inner * 0.3;
-  const armY = crossY + crossH * 0.24;
-  const bookY = pad + inner * 0.72;
-  const bookH = inner * 0.1;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#1e2a5a"/>
-  <g transform="scale(${scale})">
-    <rect x="${crossX - crossW / 2}" y="${crossY}" width="${crossW}" height="${crossH}" rx="${crossW * 0.25}" fill="#f7b733"/>
-    <rect x="${crossX - armW / 2}" y="${armY}" width="${armW}" height="${crossW}" rx="${crossW * 0.25}" fill="#f7b733"/>
-    <path d="M${pad + inner * 0.16} ${bookY} Q${crossX} ${bookY - bookH * 0.55} ${pad + inner * 0.84} ${bookY} L${pad + inner * 0.84} ${bookY + bookH} Q${crossX} ${bookY + bookH * 0.45} ${pad + inner * 0.16} ${bookY + bookH} Z" fill="#ffffff" opacity="0.94"/>
-    <rect x="${crossX - 1.5}" y="${bookY - bookH * 0.16}" width="3" height="${bookH * 1.05}" fill="#1e2a5a" opacity="0.35"/>
-  </g>
-</svg>`;
+const render = async (input, size, alpha = false) => {
+  let pipeline = sharp(input)
+    .resize(size, size, { fit: 'cover', kernel: sharp.kernel.lanczos3 })
+    .toColourspace('srgb');
+  if (alpha) pipeline = pipeline.ensureAlpha();
+  return pipeline.png({ compressionLevel: 9, adaptiveFiltering: true }).toBuffer();
 };
 
 const targets = [
-  { name: 'icon-192.png', size: 192, maskable: false },
-  { name: 'icon-512.png', size: 512, maskable: false },
-  { name: 'maskable-512.png', size: 512, maskable: true },
-  { name: 'apple-touch-icon.png', size: 180, maskable: false },
-  { name: 'favicon-32.png', size: 32, maskable: false },
+  { name: 'favicon-32.png', size: 32, input: source },
+  { name: 'icon-192.png', size: 192, input: source },
+  { name: 'icon-512.png', size: 512, input: source },
+  { name: 'apple-touch-icon.png', size: 180, input: source },
+  { name: 'maskable-512.png', size: 512, input: maskableSource },
 ];
 
 for (const target of targets) {
-  await sharp(Buffer.from(artwork(target.size, target.maskable)))
-    .png({ compressionLevel: 9 })
-    .toFile(`${OUT}/${target.name}`);
+  writeFileSync(`${OUT}/${target.name}`, await render(target.input, target.size));
   console.log('wrote', target.name);
 }
+
+function buildIco(frames) {
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(frames.length, 4);
+
+  const entries = [];
+  let offset = 6 + frames.length * 16;
+  for (const frame of frames) {
+    const entry = Buffer.alloc(16);
+    entry[0] = frame.size >= 256 ? 0 : frame.size;
+    entry[1] = frame.size >= 256 ? 0 : frame.size;
+    entry.writeUInt16LE(1, 4);
+    entry.writeUInt16LE(32, 6);
+    entry.writeUInt32LE(frame.data.length, 8);
+    entry.writeUInt32LE(offset, 12);
+    offset += frame.data.length;
+    entries.push(entry);
+  }
+
+  return Buffer.concat([header, ...entries, ...frames.map((frame) => frame.data)]);
+}
+
+const icoSizes = [16, 32, 48, 64];
+const icoFrames = [];
+for (const size of icoSizes) {
+  icoFrames.push({ size, data: await render(source, size, true) });
+}
+writeFileSync('app/favicon.ico', buildIco(icoFrames));
+console.log('wrote app/favicon.ico', icoSizes.join('/'));

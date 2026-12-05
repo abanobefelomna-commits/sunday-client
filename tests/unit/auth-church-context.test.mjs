@@ -24,7 +24,8 @@ test('loginUser goes straight to the Next.js credential endpoint', () => {
   assert.match(body, /'\/api\/auth\/login'/);
   assert.match(body, /\.\.\.\(church \? \{ church \} : \{\}\)/);
   assert.match(body, /\.\.\.\(churchCode\?\.trim\(\) \? \{ churchCode: churchCode\.trim\(\) \} : \{\}\)/);
-  assert.match(body, /setStoredUser\(data\.user\)/);
+  assert.match(body, /setStoredUser\(/);
+  assert.match(body, /church: data\.church/);
 });
 
 test('registration carries the selected church and never creates a Firebase account', () => {

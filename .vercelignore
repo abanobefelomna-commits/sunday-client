@@ -1,0 +1,9 @@
+# Never upload local secrets to a deployment
+.env
+.env.*
+.env.local
+
+# Local/build artifacts
+.vercel
+.next
+node_modules

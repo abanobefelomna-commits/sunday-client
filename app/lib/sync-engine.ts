@@ -24,6 +24,7 @@ import {
   type QueuedAttendanceOp,
 } from "./offline-db";
 import { getStoredUser, refreshAccessToken } from "./api";
+import { getTenantSlugSync, resolveTenantSlug } from "./tenant-scope";
 
 export type SyncStatus = "idle" | "syncing" | "synced" | "failed";
 
@@ -81,6 +82,15 @@ function activeUserId(): string | null {
   return getStoredUser()?.id ?? null;
 }
 
+/**
+ * Tenant scope for queue reads/writes. Resolves from the profile first and
+ * falls back to the public church context, so ops queued before the tenant was
+ * known still remain visible to the same user.
+ */
+async function activeTenantId(): Promise<string | null> {
+  return getTenantSlugSync() ?? (await resolveTenantSlug());
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -114,10 +124,14 @@ export async function recheckPending(): Promise<void> {
   }
 
   if (!_syncInProgress) {
-    await recoverStaleSyncingOps(userId).catch(() => 0);
+    const tenantId = await activeTenantId();
+    await recoverStaleSyncingOps(userId, tenantId ?? undefined).catch(() => 0);
   }
 
-  const ops = await getUnsyncedOps(userId).catch(() => [] as QueuedAttendanceOp[]);
+  const tenantId = await activeTenantId();
+  const ops = await getUnsyncedOps(userId, tenantId ?? undefined).catch(
+    () => [] as QueuedAttendanceOp[],
+  );
   if (activeUserId() !== userId) return;
   _pendingCount = ops.length;
   const failedOps = ops.filter((op) => op.syncState === "failed");
@@ -158,8 +172,9 @@ export async function syncNow(options: { includeFailed?: boolean } = {}): Promis
   let failed = 0;
 
   try {
-    await recoverStaleSyncingOps(userId);
-    const unsynced = await getUnsyncedOps(userId);
+    const tenantId = await activeTenantId();
+    await recoverStaleSyncingOps(userId, tenantId ?? undefined);
+    const unsynced = await getUnsyncedOps(userId, tenantId ?? undefined);
 
     const toSubmit = unsynced.filter((op) => {
       if (op.syncState === "pending") return true;
@@ -194,9 +209,9 @@ export async function syncNow(options: { includeFailed?: boolean } = {}): Promis
     }
 
     if (activeUserId() !== userId) return { synced: 0, failed: 0 };
-    await purgeSyncedOps(userId);
+    await purgeSyncedOps(userId, tenantId ?? undefined);
 
-    const remaining = await getUnsyncedOps(userId);
+    const remaining = await getUnsyncedOps(userId, tenantId ?? undefined);
     if (activeUserId() !== userId) return { synced: 0, failed: 0 };
     _pendingCount = remaining.length;
     const remainingFailed = remaining.filter((op) => op.syncState === "failed");

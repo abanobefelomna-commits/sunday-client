@@ -38,6 +38,12 @@ export interface NewsResponse {
   totalPages: number;
 }
 
+export interface ChurchIdentity {
+  id: string;
+  slug: string;
+  name: string;
+}
+
 export interface AuthUser {
   id: string;
   name: string;
@@ -51,6 +57,8 @@ export interface AuthUser {
   ledClassIds?: string[];
   avatar?: string | null;
   permissions?: string[];
+  /** Public church identity returned with login/refresh. */
+  church?: ChurchIdentity;
 }
 
 const PRIVILEGED_USER_ROLES = new Set(["admin", "priest"]);
@@ -275,7 +283,21 @@ export function setStoredUser(user: AuthUser): void {
   if (typeof window === 'undefined') return;
   const previous = getStoredUser();
   localStorage.removeItem('ss_token');
-  localStorage.setItem('ss_user', JSON.stringify(user));
+
+  // `/api/auth/me` does not repeat the church payload; keep the known church
+  // for the same account instead of dropping the tenant scope on refresh.
+  const nextUser: AuthUser =
+    !user.church && previous?.church && previous.id === user.id
+      ? { ...user, church: previous.church }
+      : user;
+
+  localStorage.setItem('ss_user', JSON.stringify(nextUser));
+
+  // Persist/adopt the church slug used for cache scoping. A changed church
+  // clears IndexedDB before its rows can be read under the new tenant.
+  void import('./tenant-scope')
+    .then(({ adoptTenantSlug }) => adoptTenantSlug(nextUser.church?.slug))
+    .catch(() => undefined);
 
   // If a different user logs into this browser without an explicit prior
   // logout, immediately purge any leftover offline queue/cache from the
@@ -283,6 +305,9 @@ export function setStoredUser(user: AuthUser): void {
   if (previous && previous.id && previous.id !== user.id) {
     import('./offline-db')
       .then(({ clearUserOfflineData }) => clearUserOfflineData(previous.id))
+      .catch(() => undefined);
+    import('./data-cache')
+      .then(({ clearDataCache }) => clearDataCache())
       .catch(() => undefined);
     import('./sync-engine').then(({ resetSyncState }) => resetSyncState()).catch(() => undefined);
     clearServiceWorkerCaches();
@@ -347,6 +372,12 @@ export async function clearStoredAuthAsync(): Promise<void> {
   const cleanup = Promise.all([
     import('./offline-db')
       .then(({ clearOfflineData }) => clearOfflineData())
+      .catch(() => undefined),
+    import('./data-cache')
+      .then(({ clearDataCache }) => clearDataCache())
+      .catch(() => undefined),
+    import('./tenant-scope')
+      .then(({ clearTenantScope }) => clearTenantScope())
       .catch(() => undefined),
     import('./sync-engine')
       .then(({ resetSyncState }) => resetSyncState())
@@ -419,9 +450,12 @@ export async function refreshAccessToken(): Promise<boolean> {
         if (!res.ok) return false;
         const data = (await res.json()) as {
           user?: AuthUser;
+          church?: ChurchIdentity;
         };
         if (data.user) {
-          setStoredUser(data.user);
+          setStoredUser(
+            data.church ? { ...data.user, church: data.church } : data.user,
+          );
           return true;
         }
         return false;
@@ -525,7 +559,7 @@ export interface TwoFactorChallenge {
 }
 
 export type LoginResult =
-  | { user: AuthUser }
+  | { user: AuthUser; church?: ChurchIdentity }
   | TwoFactorChallenge;
 
 export function isTwoFactorChallenge(result: LoginResult): result is TwoFactorChallenge {
@@ -565,7 +599,9 @@ export async function loginUser(
     return data;
   }
 
-  setStoredUser(data.user);
+  setStoredUser(
+    data.church ? { ...data.user, church: data.church } : data.user,
+  );
   return data;
 }
 
@@ -575,7 +611,7 @@ export interface RegistrationResult {
   email: string;
   message: string;
   user?: AuthUser;
-  church?: { id: string; slug: string; name: string };
+  church?: ChurchIdentity;
 }
 
 export async function registerUser(payload: {
@@ -596,7 +632,9 @@ export async function registerUser(payload: {
   });
 
   if (!result.requiresEmailVerification && result.user) {
-    setStoredUser(result.user);
+    setStoredUser(
+      result.church ? { ...result.user, church: result.church } : result.user,
+    );
   }
 
   return result;
@@ -606,8 +644,8 @@ export async function verifyEmail(
   email: string,
   code: string,
   churchSlug?: string,
-): Promise<{ user: AuthUser; church?: { id: string; slug: string; name: string } }> {
-  const data = await request<{ user: AuthUser }>(
+): Promise<{ user: AuthUser; church?: ChurchIdentity }> {
+  const data = await request<{ user: AuthUser; church?: ChurchIdentity }>(
     '/api/auth/verify-email',
     {
       method: 'POST',
@@ -619,7 +657,9 @@ export async function verifyEmail(
     },
   );
 
-  setStoredUser(data.user);
+  setStoredUser(
+    data.church ? { ...data.user, church: data.church } : data.user,
+  );
   return data;
 }
 
@@ -631,12 +671,12 @@ export async function verifyEmail(
 export type VerifyEmailTokenResult =
   | {
       user: AuthUser;
-      church?: { id: string; slug: string; name: string };
+      church?: ChurchIdentity;
     }
   | {
       success: true;
       alreadyVerified: true;
-      church?: { id: string; slug: string; name: string };
+      church?: ChurchIdentity;
       message: string;
     };
 
@@ -653,7 +693,9 @@ export async function verifyEmailWithToken(
   });
 
   if (!('alreadyVerified' in data)) {
-    setStoredUser(data.user);
+    setStoredUser(
+      data.church ? { ...data.user, church: data.church } : data.user,
+    );
   }
 
   return data;
@@ -778,13 +820,14 @@ export async function getNews(
   search?: string,
   page = 1,
   limit = 20,
+  signal?: AbortSignal,
 ): Promise<NewsResponse> {
   const params = new URLSearchParams();
   if (search && search.trim()) params.append('search', search.trim());
   params.append('page', String(page));
   params.append('limit', String(limit));
 
-  return request(`/api/news?${params.toString()}`, { cache: 'no-store' });
+  return request(`/api/news?${params.toString()}`, { cache: 'no-store', signal });
 }
 
 export async function createNews(
@@ -819,13 +862,17 @@ export async function deleteNews(id: string): Promise<void> {
 
 // ======================== CLASSES ========================
 
-export async function getClasses(search?: string, includeInactive = false): Promise<ClassItem[]> {
+export async function getClasses(
+  search?: string,
+  includeInactive = false,
+  signal?: AbortSignal,
+): Promise<ClassItem[]> {
   const params = new URLSearchParams();
   if (search && search.trim()) params.append('search', search.trim());
   if (includeInactive) params.append('includeInactive', 'true');
   const res = await request<ClassItem[] | { data: ClassItem[] }>(
     `/api/classes?${params.toString()}`,
-    { cache: 'no-store' },
+    { cache: 'no-store', signal },
   );
   return Array.isArray(res) ? res : res.data || [];
 }
@@ -901,6 +948,7 @@ export async function getChildren(paramsObj?: {
   grade?: string;
   page?: number;
   limit?: number;
+  signal?: AbortSignal;
 }): Promise<{ data: ChildItem[]; total: number }> {
   const params = new URLSearchParams();
   if (paramsObj?.search) params.append('search', paramsObj.search);
@@ -911,7 +959,7 @@ export async function getChildren(paramsObj?: {
 
   const res = await request<{ data: ChildItem[]; total: number } | ChildItem[]>(
     `/api/children?${params.toString()}`,
-    { cache: 'no-store' },
+    { cache: 'no-store', signal: paramsObj?.signal },
   );
 
   if (Array.isArray(res)) {
@@ -972,13 +1020,14 @@ export async function deleteChild(id: string): Promise<void> {
 export async function getServants(
   search?: string,
   classId?: string,
+  signal?: AbortSignal,
 ): Promise<{ data: ServantItem[]; total: number }> {
   const params = new URLSearchParams();
   if (search && search.trim()) params.append('search', search.trim());
   if (classId) params.append('classId', classId);
   const res = await request<{ data: ServantItem[]; total: number } | ServantItem[]>(
     `/api/servants?${params.toString()}`,
-    { cache: 'no-store' },
+    { cache: 'no-store', signal },
   );
   if (Array.isArray(res)) {
     return { data: res, total: res.length };
@@ -1055,6 +1104,7 @@ export async function bookServantVisitation(data: {
 export async function getAttendance(
   classId?: string,
   date?: string,
+  signal?: AbortSignal,
 ): Promise<AttendanceRecord[]> {
   const params = new URLSearchParams();
   if (classId) params.append('classId', classId);
@@ -1062,7 +1112,7 @@ export async function getAttendance(
 
   const res = await request<AttendanceRecord[] | { data: AttendanceRecord[] }>(
     `/api/attendance?${params.toString()}`,
-    { cache: 'no-store' },
+    { cache: 'no-store', signal },
   );
   return Array.isArray(res) ? res : res.data || [];
 }
@@ -1360,6 +1410,7 @@ export async function getFollowUps(paramsObj?: {
   overdue?: boolean;
   page?: number;
   limit?: number;
+  signal?: AbortSignal;
 }): Promise<FollowUpListResponse> {
   const params = new URLSearchParams();
   if (paramsObj?.status) params.append('status', paramsObj.status);
@@ -1370,7 +1421,10 @@ export async function getFollowUps(paramsObj?: {
   if (paramsObj?.overdue) params.append('overdue', 'true');
   if (paramsObj?.page) params.append('page', String(paramsObj.page));
   if (paramsObj?.limit) params.append('limit', String(paramsObj.limit));
-  return request(`/api/follow-ups?${params.toString()}`, { cache: 'no-store' });
+  return request(`/api/follow-ups?${params.toString()}`, {
+    cache: 'no-store',
+    signal: paramsObj?.signal,
+  });
 }
 
 export interface FollowUpActivity {
@@ -1549,12 +1603,16 @@ export async function getAnalyticsOverview(paramsObj?: {
   from?: string;
   to?: string;
   classId?: string;
+  signal?: AbortSignal;
 }): Promise<AnalyticsOverview> {
   const params = new URLSearchParams();
   if (paramsObj?.from) params.append('from', paramsObj.from);
   if (paramsObj?.to) params.append('to', paramsObj.to);
   if (paramsObj?.classId) params.append('classId', paramsObj.classId);
-  return request(`/api/analytics/overview?${params.toString()}`, { cache: 'no-store' });
+  return request(`/api/analytics/overview?${params.toString()}`, {
+    cache: 'no-store',
+    signal: paramsObj?.signal,
+  });
 }
 
 // ======================== ATTENDANCE REPORTS & SESSIONS ========================
@@ -1619,13 +1677,17 @@ export async function getAttendanceSessions(paramsObj?: {
   dateFrom?: string;
   dateTo?: string;
   limit?: number;
+  signal?: AbortSignal;
 }): Promise<{ data: AttendanceSession[]; meta: { total: number } }> {
   const params = new URLSearchParams();
   if (paramsObj?.classId) params.append('classId', paramsObj.classId);
   if (paramsObj?.dateFrom) params.append('dateFrom', paramsObj.dateFrom);
   if (paramsObj?.dateTo) params.append('dateTo', paramsObj.dateTo);
   if (paramsObj?.limit) params.append('limit', String(paramsObj.limit));
-  return request(`/api/attendance/sessions?${params.toString()}`, { cache: 'no-store' });
+  return request(`/api/attendance/sessions?${params.toString()}`, {
+    cache: 'no-store',
+    signal: paramsObj?.signal,
+  });
 }
 
 export async function createAttendanceSession(data: {

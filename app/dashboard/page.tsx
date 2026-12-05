@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
+import OfflineDataNotice from "../components/OfflineDataNotice";
 import { MotionGroup, MotionInView, MotionItem } from "../components/motion";
 import {
   Badge,
@@ -49,17 +50,76 @@ import {
   todayIso,
 } from "../lib/format";
 import { useI18n, type AppMessageKey } from "../lib/app-i18n";
+import { useCachedQuery } from "../lib/data-cache";
 
 export default function DashboardPage() {
   const { t, number, percent, locale } = useI18n();
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [analytics, setAnalytics] = useState<AnalyticsOverview | null>(null);
-  const [followUps, setFollowUps] = useState<FollowUpListResponse | null>(null);
-  const [news, setNews] = useState<NewsItem[]>([]);
-  const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [loading, setLoading] = useState(true);
   const [greeting, setGreeting] = useState("");
   const [todayLabel, setTodayLabel] = useState("");
+
+  const today = useMemo(() => todayIso(), []);
+  const from = useMemo(() => shiftIso(today, -29), [today]);
+
+  const analyticsQuery = useCachedQuery<AnalyticsOverview>({
+    type: "analytics",
+    params: { from, to: today },
+    tags: ["analytics"],
+    fetcher: (signal) => getAnalyticsOverview({ from, to: today, signal }),
+    enabled: !!user,
+  });
+  const followUpsQuery = useCachedQuery<FollowUpListResponse>({
+    type: "followUps",
+    params: { status: "active", limit: 6, overdue: false },
+    tags: ["followUps"],
+    fetcher: (signal) =>
+      getFollowUps({ status: "active", limit: 6, overdue: false, signal }),
+    enabled: !!user,
+  });
+  const newsQuery = useCachedQuery<NewsItem[]>({
+    type: "news.latest",
+    params: { page: 1, limit: 3 },
+    tags: ["news"],
+    fetcher: async (signal) => (await getNews("", 1, 3, signal)).data,
+    enabled: !!user,
+  });
+  const classesQuery = useCachedQuery<ClassItem[]>({
+    type: "classes",
+    tags: ["classes"],
+    fetcher: (signal) => getClasses(undefined, false, signal),
+    enabled: !!user,
+  });
+
+  const analytics = analyticsQuery.data ?? null;
+  const followUps = followUpsQuery.data ?? null;
+  const news = newsQuery.data ?? [];
+  const classes = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
+  const loading =
+    analyticsQuery.loading ||
+    followUpsQuery.loading ||
+    newsQuery.loading ||
+    classesQuery.loading;
+  const stale =
+    analyticsQuery.stale ||
+    followUpsQuery.stale ||
+    newsQuery.stale ||
+    classesQuery.stale;
+  const fromCache =
+    analyticsQuery.fromCache ||
+    followUpsQuery.fromCache ||
+    newsQuery.fromCache ||
+    classesQuery.fromCache;
+  const updatedAt =
+    analyticsQuery.updatedAt ??
+    followUpsQuery.updatedAt ??
+    newsQuery.updatedAt ??
+    classesQuery.updatedAt;
+  const refreshAll = () => {
+    analyticsQuery.refetch();
+    followUpsQuery.refetch();
+    newsQuery.refetch();
+    classesQuery.refetch();
+  };
 
   useEffect(() => {
     setUser(getStoredUser());
@@ -82,24 +142,6 @@ export default function DashboardPage() {
       }).format(new Date()),
     );
   }, [locale, t]);
-
-  useEffect(() => {
-    const today = todayIso();
-    const from = shiftIso(today, -29);
-
-    Promise.allSettled([
-      getAnalyticsOverview({ from, to: today }),
-      getFollowUps({ status: "active", limit: 6, overdue: false }),
-      getNews("", 1, 3),
-      getClasses(),
-    ]).then(([resAnalytics, resFollowUps, resNews, resClasses]) => {
-      if (resAnalytics.status === "fulfilled") setAnalytics(resAnalytics.value);
-      if (resFollowUps.status === "fulfilled") setFollowUps(resFollowUps.value);
-      if (resNews.status === "fulfilled") setNews(resNews.value.data);
-      if (resClasses.status === "fulfilled") setClasses(resClasses.value);
-      setLoading(false);
-    });
-  }, []);
 
   const shortDate = useMemo(
     () =>
@@ -172,6 +214,13 @@ export default function DashboardPage() {
               </Link>
             </>
           }
+        />
+
+        <OfflineDataNotice
+          visible={stale}
+          cached={fromCache}
+          updatedAt={updatedAt}
+          onRetry={refreshAll}
         />
 
         {user ? (

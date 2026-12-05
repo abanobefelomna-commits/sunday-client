@@ -14,7 +14,7 @@
  * which wipes all caches and re-precaches the shell offline fallback.
  */
 
-const VERSION = "v3";
+const VERSION = "v4";
 const SHELL_CACHE = `ss-shell-${VERSION}`;
 const PAGES_CACHE = `ss-pages-${VERSION}`;
 const ASSETS_CACHE = `ss-assets-${VERSION}`;
