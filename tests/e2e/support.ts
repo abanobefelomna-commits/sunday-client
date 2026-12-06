@@ -496,17 +496,21 @@ export async function seedSession(context: BrowserContext) {
 
 export async function seedLocalAuth(page: Page, token = TOKEN) {
   await page.addInitScript(
-    ([tokenValue, user]) => {
+    ([tokenValue, user, church]) => {
       try {
         if (window.sessionStorage.getItem("__e2e_auth_seeded")) return;
         window.sessionStorage.setItem("__e2e_auth_seeded", "1");
         window.localStorage.setItem("ss_token", tokenValue);
-        window.localStorage.setItem("ss_user", JSON.stringify(user));
+        window.localStorage.setItem(
+          "ss_user",
+          JSON.stringify({ ...user, church }),
+        );
+        window.localStorage.setItem("ss_cache_tenant", church.slug);
       } catch {
         // Storage is best-effort; tests would fail loudly if it is unavailable.
       }
     },
-    [token, USER] as const,
+    [token, USER, CHURCH] as const,
   );
 }
 

@@ -40,6 +40,7 @@ import {
 } from "../lib/api";
 import { formatDateFor, initials } from "../lib/format";
 import { useI18n } from "../lib/app-i18n";
+import { useOnlineStatus } from "../lib/use-online-status";
 import {
   invalidateDataCache,
   prefetchCachedQuery,
@@ -48,8 +49,28 @@ import {
 
 const PAGE_SIZE = 24;
 
+function toCachedChildrenResponse(
+  response: { data: ChildItem[]; total: number },
+): { data: ChildItem[]; total: number } {
+  return {
+    total: response.total,
+    data: response.data.map((child) => ({
+      id: child.id,
+      name: child.name,
+      birthDate: child.birthDate,
+      gender: child.gender,
+      parentPhone: child.parentPhone,
+      classId: child.classId,
+      class: child.class,
+      assignedServantId: child.assignedServantId,
+      assignedServant: child.assignedServant,
+    })),
+  };
+}
+
 export default function ChildrenPage() {
   const { t, locale, number } = useI18n();
+  const isOnline = useOnlineStatus();
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -104,6 +125,7 @@ export default function ChildrenPage() {
         limit: PAGE_SIZE,
         signal,
       }),
+    serializeForCache: toCachedChildrenResponse,
     enabled: !!currentUser,
   });
   const classesQuery = useCachedQuery<ClassItem[]>({
@@ -116,7 +138,7 @@ export default function ChildrenPage() {
   const children = useMemo(() => childrenQuery.data?.data ?? [], [childrenQuery.data]);
   const classes = useMemo(() => classesQuery.data ?? [], [classesQuery.data]);
   const total = childrenQuery.data?.total ?? 0;
-  const loading = childrenQuery.loading || classesQuery.loading;
+  const loading = !currentUser || childrenQuery.loading || classesQuery.loading;
   const error = childrenQuery.error ?? classesQuery.error;
 
   useEffect(() => {
@@ -151,6 +173,7 @@ export default function ChildrenPage() {
         limit: PAGE_SIZE,
       },
       tags: ["children"],
+      serializeForCache: toCachedChildrenResponse,
       fetcher: (signal) =>
         getChildren({
           search: debouncedSearch || undefined,
@@ -310,6 +333,7 @@ export default function ChildrenPage() {
         <OfflineDataNotice
           visible={childrenQuery.stale}
           cached={childrenQuery.fromCache}
+          unavailable={!childrenQuery.data || !classesQuery.data}
           updatedAt={childrenQuery.updatedAt}
           onRetry={() => {
             childrenQuery.refetch();
@@ -355,13 +379,13 @@ export default function ChildrenPage() {
             </label>
           </div>
 
-          {error || mutationError ? (
-            <div className="notice danger">{error || mutationError}</div>
+          {(isOnline ? error : null) || mutationError ? (
+            <div className="notice danger">{(isOnline ? error : null) || mutationError}</div>
           ) : null}
 
           {loading ? (
             <SkeletonRows rows={5} height={72} />
-          ) : children.length === 0 ? (
+          ) : !childrenQuery.data ? null : children.length === 0 ? (
             <EmptyState
               icon="🧒"
               title={debouncedSearch ? t("children.noResults") : t("children.noChildren")}

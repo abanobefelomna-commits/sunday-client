@@ -15,6 +15,7 @@ import {
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
 import { MotionGroup, MotionInView, MotionItem } from "../components/motion";
+import OfflineDataNotice from "../components/OfflineDataNotice";
 import {
   Badge,
   EmptyState,
@@ -34,6 +35,7 @@ import {
 } from "../lib/api";
 import { shiftIso, todayIso } from "../lib/format";
 import { useI18n, type AppMessageKey } from "../lib/app-i18n";
+import { useCachedQuery } from "../lib/data-cache";
 
 const RANGES: Array<{ key: number; labelKey: AppMessageKey }> = [
   { key: 30, labelKey: "analytics.range30" },
@@ -55,13 +57,32 @@ function parseBucket(bucket: string): Date {
 
 export default function AnalyticsPage() {
   const { t, number, percent, tag } = useI18n();
-  const [overview, setOverview] = useState<AnalyticsOverview | null>(null);
-  const [classes, setClasses] = useState<ClassItem[]>([]);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [classId, setClassId] = useState("all");
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+
+  const overviewQuery = useCachedQuery<AnalyticsOverview>({
+    type: "analytics",
+    params: { from: from || null, to: to || null, classId: classId === "all" ? null : classId },
+    enabled: !!from && !!to,
+    fetcher: (signal) =>
+      getAnalyticsOverview({
+        from,
+        to,
+        classId: classId === "all" ? undefined : classId,
+        signal,
+      }),
+  });
+  const classesQuery = useCachedQuery<ClassItem[]>({
+    type: "classes",
+    tags: ["classes"],
+    fetcher: (signal) => getClasses(undefined, false, signal),
+  });
+
+  const overview = overviewQuery.data ?? null;
+  const classes = classesQuery.data ?? [];
+  const loading = overviewQuery.loading || classesQuery.loading;
+  const error = overviewQuery.error ?? classesQuery.error;
 
   const shortDate = useMemo(
     () =>
@@ -83,27 +104,10 @@ export default function AnalyticsPage() {
     [tag],
   );
 
-  const load = useCallback(async () => {
-    if (!from || !to) return;
-    await Promise.resolve();
-    try {
-      const [resOverview, resClasses] = await Promise.all([
-        getAnalyticsOverview({
-          from,
-          to,
-          classId: classId === "all" ? undefined : classId,
-        }),
-        getClasses(),
-      ]);
-      setOverview(resOverview);
-      setClasses(resClasses);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("analytics.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [from, to, classId, t]);
+  const load = useCallback(() => {
+    overviewQuery.refetch();
+    classesQuery.refetch();
+  }, [overviewQuery.refetch, classesQuery.refetch]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -114,10 +118,6 @@ export default function AnalyticsPage() {
 
     return () => window.clearTimeout(timer);
   }, []);
-
-  useEffect(() => {
-    void Promise.resolve().then(load);
-  }, [load]);
 
   const applyRange = (days: number) => {
     setFrom(shiftIso(todayIso(), -(days - 1)));
@@ -183,6 +183,14 @@ export default function AnalyticsPage() {
             }
           />
         </MotionInView>
+
+        <OfflineDataNotice
+          visible={overviewQuery.stale || classesQuery.stale}
+          cached={overviewQuery.fromCache || classesQuery.fromCache}
+          unavailable={!overviewQuery.data || !classesQuery.data}
+          updatedAt={overviewQuery.updatedAt ?? classesQuery.updatedAt}
+          onRetry={load}
+        />
 
         <MotionInView as="section" className="surface surface-pad" ariaLabel={t("analytics.filtersAria")} delay={0.04}>
           <div className="filters" style={{ marginBottom: 0 }}>

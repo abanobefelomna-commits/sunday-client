@@ -91,6 +91,7 @@ test("entry freshness follows the configured TTL and can be checked deterministi
   assert.equal(entry.userId, USER_A.id);
   assert.equal(isEntryFresh(entry, now + 1), true);
   assert.equal(isEntryFresh(entry, entry.expiresAt), false);
+  assert.ok(entry.purgeAfter > entry.expiresAt, "expired entries remain for offline fallback");
 
   const shortLived = createCacheEntry({
     type: "news",
@@ -99,6 +100,7 @@ test("entry freshness follows the configured TTL and can be checked deterministi
     now,
   });
   assert.ok(shortLived.expiresAt < entry.expiresAt);
+  assert.equal(shortLived.purgeAfter, now + cachePolicyFor("news").retentionMs);
 });
 
 test("invalidation is scoped by tenant/user/type/tag and never wipes on an empty selector", () => {
@@ -181,6 +183,9 @@ test("offline storage scopes every store by tenant and never uses localStorage",
   const idbSrc = readFileSync(resolve(process.cwd(), "app/lib/offline-db.ts"), "utf8");
   assert.match(idbSrc, /query_cache/);
   assert.match(idbSrc, /tenantId_userId/);
+  assert.match(idbSrc, /schemaVersion/);
+  assert.match(idbSrc, /purgeAfter/);
+  assert.doesNotMatch(idbSrc, /row\.expiresAt\s*<=\s*now/);
   assert.match(idbSrc, /tenantMatches/);
   assert.match(idbSrc, /queueTenantMatches/);
   assert.match(idbSrc, /clearUserOfflineData/);

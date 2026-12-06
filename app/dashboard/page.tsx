@@ -219,6 +219,18 @@ export default function DashboardPage() {
         <OfflineDataNotice
           visible={stale}
           cached={fromCache}
+          unavailable={
+            !analyticsQuery.data ||
+            !followUpsQuery.data ||
+            !newsQuery.data ||
+            !classesQuery.data
+          }
+          error={
+            analyticsQuery.error ??
+            followUpsQuery.error ??
+            newsQuery.error ??
+            classesQuery.error
+          }
           updatedAt={updatedAt}
           onRetry={refreshAll}
         />

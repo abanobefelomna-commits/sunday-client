@@ -283,6 +283,8 @@ export default function NewsPage() {
         <OfflineDataNotice
           visible={newsQuery.stale}
           cached={newsQuery.fromCache}
+          unavailable={!newsQuery.data}
+          error={newsQuery.error}
           updatedAt={newsQuery.updatedAt}
           onRetry={newsQuery.refetch}
         />
@@ -294,7 +296,7 @@ export default function NewsPage() {
               <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-blue-500 border-t-transparent mb-2"></div>
               <p>{t("news.loading")}</p>
             </div>
-          ) : news.length > 0 ? (
+          ) : newsQuery.data === undefined ? null : news.length > 0 ? (
             news.map((item) => {
               const authorName = item.authorName || item.author?.name || t("news.authorFallback");
               const authorRole = item.authorRole || item.author?.role || "";

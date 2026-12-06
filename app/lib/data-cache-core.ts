@@ -8,6 +8,7 @@
  */
 
 export const CACHE_KEY_VERSION = "q3";
+export const DEFAULT_CACHE_RETENTION_MS = 14 * 24 * 60 * 60_000;
 
 export interface CacheIdentity {
   permissions?: string[] | null;
@@ -34,6 +35,7 @@ export interface CacheEntry<T = unknown> {
   data: T;
   updatedAt: number;
   expiresAt: number;
+  purgeAfter: number;
 }
 
 export interface CacheInvalidation {
@@ -47,28 +49,34 @@ export interface CacheInvalidation {
 
 export interface CachePolicy {
   ttlMs: number;
+  /** Maximum local retention after which even stale offline data is removed. */
+  retentionMs: number;
   persist: boolean;
 }
 
 const DEFAULT_TTL_MS = 15 * 60_000;
 
 const TYPE_POLICIES: Record<string, CachePolicy> = {
-  classes: { ttlMs: 6 * 60 * 60_000, persist: true },
-  children: { ttlMs: 30 * 60_000, persist: true },
-  servants: { ttlMs: 6 * 60 * 60_000, persist: true },
-  news: { ttlMs: 5 * 60_000, persist: true },
-  "news.latest": { ttlMs: 5 * 60_000, persist: true },
-  analytics: { ttlMs: 10 * 60_000, persist: true },
-  followUps: { ttlMs: 5 * 60_000, persist: true },
-  attendance: { ttlMs: 5 * 60_000, persist: true },
-  "attendance.sessions": { ttlMs: 10 * 60_000, persist: true },
+  classes: { ttlMs: 6 * 60 * 60_000, retentionMs: 30 * 24 * 60 * 60_000, persist: true },
+  children: { ttlMs: 30 * 60_000, retentionMs: 7 * 24 * 60 * 60_000, persist: true },
+  servants: { ttlMs: 6 * 60 * 60_000, retentionMs: 7 * 24 * 60 * 60_000, persist: true },
+  news: { ttlMs: 5 * 60_000, retentionMs: 14 * 24 * 60 * 60_000, persist: true },
+  "news.latest": { ttlMs: 5 * 60_000, retentionMs: 14 * 24 * 60 * 60_000, persist: true },
+  analytics: { ttlMs: 10 * 60_000, retentionMs: 2 * 24 * 60 * 60_000, persist: true },
+  followUps: { ttlMs: 5 * 60_000, retentionMs: 7 * 24 * 60 * 60_000, persist: true },
+  attendance: { ttlMs: 5 * 60_000, retentionMs: 7 * 24 * 60 * 60_000, persist: true },
+  "attendance.sessions": { ttlMs: 10 * 60_000, retentionMs: 7 * 24 * 60 * 60_000, persist: true },
 };
 
 /** Exposed for tests that need the exact policy without duplicating numbers. */
 export const CACHE_TYPE_POLICIES: Readonly<Record<string, CachePolicy>> = TYPE_POLICIES;
 
 export function cachePolicyFor(type: string): CachePolicy {
-  return TYPE_POLICIES[type] ?? { ttlMs: DEFAULT_TTL_MS, persist: true };
+  return TYPE_POLICIES[type] ?? {
+    ttlMs: DEFAULT_TTL_MS,
+    retentionMs: DEFAULT_CACHE_RETENTION_MS,
+    persist: true,
+  };
 }
 
 export function ttlForType(type: string): number {
@@ -174,6 +182,7 @@ export function createCacheEntry<T>(input: {
     data: input.data,
     updatedAt,
     expiresAt: updatedAt + ttlMs,
+    purgeAfter: updatedAt + cachePolicyFor(input.type).retentionMs,
   };
 }
 

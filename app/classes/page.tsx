@@ -165,6 +165,8 @@ export default function ClassesPage() {
       <OfflineDataNotice
         visible={classesQuery.stale}
         cached={classesQuery.fromCache}
+        unavailable={!classesQuery.data}
+        error={classesQuery.error}
         updatedAt={classesQuery.updatedAt}
         onRetry={classesQuery.refetch}
       />
@@ -186,6 +188,8 @@ export default function ClassesPage() {
       </MotionInView>
       {loading
         ? <div className="classes-state"><LoaderCircle className="animate-spin" /> {t("classes.loading")}</div>
+        : !classesQuery.data
+          ? null
         : classes.length === 0
           ? <div className="classes-state"><ImageIcon size={32} /><strong>{t("classes.emptyTitle")}</strong><span>{t("classes.emptyBody")}</span></div>
           : <MotionGroup as="section" className="classes-grid" amount={0.05}>

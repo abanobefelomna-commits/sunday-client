@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
+import OfflineDataNotice from "../components/OfflineDataNotice";
 import {
   Badge,
   EmptyState,
@@ -54,16 +55,20 @@ import {
   todayIso,
 } from "../lib/format";
 import { useI18n } from "../lib/app-i18n";
+import { useCachedQuery } from "../lib/data-cache";
 
 type StatusFilter = FollowUpStatus | "active" | "all";
+
+function toCachedFollowUpsResponse(response: FollowUpListResponse): FollowUpListResponse {
+  return {
+    ...response,
+    data: response.data.map((item) => ({ ...item, resolutionNotes: null })),
+  };
+}
 
 export default function FollowUpsPage() {
   const { t, locale, number } = useI18n();
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [data, setData] = useState<FollowUpListResponse | null>(null);
-  const [classes, setClasses] = useState<ClassItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -101,33 +106,47 @@ export default function FollowUpsPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const load = useCallback(async () => {
-    try {
-      const [resCases, resClasses] = await Promise.all([
-        getFollowUps({
-          status: status === "all" ? undefined : status,
-          classId: classId === "all" ? undefined : classId,
-          priority: priority === "all" ? undefined : priority,
-          search: debounced || undefined,
-          overdue,
-          page,
-          limit: 20,
-        }),
-        getClasses(),
-      ]);
-      setData(resCases);
-      setClasses(resClasses);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("followUps.loadError"));
-    } finally {
-      setLoading(false);
-    }
-  }, [status, classId, priority, debounced, overdue, page]);
+  const followUpsQuery = useCachedQuery<FollowUpListResponse>({
+    type: "followUps",
+    params: {
+      status: status === "all" ? null : status,
+      classId: classId === "all" ? null : classId,
+      priority: priority === "all" ? null : priority,
+      search: debounced || null,
+      overdue,
+      page,
+      limit: 20,
+    },
+    tags: ["followUps"],
+    enabled: !!user,
+    serializeForCache: toCachedFollowUpsResponse,
+    fetcher: (signal) =>
+      getFollowUps({
+        status: status === "all" ? undefined : status,
+        classId: classId === "all" ? undefined : classId,
+        priority: priority === "all" ? undefined : priority,
+        search: debounced || undefined,
+        overdue,
+        page,
+        limit: 20,
+        signal,
+      }),
+  });
+  const classesQuery = useCachedQuery<ClassItem[]>({
+    type: "classes",
+    tags: ["classes"],
+    enabled: !!user,
+    fetcher: (signal) => getClasses(undefined, false, signal),
+  });
+  const data = followUpsQuery.data ?? null;
+  const classes = classesQuery.data ?? [];
+  const loading = !user || followUpsQuery.loading || classesQuery.loading;
+  const error = followUpsQuery.error ?? classesQuery.error;
 
-  useEffect(() => {
-    load();
-  }, [load]);
+  const load = useCallback(() => {
+    followUpsQuery.refetch();
+    classesQuery.refetch();
+  }, [followUpsQuery.refetch, classesQuery.refetch]);
 
   const summary = data?.meta.summary ?? { open: 0, inProgress: 0, overdue: 0, resolved: 0, total: 0 };
   const totalPages = data?.meta.totalPages ?? 1;
@@ -196,6 +215,14 @@ export default function FollowUpsPage() {
               </button>
             </>
           }
+        />
+
+        <OfflineDataNotice
+          visible={followUpsQuery.stale || classesQuery.stale}
+          cached={followUpsQuery.fromCache || classesQuery.fromCache}
+          unavailable={!followUpsQuery.data || !classesQuery.data}
+          updatedAt={followUpsQuery.updatedAt ?? classesQuery.updatedAt}
+          onRetry={load}
         />
 
         <section className="kpi-grid" aria-label={t("followUps.summaryAria")}>
@@ -334,7 +361,7 @@ export default function FollowUpsPage() {
 
           {loading ? (
             <SkeletonRows rows={6} height={90} />
-          ) : cases.length === 0 ? (
+          ) : !followUpsQuery.data ? null : cases.length === 0 ? (
             <EmptyState
               icon={<HeartHandshake className="h-5 w-5" />}
               title={t("followUps.noResults")}

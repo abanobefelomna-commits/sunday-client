@@ -1,3 +1,5 @@
+import { cachePolicyFor, DEFAULT_CACHE_RETENTION_MS } from "./data-cache-core";
+
 /**
  * Offline database layer — IndexedDB via a minimal typed wrapper (v2).
  *
@@ -53,24 +55,32 @@ export interface CachedClass {
   key?: string;
   userId?: string;
   tenantId?: string;
+  schemaVersion: number;
   id: string;
   name: string;
   grade: string;
   academicYear: string;
   childrenCount?: number;
   cachedAt: number;
+  updatedAt: number;
+  expiresAt: number;
+  purgeAfter: number;
 }
 
 export interface CachedChild {
   key?: string;
   userId?: string;
   tenantId?: string;
+  schemaVersion: number;
   id: string;
   name: string;
   classId: string | null;
   className?: string;
   assignedServantName?: string;
   cachedAt: number;
+  updatedAt: number;
+  expiresAt: number;
+  purgeAfter: number;
 }
 
 export interface CachedAttendanceEntry {
@@ -78,11 +88,15 @@ export interface CachedAttendanceEntry {
   key: string;
   userId?: string;
   tenantId?: string;
+  schemaVersion: number;
   classId: string;
   date: string;
   childId: string;
   status: AttendanceStatus;
   cachedAt: number;
+  updatedAt: number;
+  expiresAt: number;
+  purgeAfter: number;
 }
 
 /**
@@ -93,19 +107,27 @@ export interface PersistedQueryEntry {
   key: string;
   tenantId: string;
   userId: string;
+  /** Shape version for forward-safe reads from IndexedDB. */
+  schemaVersion: number;
   type: string;
   tags: string[];
   data: unknown;
   updatedAt: number;
+  /** Freshness deadline; expired entries remain available as stale fallback. */
   expiresAt: number;
+  /** Hard local-retention deadline; this is separate from freshness. */
+  purgeAfter: number;
 }
+
+export const QUERY_CACHE_SCHEMA_VERSION = 2;
+const OFFLINE_ROW_SCHEMA_VERSION = 1;
 
 // ---------------------------------------------------------------------------
 // DB bootstrap & schema migration
 // ---------------------------------------------------------------------------
 
 const DB_NAME = "sunday-school-offline";
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 const ALL_STORES = [
   "attendance_queue",
   "cached_classes",
@@ -183,6 +205,67 @@ function openDb(): Promise<IDBDatabase> {
         store.createIndex("userId", "userId");
         store.createIndex("tenantId_userId", ["tenantId", "userId"]);
         store.createIndex("expiresAt", "expiresAt");
+        store.createIndex("purgeAfter", "purgeAfter");
+      }
+
+      if (oldVersion < 4) {
+        const queryStore = req.transaction?.objectStore("query_cache");
+        if (queryStore && !queryStore.indexNames.contains("purgeAfter")) {
+          queryStore.createIndex("purgeAfter", "purgeAfter");
+        }
+        if (queryStore) {
+          const cursorRequest = queryStore.openCursor();
+          cursorRequest.onsuccess = () => {
+            const cursor = cursorRequest.result;
+            if (!cursor) return;
+            const row = cursor.value as Partial<PersistedQueryEntry>;
+            const updatedAt = Number.isFinite(row.updatedAt) ? Number(row.updatedAt) : Date.now();
+            const retentionMs = row.type
+              ? cachePolicyFor(row.type).retentionMs
+              : DEFAULT_CACHE_RETENTION_MS;
+            cursor.update({
+              ...row,
+              schemaVersion: QUERY_CACHE_SCHEMA_VERSION,
+              updatedAt,
+              expiresAt: Number.isFinite(row.expiresAt)
+                ? Number(row.expiresAt)
+                : updatedAt,
+              purgeAfter: Number.isFinite(row.purgeAfter)
+                ? Number(row.purgeAfter)
+                : updatedAt + retentionMs,
+            });
+            cursor.continue();
+          };
+        }
+
+        const legacyCachePolicies = [
+          ["cached_classes", "classes"],
+          ["cached_children", "children"],
+          ["cached_attendance", "attendance"],
+        ] as const;
+        for (const [storeName, type] of legacyCachePolicies) {
+          if (!db.objectStoreNames.contains(storeName)) continue;
+          const store = req.transaction?.objectStore(storeName);
+          if (!store) continue;
+          const cursorRequest = store.openCursor();
+          cursorRequest.onsuccess = () => {
+            const cursor = cursorRequest.result;
+            if (!cursor) return;
+            const row = cursor.value as Record<string, unknown>;
+            const updatedAt = Number.isFinite(row.cachedAt) ? Number(row.cachedAt) : Date.now();
+            const policy = cachePolicyFor(type);
+            cursor.update({
+              ...row,
+              schemaVersion: OFFLINE_ROW_SCHEMA_VERSION,
+              updatedAt,
+              // Existing records are stale after migration, but can still serve
+              // offline until their type-specific retention deadline.
+              expiresAt: updatedAt,
+              purgeAfter: updatedAt + policy.retentionMs,
+            });
+            cursor.continue();
+          };
+        }
       }
     };
 
@@ -272,6 +355,32 @@ function cacheRowKey(
   ...parts: string[]
 ): string {
   return [tenantId ?? "", userId, ...parts].join(":");
+}
+
+type CachedRecordInput<T> = Omit<
+  T,
+  "key" | "userId" | "tenantId" | "cachedAt" | "schemaVersion" | "updatedAt" | "expiresAt" | "purgeAfter"
+> & { cachedAt?: number };
+
+function offlineCacheMetadata(type: string, updatedAt: number) {
+  const policy = cachePolicyFor(type);
+  return {
+    schemaVersion: OFFLINE_ROW_SCHEMA_VERSION,
+    updatedAt,
+    expiresAt: updatedAt + policy.ttlMs,
+    purgeAfter: updatedAt + policy.retentionMs,
+  };
+}
+
+function offlineCacheRowRetained(
+  row: { schemaVersion?: number; purgeAfter?: number },
+  now = Date.now(),
+): boolean {
+  return (
+    row.schemaVersion === OFFLINE_ROW_SCHEMA_VERSION &&
+    Number.isFinite(row.purgeAfter) &&
+    Number(row.purgeAfter) > now
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -463,10 +572,10 @@ export async function pendingCount(userId: string, tenantId?: string): Promise<n
 
 export async function cacheClasses(
   userId: string,
-  classes: Array<Omit<CachedClass, "key" | "userId" | "cachedAt"> & { cachedAt?: number }>,
+  classes: Array<CachedRecordInput<CachedClass>>,
   tenantId?: string,
 ): Promise<void> {
-  if (!userId) return;
+  if (!userId || !tenantId) return;
   const db = await openDb();
   const tx = db.transaction("cached_classes", "readwrite");
   const store = tx.objectStore("cached_classes");
@@ -477,9 +586,11 @@ export async function cacheClasses(
     }
   }
   const now = Date.now();
+  const metadata = offlineCacheMetadata("classes", now);
   for (const cls of classes) {
     store.put({
       ...cls,
+      ...metadata,
       userId,
       ...(tenantId ? { tenantId } : {}),
       key: cacheRowKey(tenantId, userId, cls.id),
@@ -498,7 +609,9 @@ export async function getCachedClasses(
   const tx = db.transaction("cached_classes", "readonly");
   const store = tx.objectStore("cached_classes");
   const rows = await idbRequest<CachedClass[]>(store.index("userId").getAll(userId));
-  return rows.filter((row) => tenantMatches(row.tenantId, tenantId));
+  return rows.filter(
+    (row) => tenantMatches(row.tenantId, tenantId) && offlineCacheRowRetained(row),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -507,11 +620,11 @@ export async function getCachedClasses(
 
 export async function cacheChildren(
   userId: string,
-  children: Array<Omit<CachedChild, "key" | "userId" | "cachedAt"> & { cachedAt?: number }>,
+  children: Array<CachedRecordInput<CachedChild>>,
   scopedClassId?: string,
   tenantId?: string,
 ): Promise<void> {
-  if (!userId) return;
+  if (!userId || !tenantId) return;
   const db = await openDb();
   const tx = db.transaction("cached_children", "readwrite");
   const store = tx.objectStore("cached_children");
@@ -529,9 +642,11 @@ export async function cacheChildren(
   }
 
   const now = Date.now();
+  const metadata = offlineCacheMetadata("children", now);
   for (const child of children) {
     store.put({
       ...child,
+      ...metadata,
       userId,
       ...(tenantId ? { tenantId } : {}),
       key: cacheRowKey(tenantId, userId, child.id),
@@ -554,7 +669,9 @@ export async function getCachedChildren(
   const rows = classId
     ? await idbRequest<CachedChild[]>(store.index("userId_classId").getAll([userId, classId]))
     : await idbRequest<CachedChild[]>(store.index("userId").getAll(userId));
-  return rows.filter((row) => tenantMatches(row.tenantId, tenantId));
+  return rows.filter(
+    (row) => tenantMatches(row.tenantId, tenantId) && offlineCacheRowRetained(row),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -563,11 +680,11 @@ export async function getCachedChildren(
 
 export async function cacheAttendance(
   userId: string,
-  entries: Array<Omit<CachedAttendanceEntry, "key" | "userId" | "cachedAt"> & { cachedAt?: number }>,
+  entries: Array<CachedRecordInput<CachedAttendanceEntry>>,
   scope?: { date: string; classId?: string },
   tenantId?: string,
 ): Promise<void> {
-  if (!userId) return;
+  if (!userId || !tenantId) return;
   const db = await openDb();
   const tx = db.transaction("cached_attendance", "readwrite");
   const store = tx.objectStore("cached_attendance");
@@ -588,9 +705,11 @@ export async function cacheAttendance(
   }
 
   const now = Date.now();
+  const metadata = offlineCacheMetadata("attendance", now);
   for (const entry of entries) {
     store.put({
       ...entry,
+      ...metadata,
       userId,
       ...(tenantId ? { tenantId } : {}),
       key: cacheRowKey(tenantId, userId, entry.classId, entry.date, entry.childId),
@@ -618,7 +737,9 @@ export async function getCachedAttendance(
     : await idbRequest<CachedAttendanceEntry[]>(
         store.index("userId_date").getAll([userId, date]),
       );
-  return rows.filter((row) => tenantMatches(row.tenantId, tenantId));
+  return rows.filter(
+    (row) => tenantMatches(row.tenantId, tenantId) && offlineCacheRowRetained(row),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -674,7 +795,10 @@ export async function putCachedQueryEntry(entry: PersistedQueryEntry): Promise<v
   if (!entry.key || !entry.tenantId || !entry.userId) return;
   const db = await openDb();
   const tx = db.transaction("query_cache", "readwrite");
-  tx.objectStore("query_cache").put(entry);
+  tx.objectStore("query_cache").put({
+    ...entry,
+    schemaVersion: QUERY_CACHE_SCHEMA_VERSION,
+  });
   await txComplete(tx);
 }
 
@@ -729,7 +853,9 @@ export async function purgeExpiredQueryEntries(now = Date.now()): Promise<number
   const rows = await idbRequest<PersistedQueryEntry[]>(store.getAll());
   let deleted = 0;
   for (const row of rows) {
-    if (row.expiresAt <= now) {
+    // `expiresAt` controls freshness only. Retain stale data for offline reads
+    // until the explicit hard-retention deadline.
+    if (!Number.isFinite(row.purgeAfter) || row.purgeAfter <= now) {
       store.delete(row.key);
       deleted += 1;
     }

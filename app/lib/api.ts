@@ -292,6 +292,7 @@ export function setStoredUser(user: AuthUser): void {
       : user;
 
   localStorage.setItem('ss_user', JSON.stringify(nextUser));
+  window.dispatchEvent(new Event('ss:identity-change'));
 
   // Persist/adopt the church slug used for cache scoping. A changed church
   // clears IndexedDB before its rows can be read under the new tenant.
@@ -368,6 +369,7 @@ export async function clearStoredAuthAsync(): Promise<void> {
   if (typeof window === 'undefined') return;
   localStorage.removeItem('ss_token');
   localStorage.removeItem('ss_user');
+  window.dispatchEvent(new Event('ss:identity-change'));
 
   const cleanup = Promise.all([
     import('./offline-db')

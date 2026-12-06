@@ -14,6 +14,10 @@ interface OfflineDataNoticeProps {
   visible: boolean;
   /** Data came from cache; shown automatically while offline. */
   cached?: boolean;
+  /** At least one required query has no offline copy. */
+  unavailable?: boolean;
+  /** Network failure when no saved copy can be rendered. */
+  error?: string | null;
   updatedAt?: number | null;
   onRetry?: () => void;
 }
@@ -21,13 +25,17 @@ interface OfflineDataNoticeProps {
 export default function OfflineDataNotice({
   visible,
   cached = false,
+  unavailable = false,
+  error = null,
   updatedAt,
   onRetry,
 }: OfflineDataNoticeProps) {
   const { t, locale } = useI18n();
   const isOnline = useOnlineStatus();
 
-  if (!visible && !(cached && !isOnline)) return null;
+  const showUnavailable = unavailable && !isOnline;
+  const showError = Boolean(error && isOnline);
+  if (!visible && !(cached && !isOnline) && !showUnavailable && !showError) return null;
 
   const time = updatedAt
     ? new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-US", {
@@ -44,13 +52,25 @@ export default function OfflineDataNotice({
     >
       <CloudOff className="h-4 w-4 shrink-0" aria-hidden="true" />
       <div className="min-w-0 flex-1">
-        <b className="block">{t("offline.cached.title")}</b>
+        <b className="block">
+          {showUnavailable
+            ? t("offline.cacheMiss.title")
+            : showError
+              ? t("offline.cacheMiss.errorTitle")
+              : t("offline.cached.title")}
+        </b>
         <span>
-          {isOnline ? t("offline.cached.online") : t("offline.cached.offline")}
-          {time ? ` ${t("offline.cached.time", { time })}` : ""}
+          {showUnavailable
+            ? t("offline.cacheMiss.body")
+            : showError
+              ? error
+              : isOnline
+                ? t("offline.cached.online")
+                : t("offline.cached.offline")}
+          {!showUnavailable && time ? ` ${t("offline.cached.time", { time })}` : ""}
         </span>
       </div>
-      {onRetry ? (
+      {onRetry && isOnline ? (
         <button type="button" className="btn ghost sm" onClick={onRetry}>
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           {t("offline.cached.retry")}

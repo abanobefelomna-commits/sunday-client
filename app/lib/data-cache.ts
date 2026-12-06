@@ -36,6 +36,7 @@ import {
   getCachedQueryEntry,
   purgeExpiredQueryEntries,
   putCachedQueryEntry,
+  QUERY_CACHE_SCHEMA_VERSION,
   type PersistedQueryEntry,
 } from "./offline-db";
 import { getTenantSlugSync, resolveTenantSlug } from "./tenant-scope";
@@ -51,6 +52,8 @@ export interface UseCachedQueryOptions<T> {
   ttlMs?: number;
   enabled?: boolean;
   persist?: boolean;
+  /** Optional projection used only for IndexedDB, to avoid persisting fields the page does not need offline. */
+  serializeForCache?: (data: T) => unknown;
   revalidateOnFocus?: boolean;
 }
 
@@ -88,6 +91,8 @@ interface InflightEntry {
 const inflight = new Map<string, InflightEntry>();
 const invalidationListeners = new Set<(invalidation: CacheInvalidation) => void>();
 const FOCUS_REVALIDATE_AFTER_MS = 30_000;
+const IDB_OPERATION_TIMEOUT_MS = 3_000;
+const REQUEST_TIMEOUT_MS = 15_000;
 
 let purgeStarted = false;
 
@@ -116,8 +121,29 @@ function isAbortError(error: unknown): boolean {
   );
 }
 
+function isBrowserOnline(): boolean {
+  return typeof navigator === "undefined" || navigator.onLine;
+}
+
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+async function withIdbTimeout<T>(operation: Promise<T>): Promise<T> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_resolve, reject) => {
+        timeoutId = setTimeout(
+          () => reject(new Error("IndexedDB operation timed out")),
+          IDB_OPERATION_TIMEOUT_MS,
+        );
+      }),
+    ]);
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
+  }
 }
 
 /**
@@ -131,12 +157,23 @@ function acquire<T>(
   let entry = inflight.get(key);
   if (!entry) {
     const controller = new AbortController();
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
     const created: InflightEntry = {
       controller,
       refs: 0,
       promise: Promise.resolve(),
     };
-    created.promise = fetcher(controller.signal).finally(() => {
+    const timeout = new Promise<never>((_resolve, reject) => {
+      timeoutId = setTimeout(() => {
+        controller.abort();
+        reject(new Error("Request timed out"));
+      }, REQUEST_TIMEOUT_MS);
+    });
+    created.promise = Promise.race([
+      Promise.resolve().then(() => fetcher(controller.signal)),
+      timeout,
+    ]).finally(() => {
+      if (timeoutId) clearTimeout(timeoutId);
       if (inflight.get(key) === created) inflight.delete(key);
     });
     entry = created;
@@ -165,10 +202,16 @@ async function readPersistedEntry<T>(
   scope: CacheScope,
 ): Promise<CacheEntry<T> | undefined> {
   if (!scope.tenantId || !scope.userId) return undefined;
-  const row = await getCachedQueryEntry(key);
+  const row = await withIdbTimeout(getCachedQueryEntry(key));
   if (!row) return undefined;
   // Defensive check in addition to the key itself.
-  if (row.tenantId !== scope.tenantId || row.userId !== scope.userId) {
+  if (
+    row.tenantId !== scope.tenantId ||
+    row.userId !== scope.userId ||
+    row.schemaVersion !== QUERY_CACHE_SCHEMA_VERSION ||
+    !Number.isFinite(row.purgeAfter) ||
+    row.purgeAfter <= Date.now()
+  ) {
     return undefined;
   }
   return {
@@ -180,27 +223,42 @@ async function readPersistedEntry<T>(
     data: row.data as T,
     updatedAt: row.updatedAt,
     expiresAt: row.expiresAt,
+    purgeAfter: row.purgeAfter,
   };
 }
 
-function toPersistedEntry(entry: CacheEntry, scope: CacheScope): PersistedQueryEntry | null {
+function toPersistedEntry(
+  entry: CacheEntry,
+  scope: CacheScope,
+  data: unknown = entry.data,
+): PersistedQueryEntry | null {
   if (!scope.tenantId || !scope.userId) return null;
   return {
     key: entry.key,
     tenantId: scope.tenantId,
     userId: scope.userId,
+    schemaVersion: QUERY_CACHE_SCHEMA_VERSION,
     type: entry.type,
     tags: entry.tags,
-    data: entry.data,
+    data,
     updatedAt: entry.updatedAt,
     expiresAt: entry.expiresAt,
+    purgeAfter: entry.purgeAfter,
   };
 }
 
-function persistEntry(entry: CacheEntry, scope: CacheScope): void {
-  const row = toPersistedEntry(entry, scope);
+async function persistEntry(
+  entry: CacheEntry,
+  scope: CacheScope,
+  data: unknown = entry.data,
+): Promise<void> {
+  const row = toPersistedEntry(entry, scope, data);
   if (!row) return;
-  void putCachedQueryEntry(row).catch(() => undefined);
+  try {
+    await withIdbTimeout(putCachedQueryEntry(row));
+  } catch {
+    // The API result remains usable if browser storage is unavailable or full.
+  }
 }
 
 export function useCachedQuery<T>(options: UseCachedQueryOptions<T>): CachedQueryResult<T> {
@@ -211,6 +269,7 @@ export function useCachedQuery<T>(options: UseCachedQueryOptions<T>): CachedQuer
     ttlMs,
     enabled = true,
     persist = true,
+    serializeForCache,
     revalidateOnFocus = true,
   } = options;
 
@@ -260,13 +319,20 @@ export function useCachedQuery<T>(options: UseCachedQueryOptions<T>): CachedQuer
   // Pick up login/logout/user switches made in another tab.
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== "ss_user" && event.key !== "ss_cache_tenant") return;
+    const syncScope = () => {
       const next = readScope();
       setScope((previous) => (sameScope(previous, next) ? previous : next));
     };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== "ss_user" && event.key !== "ss_cache_tenant") return;
+      syncScope();
+    };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    window.addEventListener("ss:identity-change", syncScope);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("ss:identity-change", syncScope);
+    };
   }, []);
 
   const key = buildCacheKey({ type, params, scope });
@@ -291,7 +357,7 @@ export function useCachedQuery<T>(options: UseCachedQueryOptions<T>): CachedQuer
       });
     }
 
-    const applyNetworkSuccess = (data: T) => {
+    const applyNetworkSuccess = async (data: T) => {
       const entry = createCacheEntry<T>({
         type,
         params,
@@ -303,8 +369,15 @@ export function useCachedQuery<T>(options: UseCachedQueryOptions<T>): CachedQuer
       });
       writeMemoryEntry(entry);
       if (persist && cachePolicyFor(type).persist) {
-        persistEntry(entry, scope);
+        let cachedData: unknown = data;
+        try {
+          if (serializeForCache) cachedData = serializeForCache(data);
+        } catch {
+          cachedData = undefined;
+        }
+        if (cachedData !== undefined) await persistEntry(entry, scope, cachedData);
       }
+      if (cancelled) return;
       lastFetchRef.current = Date.now();
       setState({
         key,
@@ -320,11 +393,11 @@ export function useCachedQuery<T>(options: UseCachedQueryOptions<T>): CachedQuer
 
     const applyNetworkFailure = (error: unknown) => {
       setState((previous) => {
-        const hasData = previous.data !== undefined;
+        const hasData = previous.key === key && previous.data !== undefined;
         return {
           ...previous,
           key,
-          loading: !hasData,
+          loading: false,
           refreshing: false,
           fromCache: hasData,
           stale: hasData,
@@ -343,7 +416,7 @@ export function useCachedQuery<T>(options: UseCachedQueryOptions<T>): CachedQuer
       try {
         const data = await shared.promise;
         if (cancelled) return;
-        applyNetworkSuccess(data);
+        await applyNetworkSuccess(data);
       } catch (error) {
         if (cancelled || isAbortError(error)) return;
         applyNetworkFailure(error);
@@ -354,8 +427,16 @@ export function useCachedQuery<T>(options: UseCachedQueryOptions<T>): CachedQuer
 
     const run = async () => {
       const now = Date.now();
-
-      const cached = readMemoryEntry<T>(key) ?? (await readPersistedEntry<T>(key, scope));
+      let cached = readMemoryEntry<T>(key);
+      if (cached && cached.purgeAfter <= now) cached = undefined;
+      if (!cached) {
+        try {
+          cached = await readPersistedEntry<T>(key, scope);
+        } catch {
+          // IndexedDB is an optional persistence tier; it must not block an API read.
+          cached = undefined;
+        }
+      }
 
       if (cancelled) return;
 
@@ -363,17 +444,18 @@ export function useCachedQuery<T>(options: UseCachedQueryOptions<T>): CachedQuer
         // A persisted row is promoted into the memory tier.
         if (!readMemoryEntry<T>(key)) writeMemoryEntry(cached);
         const fresh = isEntryFresh(cached, now);
+        const online = isBrowserOnline();
         setState({
           key,
           data: cached.data,
           error: null,
           loading: false,
-          refreshing: !fresh,
+          refreshing: online,
           fromCache: true,
           stale: !fresh,
           updatedAt: cached.updatedAt,
         });
-        if (fresh) {
+        if (!online) {
           lastFetchRef.current = cached.updatedAt;
           return;
         }
@@ -400,6 +482,17 @@ export function useCachedQuery<T>(options: UseCachedQueryOptions<T>): CachedQuer
         );
       }
 
+      if (!isBrowserOnline()) {
+        setState((previous) => ({
+          ...previous,
+          key,
+          loading: false,
+          refreshing: false,
+          error: null,
+        }));
+        return;
+      }
+
       await fetchFromNetwork();
     };
 
@@ -411,7 +504,7 @@ export function useCachedQuery<T>(options: UseCachedQueryOptions<T>): CachedQuer
     };
     // `key` captures type, params, tenant, user, and permission fingerprint.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, enabled, revision, persist, tagsKey, ttlMs]);
+  }, [key, enabled, revision, persist, tagsKey, ttlMs, serializeForCache]);
 
   // Revalidate when the tab becomes visible again or the network returns.
   useEffect(() => {
@@ -456,14 +549,18 @@ export function useCachedQuery<T>(options: UseCachedQueryOptions<T>): CachedQuer
     setRevision((value) => value + 1);
   }, []);
 
+  // Effects run after render. Do not expose the previous query's result during
+  // the render where its user, tenant, permissions, or parameters just changed.
+  const stateMatchesKey = state.key === key;
+
   return {
-    data: state.data,
-    error: state.error,
-    loading: enabled ? state.loading : false,
-    refreshing: enabled ? state.refreshing : false,
-    fromCache: state.fromCache,
-    stale: state.stale,
-    updatedAt: state.updatedAt,
+    data: stateMatchesKey ? state.data : undefined,
+    error: stateMatchesKey ? state.error : null,
+    loading: enabled ? !stateMatchesKey || state.loading : false,
+    refreshing: enabled && stateMatchesKey ? state.refreshing : false,
+    fromCache: stateMatchesKey && state.fromCache,
+    stale: stateMatchesKey && state.stale,
+    updatedAt: stateMatchesKey ? state.updatedAt : null,
     refetch,
   };
 }
@@ -506,7 +603,9 @@ export async function prefetchCachedQuery<T>(options: {
   tags?: string[];
   ttlMs?: number;
   persist?: boolean;
+  serializeForCache?: (data: T) => unknown;
 }): Promise<void> {
+  if (!isBrowserOnline()) return;
   const baseScope = readScope();
   if (!baseScope.userId) return;
 
@@ -522,7 +621,14 @@ export async function prefetchCachedQuery<T>(options: {
     params: options.params,
     scope,
   });
-  const cached = readMemoryEntry<T>(key) ?? (await readPersistedEntry<T>(key, scope));
+  let cached = readMemoryEntry<T>(key);
+  if (!cached || cached.purgeAfter <= Date.now()) {
+    try {
+      cached = await readPersistedEntry<T>(key, scope);
+    } catch {
+      cached = undefined;
+    }
+  }
   if (cached && isEntryFresh(cached)) return;
 
   const shared = acquire<T>(key, options.fetcher);
@@ -538,7 +644,10 @@ export async function prefetchCachedQuery<T>(options: {
     });
     writeMemoryEntry(entry);
     if (options.persist !== false && cachePolicyFor(options.type).persist) {
-      persistEntry(entry, scope);
+      const cachedData = options.serializeForCache
+        ? options.serializeForCache(data)
+        : data;
+      await persistEntry(entry, scope, cachedData);
     }
   } catch {
     // Prefetch is best-effort; the next hook mount retries.

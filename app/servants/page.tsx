@@ -377,6 +377,8 @@ export default function ServantsPage() {
         <OfflineDataNotice
           visible={servantsQuery.stale}
           cached={servantsQuery.fromCache}
+          unavailable={!servantsQuery.data || !classesQuery.data}
+          error={servantsQuery.error ?? classesQuery.error}
           updatedAt={servantsQuery.updatedAt}
           onRetry={() => {
             servantsQuery.refetch();
@@ -417,7 +419,7 @@ export default function ServantsPage() {
         <div className="lst">
           {loading ? (
             <div className="text-center py-10 text-slate-400">{t("servants.loading")}</div>
-          ) : servants.length > 0 ? (
+          ) : servantsQuery.data === undefined ? null : servants.length > 0 ? (
             servants.map((s) => {
               const color = ROLE_COLORS[s.role] || "#3b6ff5";
               const hasAvatar = !!s.avatar;
