@@ -27,6 +27,7 @@ import {
   issueLoginCode,
   verifyLoginCode,
 } from '@/src/server/login-two-factor';
+import { userLocaleColumnAvailable } from '@/src/server/user-locale';
 
 export async function POST(req: Request) {
   const originError = requireSameOrigin(req);
@@ -111,6 +112,7 @@ export async function POST(req: Request) {
   return withResolvedTenant(req, explicitSlug, async (_req, tenant) => {
     try {
       const isEmail = identifier.includes('@');
+      const hasLocale = await userLocaleColumnAvailable();
       const user = await queryOne<{
         id: string;
         name: string;
@@ -122,11 +124,12 @@ export async function POST(req: Request) {
         password: string;
         isActive: boolean;
         emailVerified: boolean;
+        locale?: 'ar' | 'en' | null;
       }>(
         isEmail
-          ? `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive", "emailVerified"
+          ? `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive", "emailVerified"${hasLocale ? ', "locale"' : ''}
              FROM "users" WHERE lower("email") = $1 LIMIT 1`
-          : `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive", "emailVerified"
+          : `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive", "emailVerified"${hasLocale ? ', "locale"' : ''}
              FROM "users" WHERE "phone" = $1 LIMIT 1`,
         [identifier],
       );

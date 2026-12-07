@@ -61,7 +61,7 @@ function PublicHeader({
       <div className={"ps-headerInner"}>
         <Link className={"ps-brand"} href="/" aria-label={messages.name} onClick={closeMenu}>
           <span className={"ps-brandMark"} aria-hidden="true"><Church size={23} strokeWidth={2.1} /></span>
-          <span>{messages.name}<small>Sunday School</small></span>
+          <span>{messages.name}<small>Sunday for Coptic Orthodox Churches</small></span>
         </Link>
 
         <button
@@ -171,7 +171,7 @@ function PublicFooter({ messages }: { messages: LandingMessages }) {
       <div className={"ps-footerMain"}>
         <Link href="/" className={"ps-brand"}>
           <span className={"ps-brandMark"} aria-hidden="true"><Church size={23} /></span>
-          <span>{messages.name}<small>Sunday School</small></span>
+          <span>{messages.name}<small>Sunday for Coptic Orthodox Churches</small></span>
         </Link>
         <p>{messages.footerText}</p>
         <nav aria-label={messages.nav.contact} className={"ps-footerLinks"}>

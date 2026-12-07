@@ -91,12 +91,12 @@ export function slugifyChurchName(name: string): string {
  */
 export function generateChurchCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const bytes = randomBytes(10);
+  const bytes = randomBytes(20);
   let code = '';
-  for (let i = 0; i < 10; i += 1) {
+  for (let i = 0; i < 20; i += 1) {
     code += alphabet[bytes[i] % alphabet.length];
   }
-  return `${code.slice(0, 5)}-${code.slice(5)}`;
+  return `${code.slice(0, 5)}-${code.slice(5, 10)}-${code.slice(10, 15)}-${code.slice(15)}`;
 }
 
 function validEmail(email: string): boolean {
@@ -204,12 +204,24 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
   const churchCode = generateChurchCode();
   const adminRegistrationCode = generateChurchCode();
   const priestRegistrationCode = generateChurchCode();
+  const codeUsageSchema = await platformQueryOne<{ present: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM information_schema.columns
+       WHERE table_schema = current_schema()
+         AND table_name = 'church_codes' AND column_name = 'maxUses'
+     ) AS present`,
+  ).then((row) => Boolean(row?.present)).catch(() => false);
+  const codeUsageColumns = codeUsageSchema ? ', "maxUses", "usedCount", "createdBy"' : '';
+  const codeUsageValues = codeUsageSchema
+    ? `, CASE code_values."purpose" WHEN 'join' THEN 100 ELSE 1 END, 0, 'public'`
+    : '';
 
+  let created: { id: string; creationCodeId: string }[];
   try {
     // Single atomic statement: the code is consumed only if the church row is
     // actually created, and concurrent attempts on the final use cannot both
     // succeed.
-    const created = await platformQuery<{ id: string }>(
+    created = await platformQuery<{ id: string; creationCodeId: string }>(
       `WITH consumed AS (
          UPDATE "church_creation_codes"
          SET "usedCount" = "usedCount" + 1,
@@ -221,7 +233,7 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
            AND "revokedAt" IS NULL
            AND ("expiresAt" IS NULL OR "expiresAt" > now())
            AND "usedCount" < "maxUses"
-         RETURNING "id"
+         RETURNING "id", "usedCount", "maxUses"
        ),
        new_church AS (
          INSERT INTO "churches"
@@ -244,14 +256,16 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
        ),
        new_codes AS (
          INSERT INTO "church_codes"
-           ("id", "churchId", "code", "purpose", "revoked", "createdAt", "updatedAt")
-         SELECT uuid_generate_v4(), new_church."id", code_values."code", code_values."purpose", false, now(), now()
+           ("id", "churchId", "code", "purpose", "revoked", "expiresAt"${codeUsageColumns}, "createdAt", "updatedAt")
+         SELECT uuid_generate_v4(), new_church."id", code_values."code", code_values."purpose", false,
+                now() + interval '24 hours'${codeUsageValues}, now(), now()
          FROM new_church
          CROSS JOIN (VALUES ($19::text, 'join'), ($21::text, 'admin'), ($22::text, 'priest'))
            AS code_values("code", "purpose")
          RETURNING "id"
        )
-       SELECT "id" FROM new_church`,
+       SELECT new_church."id", consumed."id" AS "creationCodeId"
+       FROM new_church CROSS JOIN consumed`,
       [
         churchId,
         slug,
@@ -298,6 +312,26 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
       throw new RegistrationError('يوجد طلب تسجيل مطابق بالفعل.', 409, 'DUPLICATE_REGISTRATION');
     }
     throw error;
+  }
+
+  await recordPlatformAudit({
+    actorType: 'public',
+    action: 'church_creation_code.used',
+    entityType: 'church_creation_code',
+    entityId: created[0].creationCodeId,
+    ip: input.ip ?? null,
+    after: { churchId },
+  });
+
+  for (const purpose of ['join', 'admin', 'priest'] as const) {
+    await recordPlatformAudit({
+      actorType: 'system',
+      action: `church_${purpose}_code.created`,
+      entityType: 'church_code',
+      entityId: null,
+      ip: input.ip ?? null,
+      after: { churchId, purpose, expiresInHours: 24 },
+    });
   }
 
   await recordPlatformAudit({

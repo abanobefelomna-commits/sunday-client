@@ -6,7 +6,7 @@ export const instant = false;
 import type { Metadata, Viewport } from "next";
 import { Cairo } from "next/font/google";
 import SafeAnalytics from "./components/SafeAnalytics";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import "./globals.css";
 import "./components/public-site/public-site-global.css";
 import "./components/public-site/public-site.css";
@@ -15,6 +15,7 @@ import PwaRegister from "./components/PwaRegister";
 import OnlineStatusBar from "./components/OnlineStatusBar";
 import InstallPrompt from "./components/InstallPrompt";
 import { LocaleProvider } from "./components/LocaleProvider";
+import { SeasonalThemeProvider } from "./components/SeasonalTheme";
 import { Toaster } from "sonner";
 import {
   LOCALE_COOKIE,
@@ -23,6 +24,8 @@ import {
   normalizeLocale,
   type Locale,
 } from "./lib/locale";
+import { brandFor } from "./lib/branding";
+import { detectLocaleFromAcceptLanguage } from "./lib/locale-detect";
 
 const cairo = Cairo({
   subsets: ["arabic", "latin"],
@@ -33,14 +36,14 @@ const cairo = Cairo({
 
 const META: Record<"ar" | "en", { title: string; description: string }> = {
   ar: {
-    title: "مدارس الأحد — مكان لأولادنا في المرحلة الابتدائية",
+    title: "مدارس الأحد – Sunday for Coptic Orthodox Churches",
     description:
-      "خدمة مدارس الأحد، نتعلّم فيها كلمة الله ونكبر معًا في المحبة. متابعة الحضور والغياب، الفصول، الأطفال، والافتقاد.",
+      "مدارس الأحد – منصة الكنائس القبطية الأرثوذكسية لمتابعة الأطفال، الفصول، الحضور، الافتقاد، والأخبار في مكان واحد.",
   },
   en: {
-    title: "Sunday School — a place for our children",
+    title: "Sunday for Coptic Orthodox Churches",
     description:
-      "Sunday School ministry: learn God's word and grow together in love. Track attendance, classes, children, and follow-ups.",
+      "Sunday for Coptic Orthodox Churches: follow up children, classes, attendance, care visits, and church news in one place.",
   },
 };
 
@@ -53,7 +56,7 @@ export const viewport: Viewport = {
 
 const PWA_METADATA: Pick<Metadata, "manifest" | "icons" | "appleWebApp" | "applicationName"> = {
   manifest: "/manifest.webmanifest",
-  applicationName: "مدارس الأحد",
+  applicationName: "Sunday for Coptic Orthodox Churches",
   icons: {
     icon: [
       { url: "/icons/favicon-32.png", sizes: "32x32", type: "image/png" },
@@ -71,13 +74,26 @@ const PWA_METADATA: Pick<Metadata, "manifest" | "icons" | "appleWebApp" | "appli
 
 async function requestLocale(): Promise<Locale> {
   const cookieStore = await cookies();
-  return normalizeLocale(cookieStore.get(LOCALE_COOKIE)?.value);
+  const cookieLocale = cookieStore.get(LOCALE_COOKIE)?.value;
+  if (cookieLocale) return normalizeLocale(cookieLocale);
+
+  // First visit on a fresh browser: honour the browser language instead of
+  // forcing Arabic on an English-speaking visitor. The cookie remains the
+  // explicit user choice and always wins once it exists.
+  const headerStore = await headers();
+  return detectLocaleFromAcceptLanguage(headerStore.get("accept-language"));
 }
 
 export async function generateMetadata(): Promise<Metadata> {
   const locale = await requestLocale();
-  const copy = META[locale === "ar" ? "ar" : "en"];
-  return { title: copy.title, description: copy.description, ...PWA_METADATA };
+  const copy = META[locale === "en" ? "en" : "ar"];
+  const brand = brandFor(locale);
+  return {
+    title: copy.title,
+    description: copy.description,
+    applicationName: brand.englishName,
+    ...PWA_METADATA,
+  };
 }
 
 /**
@@ -106,8 +122,10 @@ export default async function RootLayout({
       </head>
       <body className="antialiased min-h-screen">
         <LocaleProvider initialLocale={locale}>
-          <OnlineStatusBar />
-          {children}
+          <SeasonalThemeProvider>
+            <OnlineStatusBar />
+            {children}
+          </SeasonalThemeProvider>
           <PwaRegister />
           <InstallPrompt />
           <SafeAnalytics />

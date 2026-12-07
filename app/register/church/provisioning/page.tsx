@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import ChurchProvisioningFlow from "./provisioning-flow";
 
 export const metadata: Metadata = {
-  title: "Preparing your Church | Sunday School",
+  title: "Preparing your Church | Sunday for Coptic Orthodox Churches",
   robots: { index: false, follow: false },
 };
 

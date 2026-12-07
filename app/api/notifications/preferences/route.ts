@@ -9,6 +9,7 @@ import {
 import {
   getNotificationPreferences,
   updateNotificationPreferences,
+  notificationPreferenceCapabilities,
   type NotificationPreferences,
 } from '@/src/server/notifications';
 
@@ -23,7 +24,7 @@ async function GETHandler(req: Request) {
   }
 }
 
-const KEYS: Array<keyof NotificationPreferences> = [
+const BOOLEAN_KEYS: Array<keyof NotificationPreferences> = [
   'followUpAssigned',
   'followUpOverdue',
   'followUpCompleted',
@@ -33,6 +34,13 @@ const KEYS: Array<keyof NotificationPreferences> = [
   'newsPublished',
   'weeklyReminder',
   'classProblems',
+  'synaxarium',
+  'quietHoursEnabled',
+];
+
+const HOUR_KEYS: Array<keyof NotificationPreferences> = [
+  'quietHoursStart',
+  'quietHoursEnd',
 ];
 
 async function PATCHHandler(req: Request) {
@@ -41,11 +49,36 @@ async function PATCHHandler(req: Request) {
     if (!auth) return unauthorized();
 
     const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+    const capabilities = await notificationPreferenceCapabilities();
+    if (body.synaxarium !== undefined && !capabilities.synaxarium) {
+      return jsonResponse(
+        { code: 'NOTIFICATION_MIGRATION_REQUIRED', message: 'ميزة تذكير السنكسار تحتاج تحديث قاعدة بيانات الكنيسة (Migration 018).' },
+        503,
+      );
+    }
+    if (
+      (body.quietHoursEnabled !== undefined || body.quietHoursStart !== undefined || body.quietHoursEnd !== undefined) &&
+      !capabilities.quietHours
+    ) {
+      return jsonResponse(
+        { code: 'NOTIFICATION_MIGRATION_REQUIRED', message: 'ميزة ساعات الهدوء تحتاج تحديث قاعدة بيانات الكنيسة (Migration 018).' },
+        503,
+      );
+    }
     const patch: Partial<NotificationPreferences> = {};
-    for (const key of KEYS) {
+    for (const key of BOOLEAN_KEYS) {
       if (body[key] !== undefined) {
         if (typeof body[key] !== 'boolean') return badRequest('قيمة التفضيل غير صالحة');
-        patch[key] = body[key] as boolean;
+        (patch as Record<string, unknown>)[key] = body[key] as boolean;
+      }
+    }
+    for (const key of HOUR_KEYS) {
+      if (body[key] !== undefined) {
+        const hour = Number(body[key]);
+        if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
+          return badRequest('ساعة الهدوء يجب أن تكون بين 0 و23');
+        }
+        (patch as Record<string, unknown>)[key] = hour;
       }
     }
     if (Object.keys(patch).length === 0) return badRequest('لا توجد تفضيلات للتحديث');

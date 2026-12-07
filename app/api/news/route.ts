@@ -10,10 +10,41 @@ import {
   unauthorized,
 } from '@/src/server/middleware';
 import { processUploadedImage, UploadValidationError } from '@/src/server/upload';
+import {
+  NewsMediaError,
+  NEWS_MAX_IMAGE_BYTES,
+  rejectVideoFileUpload,
+  validateVideoUrl,
+  validateNewsPostText,
+  type ValidatedVideo,
+} from '@/src/server/news-media';
 import { requireTenantContext } from '@/src/server/tenant/context';
 import { notifyNewsPublishedInApp } from '@/src/server/notifications';
 import { isPushDeliveryConfigured, pushDeps } from '@/src/server/push/runtime';
 import { sendNewsPublished } from '@/src/server/push/service';
+
+/**
+ * The video columns arrive with migration 018. Detect support once per process
+ * so an environment that has not applied it yet keeps publishing text/image
+ * posts instead of failing on an unknown column.
+ */
+let newsVideoColumns: boolean | null = null;
+async function supportsNewsVideo(): Promise<boolean> {
+  if (newsVideoColumns !== null) return newsVideoColumns;
+  try {
+    const row = await queryOne<{ present: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = current_schema()
+           AND table_name = 'news' AND column_name = 'videoUrl'
+       ) AS present`,
+    );
+    newsVideoColumns = Boolean(row?.present);
+  } catch {
+    newsVideoColumns = false;
+  }
+  return newsVideoColumns;
+}
 
 async function GETHandler(req: Request) {
   try {
@@ -37,28 +68,23 @@ async function GETHandler(req: Request) {
       authorId: string | null;
       createdAt: Date;
       updatedAt: Date;
+      videoUrl?: string | null;
+      videoProvider?: string | null;
+      videoId?: string | null;
+      videoThumbnail?: string | null;
       authorUserName: string | null;
       authorUserRole: string | null;
       authorUserAvatar: string | null;
     }>(
       `SELECT
-         n."id",
-         n."title",
-         n."content",
-         n."image",
-         n."isPinned",
-         n."authorName",
-         n."authorRole",
-         n."authorId",
-         n."createdAt",
-         n."updatedAt",
+         n.*,
          u."name" AS "authorUserName",
          u."role" AS "authorUserRole",
          u."avatar" AS "authorUserAvatar"
        FROM "news" n
        LEFT JOIN "users" u ON u."id" = n."authorId"
        WHERE ($1::text IS NULL OR n."content" ILIKE '%' || $1 || '%' OR n."title" ILIKE '%' || $1 || '%')
-       ORDER BY n."isPinned" DESC, n."createdAt" DESC
+       ORDER BY n."createdAt" DESC, n."id" DESC
        LIMIT $2 OFFSET $3`,
       [search, limit, offset],
     );
@@ -78,6 +104,10 @@ async function GETHandler(req: Request) {
       content: r.content,
       image: r.image,
       isPinned: r.isPinned,
+      videoUrl: r.videoUrl ?? null,
+      videoProvider: r.videoProvider ?? null,
+      videoId: r.videoId ?? null,
+      videoThumbnail: r.videoThumbnail ?? null,
       authorName: r.authorName,
       authorRole: r.authorRole,
       authorId: r.authorId,
@@ -118,34 +148,92 @@ async function POSTHandler(req: Request) {
       return forbidden('ليس لديك صلاحية لنشر الأخبار');
     }
 
-    let content = '';
-    let title: string | null = null;
+    let rawContent: unknown = '';
+    let rawTitle: unknown = null;
     let isPinned = false;
     let imageUrl: string | null = null;
+    let rawVideoUrl = '';
 
     const contentType = req.headers.get('content-type') || '';
 
     if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData();
-      content = (formData.get('content') as string) || '';
-      title = (formData.get('title') as string) || null;
-      isPinned = formData.get('isPinned') === 'true';
+      rawContent = formData.get('content') ?? '';
+      rawTitle = formData.get('title');
+      const pinnedValue = formData.get('isPinned');
+      if (pinnedValue !== null && pinnedValue !== 'true' && pinnedValue !== 'false') {
+        return badRequest('قيمة تثبيت المنشور غير صالحة');
+      }
+      isPinned = pinnedValue === 'true';
+      const videoValue = formData.get('videoUrl');
+      if (videoValue !== null && typeof videoValue !== 'string') {
+        return badRequest('رابط الفيديو غير صالح');
+      }
+      rawVideoUrl = typeof videoValue === 'string' ? videoValue : '';
 
-      const file = formData.get('image') as File | null;
-      if (file && file instanceof File && file.size > 0) {
-        const upload = await processUploadedImage(file, 'news');
+      // Video files are deliberately rejected: the project has no object
+      // storage, and video bytes must never be written to PostgreSQL/Neon.
+      const videoFile = formData.get('video');
+      if (videoFile !== null && !(videoFile instanceof File)) {
+        return badRequest('ملف الفيديو غير صالح');
+      }
+      if (videoFile instanceof File && videoFile.size > 0) {
+        rejectVideoFileUpload();
+      }
+
+      const fileValue = formData.get('image');
+      if (fileValue !== null && !(fileValue instanceof File)) {
+        return badRequest('ملف الصورة غير صالح');
+      }
+      if (fileValue instanceof File && fileValue.size > 0) {
+        if (fileValue.size > NEWS_MAX_IMAGE_BYTES) {
+          throw new UploadValidationError('حجم الصورة يجب ألا يتجاوز 3 ميجابايت');
+        }
+        const upload = await processUploadedImage(fileValue, 'news');
         imageUrl = upload.url;
       }
     } else {
-      const body = await req.json();
-      content = body.content || '';
-      title = body.title || null;
-      isPinned = Boolean(body.isPinned);
-      imageUrl = body.image || null;
+      const body = await req.json().catch(() => null);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return badRequest('بيانات المنشور غير صالحة');
+      }
+      rawContent = body.content ?? '';
+      rawTitle = body.title ?? null;
+      if (body.isPinned !== undefined && typeof body.isPinned !== 'boolean') {
+        return badRequest('قيمة تثبيت المنشور غير صالحة');
+      }
+      isPinned = body.isPinned === true;
+      if (body.image !== undefined && body.image !== null) {
+        return badRequest('ارفع الصورة كملف للتحقق من نوعها ومحتواها');
+      }
+      if (body.videoUrl !== undefined && typeof body.videoUrl !== 'string') {
+        return badRequest('رابط الفيديو غير صالح');
+      }
+      rawVideoUrl = typeof body.videoUrl === 'string' ? body.videoUrl : '';
     }
 
-    if (!content.trim()) {
-      return badRequest('نص الخبر مطلوب');
+    if (typeof rawContent !== 'string' || (rawTitle !== null && typeof rawTitle !== 'string')) {
+      return badRequest('عنوان المنشور أو نصه غير صالح');
+    }
+    const { content, title } = validateNewsPostText({ title: rawTitle, content: rawContent });
+
+    let video: ValidatedVideo | null = null;
+    if (rawVideoUrl.trim()) {
+      video = validateVideoUrl(rawVideoUrl);
+      if (!(await supportsNewsVideo())) {
+        return jsonResponse(
+          {
+            code: 'NEWS_VIDEO_MIGRATION_REQUIRED',
+            message:
+              'ميزة فيديو الأخبار تحتاج تحديث قاعدة بيانات الكنيسة (Migration 018) قبل استخدامها.',
+          },
+          503,
+        );
+      }
+    }
+
+    if (!content && !title && !imageUrl && !video) {
+      return badRequest('أضف عنوانًا أو نصًا أو صورة أو فيديو قبل النشر');
     }
 
     let authorName: string | null = null;
@@ -163,14 +251,37 @@ async function POSTHandler(req: Request) {
       }
     }
 
-    const created = await queryOne(
-      `INSERT INTO "news" (
-         "id", "title", "content", "image", "isPinned", "authorName", "authorRole", "authorId", "createdAt", "updatedAt"
-       )
-       VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, now(), now())
-       RETURNING *`,
-      [title, content, imageUrl, isPinned, authorName, authorRole, authorId],
-    );
+    const created = video
+      ? await queryOne(
+          `INSERT INTO "news" (
+             "id", "title", "content", "image", "isPinned", "authorName", "authorRole",
+             "authorId", "videoUrl", "videoProvider", "videoId", "videoThumbnail",
+             "createdAt", "updatedAt"
+           )
+           VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), now())
+           RETURNING *`,
+          [
+            title,
+            content,
+            imageUrl,
+            isPinned,
+            authorName,
+            authorRole,
+            authorId,
+            video.url,
+            video.provider,
+            video.videoId,
+            video.thumbnailUrl,
+          ],
+        )
+      : await queryOne(
+          `INSERT INTO "news" (
+             "id", "title", "content", "image", "isPinned", "authorName", "authorRole", "authorId", "createdAt", "updatedAt"
+           )
+           VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, now(), now())
+           RETURNING *`,
+          [title, content, imageUrl, isPinned, authorName, authorRole, authorId],
+        );
 
     // A published announcement reaches the church's own members only. The
     // payload is a fixed generic text + internal link, so no announcement body,
@@ -178,10 +289,16 @@ async function POSTHandler(req: Request) {
     const createdId = (created as { id?: string } | null)?.id;
     if (createdId) {
       try {
+        const notificationType = isPinned
+          ? 'church_announcement'
+          : video
+            ? 'video_post_published'
+            : 'news_published';
         await notifyNewsPublishedInApp({
           postId: createdId,
           title,
           authorId,
+          type: notificationType,
         });
       } catch (inAppError) {
         console.warn(
@@ -197,6 +314,8 @@ async function POSTHandler(req: Request) {
             churchId: requireTenantContext().churchId,
             postId: createdId,
             excludeUserId: authorId,
+            timeZone: requireTenantContext().timezone,
+            kind: isPinned ? 'announcement' : video ? 'video' : 'news',
           },
           await pushDeps(),
         );
@@ -213,6 +332,12 @@ async function POSTHandler(req: Request) {
   } catch (error: unknown) {
     if (error instanceof UploadValidationError) {
       return badRequest(error.message);
+    }
+    if (error instanceof NewsMediaError) {
+      return jsonResponse(
+        { code: error.code, message: error.message },
+        error.status,
+      );
     }
     console.error('Create news error:', error);
     return serverError('فشل نشر الخبر');

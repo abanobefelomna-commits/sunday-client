@@ -9,7 +9,7 @@ export interface CreationCodeRecord {
   note: string | null;
   maxUses: number;
   usedCount: number;
-  status: 'active' | 'revoked' | 'expired' | 'depleted';
+  status: 'active' | 'used' | 'revoked' | 'expired' | 'depleted';
   expiresAt: Date | null;
   revokedAt: Date | null;
   lastUsedAt: Date | null;
@@ -28,14 +28,14 @@ export interface GeneratedCreationCode {
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-/** Generate high-entropy church creation code (e.g. CC-7X9K-3M2P-8W4Q). */
+/** Generate a 130-bit church creation code. The raw code is shown only once. */
 export function generateRawCreationCode(): string {
-  const bytes = randomBytes(12);
+  const bytes = randomBytes(26);
   let result = '';
-  for (let i = 0; i < 12; i += 1) {
+  for (let i = 0; i < 26; i += 1) {
     result += ALPHABET[bytes[i] % ALPHABET.length];
   }
-  return `CC-${result.slice(0, 4)}-${result.slice(4, 8)}-${result.slice(8, 12)}`;
+  return `CC-${result.slice(0, 4)}-${result.slice(4, 8)}-${result.slice(8, 12)}-${result.slice(12, 16)}-${result.slice(16, 20)}-${result.slice(20, 24)}-${result.slice(24)}`;
 }
 
 export function normalizeCreationCode(code: string): string {
@@ -55,6 +55,8 @@ export async function createChurchCreationCode(options: {
   note?: string | null;
   maxUses?: number;
   expiresInDays?: number | null;
+  expiresInHours?: number | null;
+  createdBy?: string | null;
   ip?: string | null;
 }): Promise<GeneratedCreationCode> {
   const rawCode = generateRawCreationCode();
@@ -63,34 +65,42 @@ export async function createChurchCreationCode(options: {
   const maxUses = Math.max(1, Math.min(100, Number(options.maxUses || 1)));
   const note = options.note ? options.note.trim().slice(0, 255) : null;
 
-  let expiresAt: Date | null = null;
-  if (options.expiresInDays && Number(options.expiresInDays) > 0) {
-    expiresAt = new Date(Date.now() + Number(options.expiresInDays) * 24 * 60 * 60 * 1000);
+  const durationHours = options.expiresInHours !== undefined
+    ? Number(options.expiresInHours)
+    : options.expiresInDays !== undefined && options.expiresInDays !== null
+      ? Number(options.expiresInDays) * 24
+      : 30 * 24;
+  if (!Number.isFinite(durationHours) || durationHours < 1 || durationHours > 8760) {
+    throw new RangeError('Church creation code expiry must be from 1 to 8760 hours.');
   }
+  const expiresInHours = Math.floor(durationHours);
 
   const id = randomUUID();
 
-  await platformQuery(
+  const inserted = await platformQueryOne<{ expiresAt: Date }>(
     `INSERT INTO "church_creation_codes"
        ("id", "codeHash", "codePrefix", "note", "maxUses", "usedCount", "status", "expiresAt", "createdBy", "createdAt", "updatedAt")
-     VALUES ($1, $2, $3, $4, $5, 0, 'active', $6, 'super_admin', now(), now())`,
-    [id, codeHash, codePrefix, note, maxUses, expiresAt],
+     VALUES ($1, $2, $3, $4, $5, 0, 'active', now() + ($6 || ' hours')::interval, COALESCE($7, 'super_admin'), now(), now())
+     RETURNING "expiresAt"`,
+    [id, codeHash, codePrefix, note, maxUses, String(expiresInHours), options.createdBy ?? null],
   );
+  if (!inserted) throw new Error('CREATION_CODE_INSERT_FAILED');
 
   await recordPlatformAudit({
+    actorId: options.createdBy ?? null,
     actorType: 'platform_admin',
     action: 'church_creation_code.created',
     entityType: 'church_creation_code',
     entityId: id,
     ip: options.ip ?? null,
-    after: { codePrefix, maxUses, note, expiresAt },
+    after: { codePrefix, maxUses, note, expiresAt: inserted.expiresAt, expiresInHours },
   });
 
   return {
     id,
     code: rawCode,
     codePrefix,
-    expiresAt,
+    expiresAt: inserted.expiresAt,
     maxUses,
     note,
   };
@@ -101,20 +111,29 @@ export async function createChurchCreationCode(options: {
  * NEVER returns the codeHash or the full plaintext code.
  */
 export async function listChurchCreationCodes(): Promise<CreationCodeRecord[]> {
+  const expired = await platformQuery<{ id: string; codePrefix: string }>(
+    `UPDATE "church_creation_codes"
+     SET "status" = 'expired', "updatedAt" = now()
+     WHERE "status" = 'active' AND "expiresAt" IS NOT NULL AND "expiresAt" <= now()
+     RETURNING "id", "codePrefix"`,
+  );
+  for (const row of expired) {
+    await recordPlatformAudit({
+      actorType: 'system',
+      action: 'church_creation_code.expired',
+      entityType: 'church_creation_code',
+      entityId: row.id,
+      after: { codePrefix: row.codePrefix },
+    });
+  }
+
   const rows = await platformQuery<CreationCodeRecord>(
     `SELECT "id", "codePrefix", "note", "maxUses", "usedCount", "status", "expiresAt", "revokedAt", "lastUsedAt", "createdAt", "updatedAt"
      FROM "church_creation_codes"
      ORDER BY "createdAt" DESC`,
   );
 
-  // Automatically update status to 'expired' if expiration date has passed
-  const now = new Date();
-  return rows.map((row) => {
-    if (row.status === 'active' && row.expiresAt && new Date(row.expiresAt) <= now) {
-      return { ...row, status: 'expired' };
-    }
-    return row;
-  });
+  return rows.map((row) => row.status === 'depleted' ? { ...row, status: 'used' } : row);
 }
 
 /**
@@ -164,9 +183,9 @@ export async function rotateChurchCreationCode(
   const newCode = await createChurchCreationCode({
     note: oldCode.note,
     maxUses: oldCode.maxUses,
-    expiresInDays: oldCode.expiresAt
-      ? Math.max(1, Math.ceil((new Date(oldCode.expiresAt).getTime() - Date.now()) / (24 * 60 * 60 * 1000)))
-      : null,
+    expiresInHours: oldCode.expiresAt
+      ? Math.max(1, Math.ceil((new Date(oldCode.expiresAt).getTime() - Date.now()) / (60 * 60 * 1000)))
+      : 30 * 24,
     ip,
   });
 
@@ -216,6 +235,14 @@ export async function validateAndConsumeCreationCode(
     (error as Error & { status: number; code: string }).code = 'INVALID_CREATION_CODE';
     throw error;
   }
+
+  await recordPlatformAudit({
+    actorType: 'public',
+    action: 'church_creation_code.used',
+    entityType: 'church_creation_code',
+    entityId: result.id,
+    after: { useNumber: result.usedCount, maxUses: result.maxUses, churchId },
+  });
 
   // Associate church with code and creator
   await platformQuery(

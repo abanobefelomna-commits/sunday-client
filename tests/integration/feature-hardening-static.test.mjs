@@ -96,11 +96,13 @@ test('class detail returns the assigned leader first and validates leader change
 });
 
 test('servant attendance API enforces church scope and class-leader authority', () => {
-  assert.match(attendanceRoute, /WHERE c\."churchId" = \$1/);
-  assert.match(attendanceRoute, /canManageServantAttendance/);
-  assert.match(attendanceRoute, /access\.ledClassIds/);
-  assert.match(attendanceRoute, /a\."classId" = ANY\(\$8::uuid\[\]\)/);
-  assert.match(attendanceRoute, /ON CONFLICT \("servantId", "date"\) DO NOTHING/);
+  assert.match(attendanceRoute, /WHERE "id" = \$1 AND "churchId" = \$2 AND "deletedAt" IS NULL/);
+  assert.match(attendanceRoute, /c\."churchId" = \$2 AND c\."deletedAt" IS NULL/);
+  assert.match(attendanceRoute, /canReadServantAttendance/);
+  assert.match(attendanceRoute, /canWriteServantAttendance/);
+  assert.match(attendanceRoute, /servantAttendanceClassScope\(access\)/);
+  assert.match(attendanceRoute, /a\."classId" = ANY\(\$11::uuid\[\]\)/);
+  assert.match(attendanceRoute, /ON CONFLICT \("sessionId", "servantId"\) WHERE "sessionId" IS NOT NULL DO NOTHING/);
   assert.match(attendanceRoute, /byServant/);
   assert.match(attendanceRoute, /غير معيّن لهذا الفصل/);
   assert.match(attendanceRoute, /withTenant/);
@@ -119,7 +121,9 @@ test('registration resolves join codes and requires per-church codes for privile
   assert.match(registerRoute, /"purpose" = \$2/);
   assert.match(registerRoute, /requiresEmailVerification: true/);
   assert.match(registerRoute, /issueEmailVerificationCode/);
-  assert.doesNotMatch(registerRoute, /issueRefreshToken|firebaseUser|sendVerificationEmail|createOtp/);
+  assert.match(registerRoute, /if \(isEmailVerificationRequired\(\)\)/);
+  assert.match(registerRoute, /issueRefreshToken/);
+  assert.doesNotMatch(registerRoute, /firebaseUser|sendVerificationEmail|createOtp/);
   assert.doesNotMatch(registerRoute, /body\.role(?:\s|=)/);
 });
 

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireSuperAdmin, applySuperAdminRefreshCookies } from '@/src/server/super-admin/guard';
 import {
   type ChurchCodePurpose,
+  ChurchCodeMigrationRequiredError,
   revokeChurchJoinCode,
   rotateChurchJoinCode,
 } from '@/src/server/super-admin/church-join-codes';
@@ -45,7 +46,7 @@ export async function PATCH(req: Request, context: RouteContext) {
       { status: 400, headers: { 'Cache-Control': 'no-store' } },
     );
   }
-  const body = payload as { action?: unknown; purpose?: unknown };
+  const body = payload as { action?: unknown; purpose?: unknown; expiresInHours?: unknown; maxUses?: unknown };
   if (body.action !== 'rotate' || (body.purpose !== undefined && !isChurchCodePurpose(body.purpose))) {
     return NextResponse.json(
       { message: 'الإجراء غير صالح', code: 'INVALID_ACTION' },
@@ -54,8 +55,28 @@ export async function PATCH(req: Request, context: RouteContext) {
   }
   const purpose = isChurchCodePurpose(body.purpose) ? body.purpose : 'join';
 
+  const expiresInHours = body.expiresInHours === undefined ? 24 : Number(body.expiresInHours);
+  if (!Number.isFinite(expiresInHours) || expiresInHours < 1 || expiresInHours > 8760) {
+    return NextResponse.json(
+      { message: 'مدة الصلاحية يجب أن تكون بين ساعة واحدة وسنة', code: 'INVALID_EXPIRY' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
+  const maxUses = purpose === 'join' ? (body.maxUses === undefined ? 100 : Number(body.maxUses)) : 1;
+  if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 10_000) {
+    return NextResponse.json(
+      { message: 'عدد مرات الاستخدام يجب أن يكون بين 1 و10000', code: 'INVALID_MAX_USES' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
   try {
-    const code = await rotateChurchJoinCode(churchId, getRequestIp(req), purpose);
+    const code = await rotateChurchJoinCode(churchId, getRequestIp(req), purpose, {
+      expiresInHours,
+      maxUses,
+      createdBy: auth.user?.sub ?? null,
+    });
     if (!code) {
       return NextResponse.json(
         { message: 'الكنيسة غير موجودة أو مؤرشفة', code: 'CHURCH_NOT_FOUND' },
@@ -69,6 +90,12 @@ export async function PATCH(req: Request, context: RouteContext) {
     );
   } catch (error: unknown) {
     console.error('Rotate church code failed:', error instanceof Error ? error.name : 'UnknownError');
+    if (error instanceof ChurchCodeMigrationRequiredError) {
+      return NextResponse.json(
+        { message: 'تحديث قاعدة بيانات المنصة مطلوب لتفعيل مدة الصلاحية وحد الاستخدام (Migration 008).', code: error.code },
+        { status: 503, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
     return NextResponse.json(
       { message: 'تعذر تدوير الرمز', code: 'ROTATE_CHURCH_CODE_FAILED' },
       { status: 500, headers: { 'Cache-Control': 'no-store' } },
@@ -100,7 +127,7 @@ export async function DELETE(req: Request, context: RouteContext) {
       );
     }
     const purpose = isChurchCodePurpose(rawPurpose) ? rawPurpose : 'join';
-    const revoked = await revokeChurchJoinCode(churchId, getRequestIp(req), purpose);
+    const revoked = await revokeChurchJoinCode(churchId, getRequestIp(req), purpose, auth.user?.sub);
     if (!revoked) {
       return NextResponse.json(
         { message: 'لا يوجد رمز فعّال من هذا النوع لهذه الكنيسة', code: 'CHURCH_CODE_NOT_FOUND' },

@@ -33,6 +33,12 @@ import {
   upsertUserMembership,
 } from '@/src/server/platform/memberships';
 import {
+  consumeChurchJoinCode,
+  consumeChurchRoleCode,
+  releaseChurchJoinCode,
+  releaseChurchRoleCode,
+} from '@/src/server/platform/church-code-redemption';
+import {
   getRequestIp,
   rateLimit,
   rateLimitedResponse,
@@ -87,14 +93,16 @@ export async function POST(req: Request) {
   // grant a role. It is validated centrally before the tenant database is
   // touched, and the resolved slug must still match the request host.
   const rawChurchCode = typeof body.churchCode === 'string' ? body.churchCode.trim().toUpperCase() : '';
+  let joinCodeId: string | null = null;
+  let joinCodeChurchId: string | null = null;
   if (rawChurchCode) {
     if (rawChurchCode.length > 64) {
       return badRequest('رمز دعوة الكنيسة غير صالح أو منتهي الصلاحية');
     }
-    let codeRow: { slug: string } | null;
+    let codeRow: { id: string; churchId: string; slug: string } | null;
     try {
-      codeRow = await platformQueryOne(
-        `SELECT c."slug"
+      codeRow = await platformQueryOne<{ id: string; churchId: string; slug: string }>(
+        `SELECT cc."id", cc."churchId", c."slug"
          FROM "church_codes" cc
          JOIN "churches" c ON c."id" = cc."churchId"
          WHERE upper(cc."code") = upper($1) AND cc."purpose" = 'join'
@@ -118,6 +126,8 @@ export async function POST(req: Request) {
       return badRequest('رمز الدعوة لا يخص الكنيسة المحددة');
     }
     explicitSlug = codeRow.slug;
+    joinCodeId = codeRow.id;
+    joinCodeChurchId = codeRow.churchId;
   }
 
   // Open join: a servant may register through a church link or the church
@@ -142,7 +152,27 @@ export async function POST(req: Request) {
     req,
     explicitSlug,
     async (_req, tenant) => {
+    let consumedRolePurpose: 'admin' | 'priest' | null = null;
+    let consumedJoinCodeId: string | null = null;
+    let roleCodeId: string | null = null;
+    const releaseReservedCodes = async () => {
+      if (roleCodeId && consumedRolePurpose) {
+        await releaseChurchRoleCode({
+          codeId: roleCodeId,
+          churchId: tenant.churchId,
+          purpose: consumedRolePurpose,
+        });
+        consumedRolePurpose = null;
+      }
+      if (consumedJoinCodeId) {
+        await releaseChurchJoinCode({ codeId: consumedJoinCodeId, churchId: tenant.churchId });
+        consumedJoinCodeId = null;
+      }
+    };
     try {
+      if (joinCodeId && joinCodeChurchId !== tenant.churchId) {
+        return badRequest('رمز الدعوة لا يخص الكنيسة المحددة');
+      }
       const name = String(body.name || '').trim();
       const email = normalizeEmail(String(body.email || ''));
       const phone = String(body.phone || '').trim();
@@ -169,8 +199,6 @@ export async function POST(req: Request) {
       // All other requested roles are silently normalised to servant/class_leader.
       let accountRole: 'servant' | 'admin' | 'priest' = 'servant';
       let servantRole: string = 'servant';
-      let roleCodeId: string | null = null;
-
       if (rawServantRole === 'priest') {
         accountRole = 'priest';
         servantRole = 'priest';
@@ -269,18 +297,38 @@ export async function POST(req: Request) {
 
       const hashedPassword = await hashPassword(password);
 
-      // Role codes are single-use: consume atomically so two requests cannot
-      // both redeem the same code.
+      // Role codes are single-use. Consumption is one atomic UPDATE restricted
+      // to this church and evaluated against the database clock, so two
+      // concurrent requests can never both redeem the same code.
       if (roleCodeId) {
-        const consumed = await platformQueryOne<{ id: string }>(
-          `UPDATE "church_codes" SET "revoked" = true, "updatedAt" = now()
-           WHERE "id" = $1 AND "revoked" = false
-           RETURNING "id"`,
-          [roleCodeId],
-        );
+        const consumed = await consumeChurchRoleCode({
+          codeId: roleCodeId,
+          churchId: tenant.churchId,
+          purpose: accountRole as 'admin' | 'priest',
+          email,
+          ip,
+        });
         if (!consumed) {
           return badRequest('رمز الدور غير صالح أو تم استخدامه من قبل');
         }
+        consumedRolePurpose = accountRole as 'admin' | 'priest';
+      }
+
+      // Reserve an invitation use only after validating the registration and
+      // role. The platform update is atomic, time-limited by PostgreSQL, and
+      // tenant-bound; two simultaneous requests cannot exceed maxUses.
+      if (joinCodeId) {
+        const consumed = await consumeChurchJoinCode({
+          codeId: joinCodeId,
+          churchId: tenant.churchId,
+          email,
+          ip,
+        });
+        if (!consumed) {
+          await releaseReservedCodes();
+          return badRequest('رمز الدعوة منتهي الصلاحية أو استُنفدت مرات استخدامه');
+        }
+        consumedJoinCodeId = joinCodeId;
       }
 
       // The row is stored in this church but stays unverified until the user
@@ -303,12 +351,7 @@ export async function POST(req: Request) {
       );
 
       if (!user) {
-        if (roleCodeId) {
-          await platformQueryOne(
-            `UPDATE "church_codes" SET "revoked" = false, "updatedAt" = now() WHERE "id" = $1 RETURNING "id"`,
-            [roleCodeId],
-          ).catch(() => null);
-        }
+        await releaseReservedCodes();
         return serverError('فشل إنشاء الحساب');
       }
 
@@ -348,6 +391,7 @@ export async function POST(req: Request) {
 
       if (classLeaderTarget && (syncFailed || !servantRecord)) {
         await rollbackRegistration();
+        await releaseReservedCodes();
         return serverError('تعذر استكمال تسجيل قائد الفصل. حاول مرة أخرى.');
       }
 
@@ -365,14 +409,13 @@ export async function POST(req: Request) {
         // leaving a half-provisioned member behind.
         console.error('[register] membership sync error:', membershipError);
         await rollbackRegistration();
-        if (roleCodeId) {
-          await platformQueryOne(
-            `UPDATE "church_codes" SET "revoked" = false, "updatedAt" = now() WHERE "id" = $1 RETURNING "id"`,
-            [roleCodeId],
-          ).catch(() => null);
-        }
+        await releaseReservedCodes();
         return serverError('تعذر إكمال التسجيل الآن. حاول مرة أخرى لاحقًا.');
       }
+      // The account and platform membership now exist, so these uses are
+      // committed and a later email delivery failure must not release them.
+      consumedRolePurpose = null;
+      consumedJoinCodeId = null;
 
       if (isEmailVerificationRequired()) {
         const sent = await issueEmailVerificationCode(user.id, user.email, {
@@ -437,6 +480,7 @@ export async function POST(req: Request) {
 
       return applyTenantCookie(res, tenant.slug);
     } catch (error: unknown) {
+      await releaseReservedCodes();
       console.error('Registration error:', error);
       return serverError('حدث خطأ أثناء إنشاء الحساب');
     }

@@ -16,7 +16,7 @@ export function PublicFlowShell({ children }: { children: React.ReactNode }) {
         <div className={"pf-flowHeaderInner"}>
           <Link className={"pf-flowBrand"} href="/">
             <span className={"pf-flowBrandMark"}><Church size={21} aria-hidden="true" /></span>
-            <span>{messages.name}<small>Sunday School</small></span>
+            <span>{messages.name}<small>Sunday for Coptic Orthodox Churches</small></span>
           </Link>
           <nav className={"pf-flowNav"} aria-label={messages.name}>
             <Link href="/churches">{messages.nav.churches}</Link>

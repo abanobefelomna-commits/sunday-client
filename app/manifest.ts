@@ -3,10 +3,10 @@ import type { MetadataRoute } from "next";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: "/",
-    name: "مدارس الأحد — Sunday School",
+    name: "مدارس الأحد – Sunday for Coptic Orthodox Churches",
     short_name: "مدارس الأحد",
     description:
-      "متابعة حضور وغياب الأطفال، الفصول، الخدام والافتقاد — تعمل في المتصفح وكتطبيق مثبّت، مع تسجيل الحضور دون اتصال.",
+      "مدارس الأحد – منصة الكنائس القبطية الأرثوذكسية لمتابعة الحضور والفصول والخدام والافتقاد، مع تسجيل الحضور دون اتصال.",
     lang: "ar",
     dir: "rtl",
     start_url: "/dashboard",

@@ -1,15 +1,21 @@
 import { NextResponse } from 'next/server';
 import { requireSuperAdmin, applySuperAdminRefreshCookies } from '@/src/server/super-admin/guard';
-import { listChurchJoinCodes } from '@/src/server/super-admin/church-join-codes';
+import {
+  churchCodeUsageMigrationApplied,
+  listChurchJoinCodes,
+} from '@/src/server/super-admin/church-join-codes';
 
 export async function GET(req: Request) {
   const { errorResponse, auth } = await requireSuperAdmin(req);
   if (errorResponse) return errorResponse;
 
   try {
-    const data = await listChurchJoinCodes();
+    const [data, migrationApplied] = await Promise.all([
+      listChurchJoinCodes(),
+      churchCodeUsageMigrationApplied(),
+    ]);
     return applySuperAdminRefreshCookies(
-      NextResponse.json({ data }, { headers: { 'Cache-Control': 'no-store' } }),
+      NextResponse.json({ data, migrationApplied }, { headers: { 'Cache-Control': 'no-store' } }),
       auth.newTokens,
     );
   } catch (error: unknown) {

@@ -302,7 +302,13 @@ export async function createClassProblem(
     ]);
     if (runtime.isPushDeliveryConfigured()) {
       await push.sendClassProblemPush(
-        { churchId, problemId: created.id, classId: input.classId, priestUserIds },
+        {
+          churchId,
+          problemId: created.id,
+          classId: input.classId,
+          priestUserIds,
+          timeZone: requireTenantContext().timezone,
+        },
         await runtime.pushDeps(),
       );
     }

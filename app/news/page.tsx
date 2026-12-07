@@ -4,18 +4,23 @@ import { useEffect, useState, useRef } from "react";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
 import OfflineDataNotice from "../components/OfflineDataNotice";
+import { NewsVideoPlayer } from "../components/NewsVideoPlayer";
+import { describeNewsVideo, previewNewsVideoUrl } from "../lib/news-video";
 import {
   getNews,
   createNews,
+  updateNews,
   deleteNews,
   getImageUrl,
+  getCurrentUser,
   getStoredUser,
   canWriteNews,
   type NewsItem,
+  type NewsResponse,
   type AuthUser,
 } from "../lib/api";
 import { toast } from "sonner";
-import { ThumbsUp, MessageCircle, Share2, Image as ImageIcon, Pin, Trash2, Globe, Sparkles, MoreHorizontal, X, Camera } from "lucide-react";
+import { ThumbsUp, MessageCircle, Share2, Image as ImageIcon, Pin, Trash2, Globe, Sparkles, X, Camera, Pencil, ChevronDown } from "lucide-react";
 import { formatShortDateFor, initials } from "../lib/format";
 import { useI18n } from "../lib/app-i18n";
 import { invalidateDataCache, useCachedQuery } from "../lib/data-cache";
@@ -28,15 +33,23 @@ export default function NewsPage() {
 
   // Modal State
   const [showModal, setShowModal] = useState(false);
+  const [editingPost, setEditingPost] = useState<NewsItem | null>(null);
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
   const [isPinned, setIsPinned] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [filePreview, setFilePreview] = useState<string | null>(null);
+  const [removeExistingImage, setRemoveExistingImage] = useState(false);
+  const [videoUrl, setVideoUrl] = useState("");
 
   const isNewsAuthor = canWriteNews(user);
   const [saving, setSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const loadGeneration = useRef(0);
+  const [additionalNews, setAdditionalNews] = useState<NewsItem[]>([]);
+  const [nextPage, setNextPage] = useState(2);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [relativeNow, setRelativeNow] = useState<number | null>(null);
 
   // Social interactions state (local / session)
   const [likedPosts, setLikedPosts] = useState<Record<string, boolean>>({});
@@ -47,20 +60,33 @@ export default function NewsPage() {
   // Lightbox
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
 
-  const newsQuery = useCachedQuery<NewsItem[]>({
+  const newsQuery = useCachedQuery<NewsResponse>({
     type: "news",
-    params: { search: debouncedSearch || null, page: 1, limit: 50 },
+    params: { search: debouncedSearch || null, page: 1, limit: 20 },
     tags: ["news"],
-    fetcher: async (signal) =>
-      (await getNews(debouncedSearch || undefined, 1, 50, signal)).data,
+    fetcher: (signal) => getNews(debouncedSearch || undefined, 1, 20, signal),
     enabled: !!user,
   });
 
-  const news = newsQuery.data ?? [];
+  const news = [...(newsQuery.data?.data ?? []), ...additionalNews];
   const loading = newsQuery.loading;
+  const modalVideoPreview = previewNewsVideoUrl(videoUrl);
 
   useEffect(() => {
-    setUser(getStoredUser());
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setUser(getStoredUser());
+    });
+    getCurrentUser()
+      .then((fresh) => {
+        if (!cancelled) setUser(fresh);
+      })
+      .catch(() => {
+        // Keep the cached identity for the offline read-only view.
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   useEffect(() => {
@@ -68,52 +94,142 @@ export default function NewsPage() {
     return () => window.clearTimeout(timer);
   }, [search]);
 
-  const refreshNews = () =>
+  useEffect(() => {
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setRelativeNow(Date.now());
+    });
+    const timer = window.setInterval(() => setRelativeNow(Date.now()), 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  useEffect(() => {
+    loadGeneration.current += 1;
+    const resetTimer = window.setTimeout(() => {
+      setAdditionalNews([]);
+      setNextPage(2);
+      setLoadingMore(false);
+    }, 0);
+    return () => window.clearTimeout(resetTimer);
+  }, [debouncedSearch]);
+
+  useEffect(() => () => {
+    if (filePreview?.startsWith("blob:")) URL.revokeObjectURL(filePreview);
+  }, [filePreview]);
+
+  const refreshNews = async () => {
+    setAdditionalNews([]);
+    setNextPage(2);
     invalidateDataCache({ types: ["news", "news.latest"], tags: ["news"] });
+    await newsQuery.refetch();
+  };
+
+  const loadMore = async () => {
+    if (loadingMore || nextPage > (newsQuery.data?.totalPages ?? 1)) return;
+    const generation = loadGeneration.current;
+    const pageToLoad = nextPage;
+    setLoadingMore(true);
+    try {
+      const response = await getNews(debouncedSearch || undefined, pageToLoad, 20);
+      if (generation === loadGeneration.current) {
+        setAdditionalNews((current) => {
+          const seen = new Set([...(newsQuery.data?.data ?? []), ...current].map((item) => item.id));
+          return [...current, ...response.data.filter((item) => !seen.has(item.id))];
+        });
+        setNextPage(pageToLoad + 1);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t("news.loadMoreError"));
+    } finally {
+      if (generation === loadGeneration.current) setLoadingMore(false);
+    }
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      if (file.size > 5 * 1024 * 1024) {
+      const extension = file.name.split(".").pop()?.toLowerCase();
+      if (file.size > 3 * 1024 * 1024) {
         toast.error(t("news.tooLarge"));
+        e.target.value = "";
+        return;
+      }
+      if (!(["image/jpeg", "image/png", "image/webp"].includes(file.type) || ["jpg", "jpeg", "png", "webp"].includes(extension || ""))) {
+        toast.error(t("news.unsupportedImage"));
+        e.target.value = "";
         return;
       }
       setSelectedFile(file);
       setFilePreview(URL.createObjectURL(file));
+      setRemoveExistingImage(false);
     }
   };
 
   const openCreateModal = (pin = false) => {
+    setEditingPost(null);
     setTitle("");
     setContent("");
     setIsPinned(pin);
     setSelectedFile(null);
     setFilePreview(null);
+    setRemoveExistingImage(false);
+    setVideoUrl("");
+    setShowModal(true);
+  };
+
+  const openEditModal = (item: NewsItem) => {
+    setEditingPost(item);
+    setTitle(item.title || "");
+    setContent(item.content || "");
+    setIsPinned(item.isPinned);
+    setSelectedFile(null);
+    setFilePreview(item.image ? getImageUrl(item.image) : null);
+    setRemoveExistingImage(false);
+    setVideoUrl(item.videoUrl || "");
     setShowModal(true);
   };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!content.trim()) {
+    const hasImage = !!selectedFile || (!!editingPost?.image && !removeExistingImage);
+    const hasVideo = !!videoUrl.trim();
+    if (!content.trim() && !title.trim() && !hasImage && !hasVideo) {
       toast.error(t("news.required"));
       return;
     }
 
     setSaving(true);
-    const toastId = toast.loading(t("news.publishingToast"));
+    const toastId = toast.loading(editingPost ? t("news.savingEditToast") : t("news.publishingToast"));
 
     try {
-      await createNews(
-        {
+      if (editingPost) {
+        const originalVideo = editingPost.videoUrl || "";
+        const nextVideo = videoUrl.trim();
+        await updateNews(editingPost.id, {
+          title: title.trim(),
+          content: content.trim(),
+          isPinned,
+          imageFile: selectedFile,
+          removeImage: !!editingPost.image && removeExistingImage && !selectedFile,
+          videoUrl: nextVideo !== originalVideo ? nextVideo : undefined,
+          removeVideo: !!originalVideo && !nextVideo,
+        });
+      } else {
+        await createNews({
           title: title.trim() || undefined,
           content: content.trim(),
           isPinned,
           imageFile: selectedFile,
-        },
-      );
+          videoUrl: videoUrl.trim() || undefined,
+        });
+      }
 
       setShowModal(false);
-      toast.success(t("news.publishSuccess"), { id: toastId });
+      toast.success(editingPost ? t("news.updateSuccess") : t("news.publishSuccess"), { id: toastId });
+      setEditingPost(null);
       await refreshNews();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : t("news.publishError");
@@ -122,6 +238,9 @@ export default function NewsPage() {
       setSaving(false);
     }
   };
+
+  const canManagePost = (item: NewsItem) =>
+    canWriteNews(user) || (!!user?.id && item.authorId === user.id);
 
   const handleDelete = async (id: string) => {
     if (!confirm(t("news.deleteConfirm"))) return;
@@ -169,7 +288,8 @@ export default function NewsPage() {
   };
 
   const timeAgo = (dateStr: string) => {
-    const now = Date.now();
+    if (relativeNow === null) return formatShortDateFor(dateStr, locale);
+    const now = relativeNow;
     const diff = now - new Date(dateStr).getTime();
     const rtf = new Intl.RelativeTimeFormat(locale === "ar" ? "ar-EG" : "en-US", { numeric: "auto" });
     const mins = Math.floor(diff / 60000);
@@ -292,9 +412,17 @@ export default function NewsPage() {
         {/* Feed of Posts (Facebook Card Style) */}
         <div className="space-y-4">
           {loading ? (
-            <div className="bg-white dark:bg-slate-900 rounded-2xl p-10 text-center text-slate-400 border border-slate-200 dark:border-slate-800 shadow-sm">
-              <div className="inline-block animate-spin rounded-full h-8 w-8 border-4 border-blue-500 border-t-transparent mb-2"></div>
-              <p>{t("news.loading")}</p>
+            <div className="space-y-4" aria-label={t("news.loading")} aria-live="polite">
+              {[0, 1].map((row) => (
+                <div key={row} className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm animate-pulse">
+                  <div className="flex items-center gap-3 mb-4">
+                    <div className="w-10 h-10 rounded-full bg-slate-200 dark:bg-slate-800" />
+                    <div className="space-y-2 flex-1"><div className="h-3 w-1/3 rounded bg-slate-200 dark:bg-slate-800" /><div className="h-2 w-1/4 rounded bg-slate-100 dark:bg-slate-800/70" /></div>
+                  </div>
+                  <div className="space-y-2"><div className="h-3 w-full rounded bg-slate-100 dark:bg-slate-800/70" /><div className="h-3 w-4/5 rounded bg-slate-100 dark:bg-slate-800/70" /></div>
+                  <div className="mt-4 h-48 rounded-xl bg-slate-100 dark:bg-slate-800/70" />
+                </div>
+              ))}
             </div>
           ) : newsQuery.data === undefined ? null : news.length > 0 ? (
             news.map((item) => {
@@ -303,6 +431,7 @@ export default function NewsPage() {
               const authorAvatar = item.author?.avatar;
               const authorInitial = initials(authorName) === "?" ? "✝" : initials(authorName);
               const imageUrl = item.image ? getImageUrl(item.image) : null;
+              const video = describeNewsVideo(item);
               const isLiked = !!likedPosts[item.id];
               const likesCount = (isLiked ? 1 : 0) + (item.isPinned ? 5 : 2);
               const postComments = commentsMap[item.id] || [];
@@ -345,7 +474,9 @@ export default function NewsPage() {
                         <span className="font-medium text-slate-500 dark:text-slate-400">
                           {authorRole === "admin" || authorRole === "مسؤول"
                             ? t("profile.roleAdmin")
-                            : t("news.roleFamily")}
+                            : authorRole === "priest" || authorRole === "أب كاهن"
+                              ? t("profile.rolePriest")
+                              : t("news.roleFamily")}
                         </span>
                         <span>•</span>
                         <span>{timeAgo(item.createdAt)}</span>
@@ -354,18 +485,28 @@ export default function NewsPage() {
                       </div>
                     </div>
 
-                    {/* Actions Menu (Delete) */}
-                    {(canWriteNews(user) ||
-                      (!!user?.id && item.authorId === user.id)) && (
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(item.id)}
-                        className="text-slate-400 hover:text-red-500 hover:bg-slate-100 dark:hover:bg-slate-800 p-2 rounded-full transition"
-                        title={t("news.deleteTitle")}
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )}
+                    {canManagePost(item) ? (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(item)}
+                          className="text-slate-400 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 p-2 rounded-full transition"
+                          title={t("news.editTitle")}
+                          aria-label={t("news.editTitle")}
+                        >
+                          <Pencil className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDelete(item.id)}
+                          className="text-slate-400 hover:text-red-500 hover:bg-slate-100 dark:hover:bg-slate-800 p-2 rounded-full transition"
+                          title={t("news.deleteTitle")}
+                          aria-label={t("news.deleteTitle")}
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    ) : null}
                   </div>
 
                   {/* Post Content */}
@@ -375,9 +516,11 @@ export default function NewsPage() {
                         {item.title}
                       </h3>
                     )}
-                    <p className="text-sm sm:text-base text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed font-normal">
-                      {item.content}
-                    </p>
+                    {item.content ? (
+                      <p className="text-sm sm:text-base text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed font-normal">
+                        {item.content}
+                      </p>
+                    ) : null}
                   </div>
 
                   {/* Post Media (Facebook Style Full Width Image) */}
@@ -394,6 +537,9 @@ export default function NewsPage() {
                       />
                     </div>
                   )}
+
+                  {/* Lazy external video facade; nothing loads before play. */}
+                  {video && <NewsVideoPlayer video={video} title={item.title} posterUrl={imageUrl} />}
 
                   {/* Reaction Summary Bar */}
                   <div className="px-4 py-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800/80">
@@ -513,15 +659,24 @@ export default function NewsPage() {
             </div>
           )}
         </div>
+
+        {!loading && news.length > 0 && nextPage <= (newsQuery.data?.totalPages ?? 1) ? (
+          <div className="flex justify-center py-5">
+            <button type="button" className="btn ghost" onClick={() => void loadMore()} disabled={loadingMore}>
+              {loadingMore ? t("news.loadingMore") : t("news.loadMore")}
+              {!loadingMore ? <ChevronDown className="h-4 w-4" aria-hidden="true" /> : null}
+            </button>
+          </div>
+        ) : null}
       </main>
 
       {/* Publish News Modal */}
       {showModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl max-h-[90vh] overflow-y-auto">
+          <div role="dialog" aria-modal="true" aria-labelledby="news-modal-title" className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl max-h-[90vh] overflow-y-auto">
             <div className="flex justify-between items-center mb-4 pb-3 border-b border-slate-100 dark:border-slate-800">
               <h3 className="text-xl font-bold text-slate-900 dark:text-slate-100">
-                {t("news.modalTitle")}
+                <span id="news-modal-title">{editingPost ? t("news.editModalTitle") : t("news.modalTitle")}</span>
               </h3>
               <button
                 type="button"
@@ -560,6 +715,7 @@ export default function NewsPage() {
                   placeholder={t("news.titlePlaceholder")}
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
+                  maxLength={240}
                   disabled={saving}
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
                 />
@@ -572,10 +728,10 @@ export default function NewsPage() {
                 <textarea
                   id="n_content"
                   rows={4}
-                  required
                   placeholder={t("news.contentPlaceholder")}
                   value={content}
                   onChange={(e) => setContent(e.target.value)}
+                  maxLength={12000}
                   disabled={saving}
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
                 />
@@ -596,6 +752,30 @@ export default function NewsPage() {
                 </span>
               </label>
 
+              {/* External video link. Files are never uploaded. */}
+              <div>
+                <label htmlFor="n_video" className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                  {t("news.videoLabelField")}
+                </label>
+                <input
+                  id="n_video"
+                  type="url"
+                  inputMode="url"
+                  dir="ltr"
+                  placeholder={t("news.videoPlaceholder")}
+                  value={videoUrl}
+                  onChange={(e) => setVideoUrl(e.target.value)}
+                  disabled={saving}
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
+                />
+                <p className="mt-1 text-[11px] text-slate-400">{t("news.videoHint")}</p>
+                {modalVideoPreview ? (
+                  <div className="mt-3 overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
+                    <NewsVideoPlayer video={modalVideoPreview} title={title || t("news.videoLabel")} posterUrl={filePreview} />
+                  </div>
+                ) : null}
+              </div>
+
               {/* Image Upload Area */}
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
@@ -609,7 +789,7 @@ export default function NewsPage() {
                     ref={fileInputRef}
                     id="n_img"
                     type="file"
-                    accept="image/*"
+                    accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                     onChange={handleFileChange}
                     disabled={saving}
                     className="hidden"
@@ -629,8 +809,10 @@ export default function NewsPage() {
                           e.stopPropagation();
                           setSelectedFile(null);
                           setFilePreview(null);
+                          setRemoveExistingImage(!!editingPost?.image);
                           if (fileInputRef.current) fileInputRef.current.value = "";
                         }}
+                        aria-label={t("news.removeImage")}
                       >
                         <X className="w-4 h-4" />
                       </button>
@@ -656,7 +838,9 @@ export default function NewsPage() {
                 className="btn big w-full mt-4 flex items-center justify-center gap-2"
                 disabled={saving}
               >
-                {saving ? t("news.publishing") : t("news.publish")}
+                        {saving
+                          ? editingPost ? t("news.savingEdit") : t("news.publishing")
+                          : editingPost ? t("news.saveEdit") : t("news.publish")}
               </button>
             </form>
           </div>

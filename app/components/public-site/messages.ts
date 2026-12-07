@@ -123,7 +123,7 @@ export const landingMessages: Record<Locale, LandingMessages> = {
     dashboardTitle: "مساحة خدمة مدارس الأحد", dashboardCaption: "إدارة يوم الخدمة", sample: "بيانات تجريبية",
   },
   en: {
-    name: "Sunday School", nav: { home: "Home", features: "Features", how: "How it works", churches: "Churches", faq: "FAQ", contact: "Contact" },
+    name: "Sunday for Coptic Orthodox Churches", nav: { home: "Home", features: "Features", how: "How it works", churches: "Churches", faq: "FAQ", contact: "Contact" },
     login: "Log in", start: "Create a servant account", menu: "Open menu", closeMenu: "Close menu", language: "Language",
     heroEyebrow: "One welcoming space for Sunday School", heroTitle: "Together, planting faith and raising a generation closer to Christ",
     heroLead: "A modern, simple platform for organizing Sunday School across churches and supporting the work week by week, with a multilingual experience.",

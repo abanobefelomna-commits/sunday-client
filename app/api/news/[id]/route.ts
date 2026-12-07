@@ -1,6 +1,33 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne } from '@/src/server/db';
-import { getAuthUser, getAccessContext, jsonResponse, notFound, forbidden, unauthorized, serverError } from '@/src/server/middleware';
+import { getAuthUser, getAccessContext, jsonResponse, notFound, forbidden, unauthorized, serverError, badRequest } from '@/src/server/middleware';
+import { processUploadedImage, UploadValidationError } from '@/src/server/upload';
+import {
+  NewsMediaError,
+  NEWS_MAX_IMAGE_BYTES,
+  validateNewsPostText,
+  validateVideoUrl,
+} from '@/src/server/news-media';
+
+let newsVideoColumns: boolean | null = null;
+async function supportsNewsVideo(): Promise<boolean> {
+  if (newsVideoColumns !== null) return newsVideoColumns;
+  try {
+    const row = await queryOne<{ present: boolean }>(
+      `SELECT EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = current_schema()
+           AND table_name = 'news' AND column_name = 'videoUrl'
+       ) AS present`,
+    );
+    newsVideoColumns = Boolean(row?.present);
+  } catch {
+    newsVideoColumns = false;
+  }
+  return newsVideoColumns;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 async function GETHandler(
   req: Request,
@@ -11,6 +38,7 @@ async function GETHandler(
     if (!auth) return unauthorized('لازم تسجّل الدخول أولاً');
 
     const { id } = await params;
+    if (!UUID_PATTERN.test(id)) return notFound('الخبر غير موجود');
 
     const row = await queryOne<{
       id: string;
@@ -69,10 +97,15 @@ async function PATCHHandler(
     if (!auth) return unauthorized();
 
     const { id } = await params;
-    const body = await req.json();
+    if (!UUID_PATTERN.test(id)) return notFound('الخبر غير موجود');
 
-    const existing = await queryOne<{ id: string; authorId: string | null }>(
-      `SELECT "id", "authorId" FROM "news" WHERE "id" = $1 LIMIT 1`,
+    const existing = await queryOne<{
+      id: string;
+      authorId: string | null;
+      title: string | null;
+      content: string;
+    }>(
+      `SELECT "id", "authorId", "title", "content" FROM "news" WHERE "id" = $1 LIMIT 1`,
       [id],
     );
     if (!existing) {
@@ -86,26 +119,163 @@ async function PATCHHandler(
       existing.authorId === auth.sub;
     if (!canEdit) return forbidden('غير مسموح بتعديل هذا الخبر');
 
-    const updated = await queryOne(
-      `UPDATE "news"
-       SET "title" = CASE WHEN $1::text IS NOT NULL THEN $1 ELSE "title" END,
-           "content" = COALESCE($2, "content"),
-           "isPinned" = CASE WHEN $3::boolean IS NOT NULL THEN $3 ELSE "isPinned" END,
-           "image" = CASE WHEN $4::text IS NOT NULL THEN $4 ELSE "image" END,
-           "updatedAt" = now()
-       WHERE "id" = $5
-       RETURNING *`,
-      [
-        body.title !== undefined ? body.title : null,
-        body.content || null,
-        body.isPinned !== undefined ? body.isPinned : null,
-        body.image !== undefined ? body.image : null,
-        id,
-      ],
-    );
+    const contentType = req.headers.get('content-type') || '';
+    let hasTitle = false;
+    let rawTitle: unknown;
+    let hasContent = false;
+    let rawContent: unknown;
+    let hasPinned = false;
+    let pinnedValue: unknown;
+    let hasImage = false;
+    let imageUrl: string | null = null;
+    let hasVideo = false;
+    let rawVideoUrl = '';
+
+    if (contentType.includes('multipart/form-data')) {
+      const formData = await req.formData();
+      hasTitle = formData.has('title');
+      rawTitle = formData.get('title');
+      hasContent = formData.has('content');
+      rawContent = formData.get('content');
+      hasPinned = formData.has('isPinned');
+      const rawPinned = formData.get('isPinned');
+      if (hasPinned && rawPinned !== 'true' && rawPinned !== 'false') {
+        return badRequest('قيمة تثبيت المنشور غير صالحة');
+      }
+      pinnedValue = rawPinned === 'true';
+
+      const imageValue = formData.get('image');
+      const removeImage = formData.get('removeImage') === 'true';
+      if (imageValue !== null && !(imageValue instanceof File)) {
+        return badRequest('ملف الصورة غير صالح');
+      }
+      if (imageValue instanceof File && imageValue.size > 0) {
+        if (imageValue.size > NEWS_MAX_IMAGE_BYTES) {
+          throw new UploadValidationError('حجم الصورة يجب ألا يتجاوز 3 ميجابايت');
+        }
+        const upload = await processUploadedImage(imageValue, 'news');
+        imageUrl = upload.url;
+        hasImage = true;
+      } else if (removeImage) {
+        hasImage = true;
+        imageUrl = null;
+      }
+
+      hasVideo = formData.has('videoUrl') || formData.get('removeVideo') === 'true';
+      const videoValue = formData.get('videoUrl');
+      if (videoValue !== null && typeof videoValue !== 'string') {
+        return badRequest('رابط الفيديو غير صالح');
+      }
+      rawVideoUrl = typeof videoValue === 'string' ? videoValue.trim() : '';
+      if (formData.get('removeVideo') === 'true') rawVideoUrl = '';
+    } else {
+      const body = await req.json().catch(() => null);
+      if (!body || typeof body !== 'object' || Array.isArray(body)) {
+        return badRequest('بيانات المنشور غير صالحة');
+      }
+      hasTitle = Object.prototype.hasOwnProperty.call(body, 'title');
+      rawTitle = body.title;
+      hasContent = Object.prototype.hasOwnProperty.call(body, 'content');
+      rawContent = body.content;
+      hasPinned = Object.prototype.hasOwnProperty.call(body, 'isPinned');
+      pinnedValue = body.isPinned;
+      if (hasPinned && typeof pinnedValue !== 'boolean') {
+        return badRequest('قيمة تثبيت المنشور غير صالحة');
+      }
+      if (body.image !== undefined && body.image !== null) {
+        return badRequest('ارفع الصورة كملف للتحقق من نوعها ومحتواها');
+      }
+      hasVideo = Object.prototype.hasOwnProperty.call(body, 'videoUrl');
+      if (hasVideo && body.videoUrl !== null && typeof body.videoUrl !== 'string') {
+        return badRequest('رابط الفيديو غير صالح');
+      }
+      rawVideoUrl = typeof body.videoUrl === 'string' ? body.videoUrl.trim() : '';
+    }
+
+    const text = validateNewsPostText({
+      title: hasTitle ? rawTitle : existing.title,
+      content: hasContent ? rawContent : existing.content,
+    });
+    if (hasTitle && rawTitle !== null && typeof rawTitle !== 'string') {
+      return badRequest('عنوان المنشور غير صالح');
+    }
+    if (hasContent && typeof rawContent !== 'string') {
+      return badRequest('نص المنشور غير صالح');
+    }
+    let video = null;
+    if (hasVideo && rawVideoUrl) {
+      video = validateVideoUrl(rawVideoUrl);
+      if (!(await supportsNewsVideo())) {
+        return jsonResponse(
+          {
+            code: 'NEWS_VIDEO_MIGRATION_REQUIRED',
+            message: 'ميزة فيديو الأخبار تحتاج تحديث قاعدة بيانات الكنيسة (Migration 018) قبل استخدامها.',
+          },
+          503,
+        );
+      }
+    } else if (hasVideo && !(await supportsNewsVideo())) {
+      return jsonResponse(
+        {
+          code: 'NEWS_VIDEO_MIGRATION_REQUIRED',
+          message: 'ميزة فيديو الأخبار تحتاج تحديث قاعدة بيانات الكنيسة (Migration 018) قبل استخدامها.',
+        },
+        503,
+      );
+    }
+
+    const values = [
+      hasTitle,
+      text.title,
+      hasContent,
+      text.content,
+      hasPinned,
+      pinnedValue === true,
+      hasImage,
+      imageUrl,
+      id,
+    ];
+    const updated = hasVideo
+      ? await queryOne(
+          `UPDATE "news"
+           SET "title" = CASE WHEN $1 THEN $2 ELSE "title" END,
+               "content" = CASE WHEN $3 THEN $4 ELSE "content" END,
+               "isPinned" = CASE WHEN $5 THEN $6 ELSE "isPinned" END,
+               "image" = CASE WHEN $7 THEN $8 ELSE "image" END,
+               "videoUrl" = $10,
+               "videoProvider" = $11,
+               "videoId" = $12,
+               "videoThumbnail" = $13,
+               "updatedAt" = now()
+           WHERE "id" = $9
+           RETURNING *`,
+          [
+            ...values.slice(0, 8),
+            id,
+            video?.url ?? null,
+            video?.provider ?? null,
+            video?.videoId ?? null,
+            video?.thumbnailUrl ?? null,
+          ],
+        )
+      : await queryOne(
+          `UPDATE "news"
+           SET "title" = CASE WHEN $1 THEN $2 ELSE "title" END,
+               "content" = CASE WHEN $3 THEN $4 ELSE "content" END,
+               "isPinned" = CASE WHEN $5 THEN $6 ELSE "isPinned" END,
+               "image" = CASE WHEN $7 THEN $8 ELSE "image" END,
+               "updatedAt" = now()
+           WHERE "id" = $9
+           RETURNING *`,
+          values,
+        );
 
     return jsonResponse(updated);
   } catch (error: unknown) {
+    if (error instanceof UploadValidationError) return badRequest(error.message);
+    if (error instanceof NewsMediaError) {
+      return jsonResponse({ code: error.code, message: error.message }, error.status);
+    }
     console.error('Update news error:', error);
     return serverError('فشل تعديل الخبر');
   }
@@ -120,6 +290,7 @@ async function DELETEHandler(
     if (!auth) return unauthorized();
 
     const { id } = await params;
+    if (!UUID_PATTERN.test(id)) return notFound('الخبر غير موجود');
     const existing = await queryOne<{ id: string; authorId: string | null }>(
       `SELECT "id", "authorId" FROM "news" WHERE "id" = $1 LIMIT 1`,
       [id],

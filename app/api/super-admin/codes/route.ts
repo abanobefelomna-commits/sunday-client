@@ -33,20 +33,51 @@ export async function POST(req: Request) {
   const { errorResponse, auth } = await requireSuperAdmin(req);
   if (errorResponse) return errorResponse;
 
-  let body: { note?: string; maxUses?: number; expiresInDays?: number };
+  let rawBody: unknown;
   try {
-    body = await req.json();
+    rawBody = await req.json();
   } catch {
-    body = {};
+    return NextResponse.json(
+      { message: 'بيانات إنشاء الرمز غير صالحة', code: 'INVALID_REQUEST' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+  if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+    return NextResponse.json(
+      { message: 'بيانات إنشاء الرمز غير صالحة', code: 'INVALID_REQUEST' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+  const body = rawBody as { note?: unknown; maxUses?: unknown; expiresInDays?: unknown };
+  const maxUses = body.maxUses === undefined ? 1 : Number(body.maxUses);
+  const expiresInDays = body.expiresInDays === undefined ? 30 : Number(body.expiresInDays);
+  if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 100) {
+    return NextResponse.json(
+      { message: 'عدد مرات الاستخدام يجب أن يكون بين 1 و100', code: 'INVALID_MAX_USES' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+  if (!Number.isFinite(expiresInDays) || expiresInDays < 1 || expiresInDays > 365) {
+    return NextResponse.json(
+      { message: 'مدة الصلاحية يجب أن تكون بين يوم واحد وسنة', code: 'INVALID_EXPIRY' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+  if (body.note !== undefined && typeof body.note !== 'string') {
+    return NextResponse.json(
+      { message: 'وصف الرمز غير صالح', code: 'INVALID_NOTE' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
   }
 
   const ip = getRequestIp(req);
 
   try {
     const code = await createChurchCreationCode({
-      note: body.note,
-      maxUses: body.maxUses,
-      expiresInDays: body.expiresInDays,
+      note: body.note as string | undefined,
+      maxUses,
+      expiresInDays,
+      createdBy: auth.user?.sub ?? null,
       ip,
     });
 

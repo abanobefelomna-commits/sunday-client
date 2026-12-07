@@ -69,6 +69,9 @@ export default function RegisterChurchFlow() {
     <div className={"pf-flowHeading"}>
       <span className={"pf-flowEyebrow"}>{sharedCopy.getStarted}</span>
       <h1>{flow.registerTitle}</h1>
+      <p className="font-semibold tracking-wide" dir="ltr" style={{ letterSpacing: "0.04em" }}>
+        Sunday for Coptic Orthodox Churches
+      </p>
       <p>{flow.registerLead}</p>
     </div>
     <form className={`${"pf-flowCard"} ${"pf-flowForm"}`} onSubmit={submit}>

@@ -17,7 +17,7 @@ export interface PushDb {
   queryOne<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T | null>;
 }
 
-export type AudiencePreference = 'newsPublished' | 'weeklyReminder' | 'classProblems';
+export type AudiencePreference = 'newsPublished' | 'weeklyReminder' | 'classProblems' | 'synaxarium';
 
 export interface RegisterTokenInput {
   userId: string;
@@ -41,7 +41,7 @@ export interface PushStore {
   removeToken(userId: string, token: string): Promise<boolean>;
   claimDelivery(input: {
     churchId: string;
-    scope: 'user' | 'news' | 'weekly' | 'problem';
+    scope: 'user' | 'news' | 'weekly' | 'problem' | 'synaxarium';
     dedupeKey: string | null;
   }): Promise<string | null>;
   finishDelivery(id: string, patch: DeliveryPatch): Promise<void>;
@@ -49,6 +49,7 @@ export interface PushStore {
     churchId: string,
     userIds: string[],
     preference?: AudiencePreference | null,
+    timeZone?: string | null,
   ): Promise<string[]>;
   invalidateTokens(churchId: string, tokens: string[], reason: string): Promise<number>;
   audience(churchId: string, preference: AudiencePreference): Promise<string[]>;
@@ -111,6 +112,7 @@ const PREFERENCE_COLUMNS: Record<AudiencePreference, string> = {
   newsPublished: '"newsPublished"',
   weeklyReminder: '"weeklyReminder"',
   classProblems: '"classProblems"',
+  synaxarium: '"synaxarium"',
 };
 
 function chunk<T>(values: T[], size: number): T[][] {
@@ -126,6 +128,24 @@ function chunk<T>(values: T[], size: number): T[][] {
  * interpolated identifiers come from a closed whitelist.
  */
 export function createPushStore(db: PushDb): PushStore {
+  let quietHoursColumns: Promise<boolean> | null = null;
+  const hasQuietHours = (): Promise<boolean> => {
+    if (!quietHoursColumns) {
+      quietHoursColumns = db
+        .queryOne<{ present: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1 FROM information_schema.columns
+             WHERE table_schema = current_schema()
+               AND table_name = 'notification_preferences'
+               AND column_name = 'quietHoursEnabled'
+           ) AS present`,
+        )
+        .then((row) => Boolean(row?.present))
+        .catch(() => false);
+    }
+    return quietHoursColumns;
+  };
+
   return {
     async registerToken(input) {
       // A physical browser/device holds one token. Reassigning it must revoke
@@ -207,7 +227,7 @@ export function createPushStore(db: PushDb): PushStore {
       );
     },
 
-    async activeTokens(churchId, userIds, preference) {
+    async activeTokens(churchId, userIds, preference, timeZone) {
       if (userIds.length === 0) return [];
       // Respect both the master push switch and the topic preference. Without
       // this filter a priest who disabled notifications would still receive a
@@ -215,6 +235,28 @@ export function createPushStore(db: PushDb): PushStore {
       const preferenceFilter = preference
         ? `AND COALESCE(p.${PREFERENCE_COLUMNS[preference]}, true) = true`
         : '';
+
+      // Quiet hours are evaluated by the database clock in the church's own
+      // timezone (never the server's). The columns arrive with migration 018;
+      // before that the filter is omitted so delivery keeps working.
+      const quiet = await hasQuietHours();
+      const quietFilter = quiet
+        ? `AND NOT (
+             COALESCE(p."quietHoursEnabled", false) = true
+             AND CASE
+               WHEN p."quietHoursStart" < p."quietHoursEnd" THEN
+                 EXTRACT(HOUR FROM (now() AT TIME ZONE $3)) >= p."quietHoursStart"
+                 AND EXTRACT(HOUR FROM (now() AT TIME ZONE $3)) < p."quietHoursEnd"
+               ELSE
+                 EXTRACT(HOUR FROM (now() AT TIME ZONE $3)) >= p."quietHoursStart"
+                 OR EXTRACT(HOUR FROM (now() AT TIME ZONE $3)) < p."quietHoursEnd"
+             END
+           )`
+        : '';
+
+      const params: unknown[] = [churchId, userIds];
+      if (quiet) params.push(timeZone || 'Africa/Cairo');
+
       const rows = await db.query<{ token: string }>(
         `SELECT t."token"
          FROM "push_device_tokens" t
@@ -227,8 +269,9 @@ export function createPushStore(db: PushDb): PushStore {
            AND u."isActive" = true
            AND COALESCE(p."pushEnabled", true) = true
            ${preferenceFilter}
+           ${quietFilter}
          LIMIT 5000`,
-        [churchId, userIds],
+        params,
       );
       return rows.map((row) => row.token);
     },
@@ -316,15 +359,19 @@ export async function sendPushToUsers(
     churchId: string;
     userIds: string[];
     kind: PushKind;
-    scope: 'user' | 'news' | 'weekly' | 'problem';
+    scope: 'user' | 'news' | 'weekly' | 'problem' | 'synaxarium';
     dedupeKey: string | null;
     link?: string;
+    /** Short approved Synaxarium title; never arbitrary post or profile text. */
+    notificationBody?: string;
     /** Topic preference checked in addition to the master push switch. */
     preference?: AudiencePreference;
+    /** Church timezone used to evaluate quiet hours. */
+    timeZone?: string | null;
   },
   deps: PushDeps,
 ): Promise<SendResult> {
-  const payload = buildPushPayload(input.kind, input.link);
+  const payload = buildPushPayload(input.kind, input.link, input.notificationBody);
   const log = deps.log ?? defaultPushLog;
   const claimId = await deps.store.claimDelivery({
     churchId: input.churchId,
@@ -348,6 +395,7 @@ export async function sendPushToUsers(
       input.churchId,
       input.userIds,
       input.preference ?? null,
+      input.timeZone ?? 'Africa/Cairo',
     );
     if (tokens.length === 0) {
       await deps.store.finishDelivery(claimId, {
@@ -465,7 +513,13 @@ export async function sendPushToUsers(
 }
 
 export async function sendNewsPublished(
-  input: { churchId: string; postId: string; excludeUserId?: string | null },
+  input: {
+    churchId: string;
+    postId: string;
+    excludeUserId?: string | null;
+    timeZone?: string | null;
+    kind?: 'news' | 'video' | 'announcement';
+  },
   deps: PushDeps,
 ): Promise<SendResult> {
   const allUserIds = await deps.store.audience(input.churchId, 'newsPublished');
@@ -476,10 +530,34 @@ export async function sendNewsPublished(
     {
       churchId: input.churchId,
       userIds,
-      kind: 'news',
+      kind: input.kind ?? 'news',
       scope: 'news',
       dedupeKey: newsDedupeKey(input.churchId, input.postId),
       link: '/news',
+      timeZone: input.timeZone ?? null,
+    },
+    deps,
+  );
+}
+
+export async function sendSynaxariumPush(
+  input: { churchId: string; copticKey: string; titleAr?: string | null; timeZone?: string | null },
+  deps: PushDeps,
+): Promise<SendResult> {
+  const userIds = await deps.store.audience(input.churchId, 'synaxarium');
+  return sendPushToUsers(
+    {
+      churchId: input.churchId,
+      userIds,
+      kind: 'synaxarium',
+      scope: 'synaxarium',
+      dedupeKey: `synaxarium:${input.churchId}:${input.copticKey}`,
+      link: '/synaxarium',
+      notificationBody: input.titleAr?.trim()
+        ? `تذكار اليوم: ${input.titleAr.trim()}`
+        : undefined,
+      preference: 'synaxarium',
+      timeZone: input.timeZone ?? null,
     },
     deps,
   );
@@ -525,6 +603,7 @@ export async function sendWeeklyReminder(
       scope: 'weekly',
       dedupeKey: weeklyDedupeKey(input.churchId, slot.slotKey),
       link: '/dashboard',
+      timeZone: settings.timezone,
     },
     deps,
   );
@@ -537,6 +616,7 @@ export async function sendClassProblemPush(
     problemId: string;
     classId: string;
     priestUserIds: string[];
+    timeZone?: string | null;
   },
   deps: PushDeps,
 ): Promise<SendResult> {
@@ -552,6 +632,7 @@ export async function sendClassProblemPush(
       dedupeKey: problemDedupeKey(input.churchId, input.problemId),
       link: `/classes/${input.classId}/problems?problem=${input.problemId}`,
       preference: 'classProblems',
+      timeZone: input.timeZone ?? null,
     },
     deps,
   );

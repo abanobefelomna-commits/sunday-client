@@ -18,6 +18,7 @@ import {
   useChurchContext,
 } from "../components/auth/ChurchContextBar";
 import { withChurchParam } from "../lib/church-context";
+import { brandFor } from "../lib/branding";
 
 const GRADE_OPTIONS: Array<{ value: string; key: AppMessageKey }> = [
   { value: "first", key: "grade.first" },
@@ -261,6 +262,14 @@ export default function RegisterPage() {
                 ✝ {t("common.appName")}
               </span>
             </div>
+            {locale !== "en" ? (
+              <p
+                className="text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400 mb-2"
+                dir="ltr"
+              >
+                {brandFor(locale).englishName}
+              </p>
+            ) : null}
             <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 mb-1 tracking-tight">
               {t("register.title")}
             </h1>

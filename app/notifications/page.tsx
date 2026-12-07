@@ -78,10 +78,29 @@ const TYPE_META: Record<
     tone: "ok",
     icon: <Newspaper className="h-4 w-4" />,
   },
+  video_post_published: {
+    labelKey: "notifications.typeVideo",
+    tone: "ok",
+    icon: <Newspaper className="h-4 w-4" />,
+  },
+  church_announcement: {
+    labelKey: "notifications.typeAnnouncement",
+    tone: "warn",
+    icon: <BellRing className="h-4 w-4" />,
+  },
+  synaxarium_daily: {
+    labelKey: "notifications.typeSynaxarium",
+    tone: "violet",
+    icon: <CalendarCheck className="h-4 w-4" />,
+  },
 };
 
+type BooleanPreferenceKey = {
+  [K in keyof NotificationPreferences]: NotificationPreferences[K] extends boolean ? K : never;
+}[keyof NotificationPreferences];
+
 const PREFERENCES: Array<{
-  key: keyof NotificationPreferences;
+  key: BooleanPreferenceKey;
   labelKey: AppMessageKey;
   hintKey: AppMessageKey;
 }> = [
@@ -93,7 +112,9 @@ const PREFERENCES: Array<{
   { key: "classProblems", labelKey: "notifications.typeClassProblem", hintKey: "notifications.prefClassProblemHint" },
   { key: "pushEnabled", labelKey: "notifications.pushTitle", hintKey: "notifications.prefPushHint" },
   { key: "newsPublished", labelKey: "notifications.typeNews", hintKey: "notifications.prefNewsHint" },
+  { key: "synaxarium", labelKey: "notifications.typeSynaxarium", hintKey: "notifications.prefSynaxariumHint" },
   { key: "weeklyReminder", labelKey: "notifications.typeWeekly", hintKey: "notifications.prefWeeklyHint" },
+  { key: "quietHoursEnabled", labelKey: "notifications.quietHours", hintKey: "notifications.quietHoursHint" },
 ];
 
 export default function NotificationsPage() {
@@ -185,6 +206,22 @@ export default function NotificationsPage() {
     } catch (err) {
       setPrefs(prefs);
       showToast(err instanceof Error ? err.message : t("notifications.preferenceFailed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveQuietHour = async (key: "quietHoursStart" | "quietHoursEnd") => {
+    if (!prefs) return;
+    const value = Math.max(0, Math.min(23, Math.trunc(prefs[key])));
+    setBusy(true);
+    try {
+      const saved = await updateNotificationPreferences({ [key]: value });
+      setPrefs(saved);
+      showToast(t("notifications.preferenceSaved"));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : t("notifications.preferenceFailed"));
+      void load();
     } finally {
       setBusy(false);
     }
@@ -317,6 +354,32 @@ export default function NotificationsPage() {
                     </div>
                   );
                 })}
+                {prefs.quietHoursEnabled ? (
+                  <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+                    {(["quietHoursStart", "quietHoursEnd"] as const).map((key) => (
+                      <label key={key} className="grid gap-1 text-sm">
+                        <span className="text-slate-600 dark:text-slate-300">
+                          {t(key === "quietHoursStart" ? "notifications.quietStart" : "notifications.quietEnd")}
+                        </span>
+                        <input
+                          type="number"
+                          min={0}
+                          max={23}
+                          step={1}
+                          value={prefs[key]}
+                          disabled={busy}
+                          onChange={(event) => {
+                            const value = Number(event.target.value);
+                            setPrefs((current) => current ? { ...current, [key]: Number.isFinite(value) ? value : 0 } : current);
+                          }}
+                          onBlur={() => void saveQuietHour(key)}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+                        />
+                      </label>
+                    ))}
+                    <small className="col-span-2 text-slate-500">{t("notifications.quietHoursTimezone")}</small>
+                  </div>
+                ) : null}
               </div>
             )}
 

@@ -19,11 +19,12 @@ import {
   normalizeLocale,
   type Locale,
 } from "../lib/locale";
+import { getStoredUser, updateUserProfile } from "../lib/api";
 
 interface LocaleContextValue {
   locale: Locale;
   direction: "rtl" | "ltr";
-  setLocale: (value: string) => void;
+  setLocale: (value: string, persistToAccount?: boolean) => void;
 }
 
 const LocaleContext = createContext<LocaleContextValue | null>(null);
@@ -59,9 +60,18 @@ export function LocaleProvider({
   }, []);
 
   const setLocale = useCallback(
-    (value: string) => {
+    (value: string, persistToAccount = true) => {
       if (!isLocale(value)) return;
       applyLocale(value);
+      if (persistToAccount) {
+        const user = getStoredUser();
+        if (user?.id && (value === "ar" || value === "en")) {
+          void updateUserProfile(user.id, { locale: value as "ar" | "en" }).catch(() => {
+            // The local choice remains saved when a church has not applied the
+            // optional account-locale migration yet or the member is offline.
+          });
+        }
+      }
     },
     [applyLocale],
   );
@@ -89,7 +99,7 @@ export function LocaleProvider({
     } catch {
       document.cookie = buildLocaleCookie(locale);
     }
-  }, [applyLocale, initialLocale]);
+  }, [applyLocale, initialLocale, locale]);
 
   const value = useMemo<LocaleContextValue>(
     () => ({ locale, direction: localeDirection(locale), setLocale }),

@@ -7,7 +7,10 @@ export type NotificationType =
   | 'attendance_alert'
   | 'church_code'
   | 'class_problem_new'
-  | 'news_published';
+  | 'news_published'
+  | 'video_post_published'
+  | 'church_announcement'
+  | 'synaxarium_daily';
 
 export interface NotificationPreferences {
   followUpAssigned: boolean;
@@ -23,6 +26,14 @@ export interface NotificationPreferences {
   weeklyReminder: boolean;
   /** In-app and push notification for a new class problem assigned to me. */
   classProblems: boolean;
+  /** Daily Synaxarium reminder (requires migration 018). */
+  synaxarium: boolean;
+  /** Defer device push during quiet hours (requires migration 018). */
+  quietHoursEnabled: boolean;
+  /** 0–23 in the church timezone. */
+  quietHoursStart: number;
+  /** 0–23 in the church timezone. */
+  quietHoursEnd: number;
 }
 
 const DEFAULT_PREFERENCES: NotificationPreferences = {
@@ -35,6 +46,10 @@ const DEFAULT_PREFERENCES: NotificationPreferences = {
   newsPublished: true,
   weeklyReminder: true,
   classProblems: true,
+  synaxarium: true,
+  quietHoursEnabled: false,
+  quietHoursStart: 22,
+  quietHoursEnd: 7,
 };
 
 const TYPE_TO_PREFERENCE: Record<NotificationType, keyof NotificationPreferences> = {
@@ -45,52 +60,126 @@ const TYPE_TO_PREFERENCE: Record<NotificationType, keyof NotificationPreferences
   church_code: 'churchCode',
   class_problem_new: 'classProblems',
   news_published: 'newsPublished',
+  video_post_published: 'newsPublished',
+  church_announcement: 'newsPublished',
+  synaxarium_daily: 'synaxarium',
 };
 
+export interface PreferenceColumns {
+  synaxarium: boolean;
+  quietHours: boolean;
+}
+
+let preferenceColumnsPromise: Promise<PreferenceColumns> | null = null;
+let localeColumnPromise: Promise<boolean> | null = null;
+
+function hasUserLocaleColumn(): Promise<boolean> {
+  if (!localeColumnPromise) {
+    localeColumnPromise = queryOne<{ present: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+                      WHERE table_schema = current_schema()
+                        AND table_name = 'users' AND column_name = 'locale') AS present`,
+    )
+      .then((row) => Boolean(row?.present))
+      .catch(() => false);
+  }
+  return localeColumnPromise;
+}
+
+export function resetNotificationPreferenceCacheForTests(): void {
+  preferenceColumnsPromise = null;
+  localeColumnPromise = null;
+}
+
+/** Migration 018 is optional at runtime; detect its preference columns once. */
+function preferenceColumns(): Promise<PreferenceColumns> {
+  if (!preferenceColumnsPromise) {
+    preferenceColumnsPromise = queryOne<{ synaxarium: boolean; quiet_hours: boolean }>(
+      `SELECT
+         EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = current_schema()
+                   AND table_name = 'notification_preferences'
+                   AND column_name = 'synaxarium') AS synaxarium,
+         EXISTS (SELECT 1 FROM information_schema.columns
+                 WHERE table_schema = current_schema()
+                   AND table_name = 'notification_preferences'
+                   AND column_name = 'quietHoursEnabled') AS quiet_hours`,
+    )
+      .then((row) => ({ synaxarium: Boolean(row?.synaxarium), quietHours: Boolean(row?.quiet_hours) }))
+      .catch(() => ({ synaxarium: false, quietHours: false }));
+  }
+  return preferenceColumnsPromise;
+}
+
+export function notificationPreferenceCapabilities(): Promise<PreferenceColumns> {
+  return preferenceColumns();
+}
+
 export async function getNotificationPreferences(userId: string): Promise<NotificationPreferences> {
-  const row = await queryOne<NotificationPreferences>(
+  const caps = await preferenceColumns();
+  const row = await queryOne<Partial<NotificationPreferences>>(
     `SELECT "followUpAssigned", "followUpOverdue", "followUpCompleted", "attendanceAlert", "churchCode",
             "pushEnabled", "newsPublished", "weeklyReminder", "classProblems"
+            ${caps.synaxarium ? ', "synaxarium"' : ''}
+            ${caps.quietHours ? ', "quietHoursEnabled", "quietHoursStart", "quietHoursEnd"' : ''}
      FROM "notification_preferences" WHERE "userId" = $1 LIMIT 1`,
     [userId],
   );
-  return row ?? DEFAULT_PREFERENCES;
+  return { ...DEFAULT_PREFERENCES, ...(row ?? {}) };
 }
 
 export async function updateNotificationPreferences(
   userId: string,
   patch: Partial<NotificationPreferences>,
 ): Promise<NotificationPreferences> {
+  const caps = await preferenceColumns();
   const current = await getNotificationPreferences(userId);
   const next = { ...current, ...patch };
+
+  const columns = [
+    'userId',
+    'followUpAssigned',
+    'followUpOverdue',
+    'followUpCompleted',
+    'attendanceAlert',
+    'churchCode',
+    'pushEnabled',
+    'newsPublished',
+    'weeklyReminder',
+    'classProblems',
+    ...(caps.synaxarium ? ['synaxarium'] : []),
+    ...(caps.quietHours ? ['quietHoursEnabled', 'quietHoursStart', 'quietHoursEnd'] : []),
+    'updatedAt',
+  ];
+  const values: unknown[] = [
+    userId,
+    next.followUpAssigned,
+    next.followUpOverdue,
+    next.followUpCompleted,
+    next.attendanceAlert,
+    next.churchCode,
+    next.pushEnabled,
+    next.newsPublished,
+    next.weeklyReminder,
+    next.classProblems,
+    ...(caps.synaxarium ? [next.synaxarium] : []),
+    ...(caps.quietHours
+      ? [next.quietHoursEnabled, next.quietHoursStart, next.quietHoursEnd]
+      : []),
+  ];
+  const placeholders = values.map((_, index) => `$${index + 1}`).join(', ');
+  const updateSet = columns
+    .filter((column) => column !== 'userId')
+    .map((column) =>
+      column === 'updatedAt' ? `"updatedAt" = now()` : `"${column}" = EXCLUDED."${column}"`,
+    )
+    .join(', ');
+
   await query(
-    `INSERT INTO "notification_preferences"
-       ("userId", "followUpAssigned", "followUpOverdue", "followUpCompleted", "attendanceAlert", "churchCode",
-        "pushEnabled", "newsPublished", "weeklyReminder", "classProblems", "updatedAt")
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now())
-     ON CONFLICT ("userId") DO UPDATE SET
-       "followUpAssigned" = EXCLUDED."followUpAssigned",
-       "followUpOverdue" = EXCLUDED."followUpOverdue",
-       "followUpCompleted" = EXCLUDED."followUpCompleted",
-       "attendanceAlert" = EXCLUDED."attendanceAlert",
-       "churchCode" = EXCLUDED."churchCode",
-       "pushEnabled" = EXCLUDED."pushEnabled",
-       "newsPublished" = EXCLUDED."newsPublished",
-       "weeklyReminder" = EXCLUDED."weeklyReminder",
-       "classProblems" = EXCLUDED."classProblems",
-       "updatedAt" = now()`,
-    [
-      userId,
-      next.followUpAssigned,
-      next.followUpOverdue,
-      next.followUpCompleted,
-      next.attendanceAlert,
-      next.churchCode,
-      next.pushEnabled,
-      next.newsPublished,
-      next.weeklyReminder,
-      next.classProblems,
-    ],
+    `INSERT INTO "notification_preferences" (${columns.map((c) => `"${c}"`).join(', ')})
+     VALUES (${placeholders}, now())
+     ON CONFLICT ("userId") DO UPDATE SET ${updateSet}`,
+    values,
   );
   return next;
 }
@@ -113,6 +202,12 @@ export interface NotificationInput {
  */
 export async function createNotification(input: NotificationInput): Promise<boolean> {
   const preference = TYPE_TO_PREFERENCE[input.type];
+  // Synaxarium notifications arrive with migration 018. Before it is applied,
+  // skip them instead of failing the caller on an unknown column/type.
+  if (input.type === 'synaxarium_daily') {
+    const caps = await preferenceColumns();
+    if (!caps.synaxarium) return false;
+  }
   const rows = await query<{ id: string }>(
     `INSERT INTO "notifications"
        ("id", "userId", "type", "title", "body", "entityType", "entityId", "link", "dedupeKey", "createdAt")
@@ -242,14 +337,33 @@ export async function notifyNewsPublishedInApp(input: {
   postId: string;
   title?: string | null;
   authorId?: string | null;
+  type?: 'news_published' | 'video_post_published' | 'church_announcement';
 }): Promise<number> {
-  const cleanTitle = input.title?.trim()
-    ? `منشور جديد: ${input.title.trim().slice(0, 140)}`
-    : 'منشور جديد من الكنيسة';
+  const type = input.type ?? 'news_published';
+  const localeSupported = await hasUserLocaleColumn();
+  const locale = localeSupported ? `COALESCE(u."locale", 'ar')` : `'ar'::text`;
   const rows = await query<{ id: string }>(
     `INSERT INTO "notifications"
        ("id", "userId", "type", "title", "body", "entityType", "entityId", "link", "dedupeKey", "createdAt")
-     SELECT uuid_generate_v4(), u."id", 'news_published', $1, $2, 'news', $3::uuid, '/news', $4, now()
+     SELECT uuid_generate_v4(), u."id", $3, 
+       CASE WHEN ${locale} = 'en' THEN
+         CASE $3
+           WHEN 'video_post_published' THEN 'New church video post'
+           WHEN 'church_announcement' THEN 'Important church announcement'
+           ELSE 'New church post'
+         END
+       ELSE
+         CASE $3
+           WHEN 'video_post_published' THEN 'فيديو جديد من الكنيسة'
+           WHEN 'church_announcement' THEN 'إعلان مهم من الكنيسة'
+           ELSE 'منشور جديد من الكنيسة'
+         END
+       END || CASE WHEN $1::text IS NULL OR $1 = '' THEN '' ELSE ': ' || $1 END,
+       CASE WHEN ${locale} = 'en'
+         THEN CASE $3 WHEN 'video_post_published' THEN 'A new video post is available.' ELSE 'A new church post is available.' END
+         ELSE CASE $3 WHEN 'video_post_published' THEN 'نُشر فيديو جديد. افتح التطبيق لمشاهدته.' ELSE 'نُشر إعلان جديد. افتح التطبيق للاطلاع على التفاصيل.' END
+       END,
+       'news', $2::uuid, '/news', $4, now()
      FROM "users" u
      LEFT JOIN "notification_preferences" p ON p."userId" = u."id"
      WHERE u."isActive" = true
@@ -262,12 +376,45 @@ export async function notifyNewsPublishedInApp(input: {
      ON CONFLICT ("userId", "dedupeKey") WHERE "dedupeKey" IS NOT NULL DO NOTHING
      RETURNING "id"`,
     [
-      cleanTitle.slice(0, 180),
-      'نُشر إعلان جديد. اضغط للاطلاع على التفاصيل.',
+      input.title?.trim().slice(0, 120) || null,
       input.postId,
+      type,
       `news:${input.postId}`,
       input.authorId ?? null,
     ],
+  );
+  return rows.length;
+}
+
+/** Create one localized, deduplicated in-app reminder per eligible church member. */
+export async function notifySynaxariumDaily(input: {
+  copticKey: string;
+  titleAr: string;
+  titleEn?: string | null;
+}): Promise<number> {
+  const caps = await preferenceColumns();
+  if (!caps.synaxarium) return 0;
+  const localeSupported = await hasUserLocaleColumn();
+  const locale = localeSupported ? `COALESCE(u."locale", 'ar')` : `'ar'::text`;
+  const titleAr = input.titleAr.trim().slice(0, 130);
+  const titleEn = (input.titleEn?.trim() || titleAr).slice(0, 130);
+  const rows = await query<{ id: string }>(
+    `INSERT INTO "notifications"
+       ("id", "userId", "type", "title", "body", "entityType", "link", "dedupeKey", "createdAt")
+     SELECT uuid_generate_v4(), u."id", 'synaxarium_daily',
+       CASE WHEN ${locale} = 'en' THEN 'Today in the Synaxarium: ' || $2
+            ELSE 'تذكار اليوم: ' || $1 END,
+       CASE WHEN ${locale} = 'en' THEN 'Open the app to read today’s commemoration.'
+            ELSE 'افتح التطبيق لقراءة تذكار اليوم.' END,
+       'synaxarium', '/synaxarium', $3, now()
+     FROM "users" u
+     LEFT JOIN "notification_preferences" p ON p."userId" = u."id"
+     WHERE u."isActive" = true
+       AND u."role"::text <> 'system'
+       AND COALESCE(p."synaxarium", true) = true
+     ON CONFLICT ("userId", "dedupeKey") WHERE "dedupeKey" IS NOT NULL DO NOTHING
+     RETURNING "id"`,
+    [titleAr, titleEn, `synaxarium:${input.copticKey}`],
   );
   return rows.length;
 }

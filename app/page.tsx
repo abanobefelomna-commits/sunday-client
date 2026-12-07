@@ -1,17 +1,18 @@
 import type { Metadata } from "next";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import PublicLanding from "./components/public-site/PublicLanding";
 import type { Locale } from "./components/public-site/messages";
 import { LOCALE_COOKIE, normalizeLocale } from "./lib/locale";
+import { detectLocaleFromAcceptLanguage } from "./lib/locale-detect";
 
 const META: Record<Locale, { title: string; description: string }> = {
   ar: {
-    title: "مدارس الأحد — مساحة عصرية لخدمة الكنيسة",
-    description: "نظّم مدارس الأحد والأطفال والفصول والحضور والخدام والمتابعة في مساحة واحدة.",
+    title: "مدارس الأحد – Sunday for Coptic Orthodox Churches",
+    description: "منصة الكنائس القبطية الأرثوذكسية لتنظيم مدارس الأحد والأطفال والفصول والحضور والخدام والمتابعة في مساحة واحدة.",
   },
   en: {
-    title: "Sunday School — a modern workspace for church ministry",
-    description: "Organize Sunday School, children, classes, attendance, servants, and follow-ups in one place.",
+    title: "Sunday for Coptic Orthodox Churches",
+    description: "Sunday for Coptic Orthodox Churches: organize Sunday School, children, classes, attendance, servants, and follow-ups in one place.",
   },
   fr: {
     title: "École du Dimanche — un espace moderne pour le ministère",
@@ -41,7 +42,10 @@ const META: Record<Locale, { title: string; description: string }> = {
 
 export async function generateMetadata(): Promise<Metadata> {
   const cookieStore = await cookies();
-  const locale = normalizeLocale(cookieStore.get(LOCALE_COOKIE)?.value);
+  const cookieLocale = cookieStore.get(LOCALE_COOKIE)?.value;
+  const locale = cookieLocale
+    ? normalizeLocale(cookieLocale)
+    : detectLocaleFromAcceptLanguage((await headers()).get("accept-language"));
   const copy = META[locale];
 
   return {

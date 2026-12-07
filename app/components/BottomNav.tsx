@@ -1,53 +1,68 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion, useReducedMotion } from "framer-motion";
 import { MOTION } from "./motion";
-import { useI18n, type AppMessageKey } from "../lib/app-i18n";
+import { useI18n } from "../lib/app-i18n";
+import { getStoredUser, type AuthUser } from "../lib/api";
+import { NAV_ICONS } from "./nav-icons";
 import {
-  BarChart3,
-  Baby,
-  Bell,
-  BookOpen,
-  CalendarCheck,
-  ClipboardCheck,
-  HeartHandshake,
-  Home,
-  LayoutGrid,
-  Newspaper,
-  Sparkles,
-  Users,
-  X,
-} from "lucide-react";
-
-const PRIMARY: Array<{ href: string; icon: typeof Home; key: AppMessageKey }> = [
-  { href: "/dashboard", icon: Home, key: "nav.home" },
-  { href: "/children", icon: Baby, key: "nav.children" },
-  { href: "/attendance", icon: CalendarCheck, key: "nav.attendance" },
-  { href: "/follow-ups", icon: HeartHandshake, key: "nav.followUpsShort" },
-  { href: "/analytics", icon: BarChart3, key: "nav.analytics" },
-];
-
-const SECONDARY: Array<{ href: string; icon: typeof Home; key: AppMessageKey }> = [
-  { href: "/classes", icon: BookOpen, key: "nav.classes" },
-  { href: "/servants", icon: Users, key: "nav.servants" },
-  { href: "/friday-prep", icon: ClipboardCheck, key: "nav.fridayPrep" },
-  { href: "/assistant", icon: Sparkles, key: "nav.assistant" },
-  { href: "/news", icon: Newspaper, key: "nav.news" },
-  { href: "/notifications", icon: Bell, key: "nav.notificationsShort" },
-];
+  visiblePrimaryNav,
+  visibleSecondaryNav,
+  type NavItem,
+} from "../lib/navigation";
+import { LayoutGrid, X } from "lucide-react";
 
 export default function BottomNav() {
   const pathname = usePathname();
   const [openedAtPath, setOpenedAtPath] = useState<string | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const moreOpen = openedAtPath === pathname;
   const reduceMotion = useReducedMotion();
   const { t } = useI18n();
 
+  useEffect(() => {
+    const sync = () => setUser(getStoredUser());
+    sync();
+    window.addEventListener("ss:identity-change", sync);
+    return () => window.removeEventListener("ss:identity-change", sync);
+  }, []);
+
+  // Permission-aware, and deliberately without a notifications entry: the
+  // unread bell in the top bar is the single place notifications live.
+  const primary = visiblePrimaryNav(user);
+  const secondary = visibleSecondaryNav(user);
+
   const isActive = (href: string) =>
     pathname === href || (href !== "/dashboard" && pathname.startsWith(href));
+
+  const renderItem = (item: NavItem, secondaryStyle = false) => {
+    const Icon = NAV_ICONS[item.icon];
+    const active = isActive(item.href);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        className={`${secondaryStyle ? "secondary" : ""} ${active ? "on" : ""}`.trim()}
+        aria-current={active ? "page" : undefined}
+      >
+        {active && (
+          <motion.span
+            className="nav-active-indicator"
+            layoutId="active-nav-item"
+            transition={{ duration: reduceMotion ? 0 : MOTION.duration.micro, ease: MOTION.ease }}
+            aria-hidden="true"
+          />
+        )}
+        <span aria-hidden="true" className={secondaryStyle ? "" : "text-xl"}>
+          <Icon className={secondaryStyle ? "h-[18px] w-[18px]" : "h-5 w-5"} />
+        </span>
+        <span>{t(item.key)}</span>
+      </Link>
+    );
+  };
 
   return (
     <>
@@ -57,45 +72,13 @@ export default function BottomNav() {
           <span>{t("common.appName")}</span>
         </div>
 
-        {PRIMARY.map((item) => {
-          const Icon = item.icon;
-          const active = isActive(item.href);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              className={active ? "on" : ""}
-              aria-current={active ? "page" : undefined}
-            >
-              {active && <motion.span className="nav-active-indicator" layoutId="active-nav-item" transition={{ duration: reduceMotion ? 0 : MOTION.duration.micro, ease: MOTION.ease }} aria-hidden="true" />}
-              <span aria-hidden="true" className="text-xl">
-                <Icon className="h-5 w-5" />
-              </span>
-              <span>{t(item.key)}</span>
-            </Link>
-          );
-        })}
+        {primary.map((item) => renderItem(item))}
 
-        <div className="nav-secondary" aria-label={t("nav.secondaryAria")}>
-          {SECONDARY.map((item) => {
-            const Icon = item.icon;
-            const active = isActive(item.href);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`secondary ${active ? "on" : ""}`}
-                aria-current={active ? "page" : undefined}
-              >
-                {active && <motion.span className="nav-active-indicator" layoutId="active-nav-item" transition={{ duration: reduceMotion ? 0 : MOTION.duration.micro, ease: MOTION.ease }} aria-hidden="true" />}
-                <span aria-hidden="true">
-                  <Icon className="h-[18px] w-[18px]" />
-                </span>
-                <span>{t(item.key)}</span>
-              </Link>
-            );
-          })}
-        </div>
+        {secondary.length > 0 ? (
+          <div className="nav-secondary" aria-label={t("nav.secondaryAria")}>
+            {secondary.map((item) => renderItem(item, true))}
+          </div>
+        ) : null}
 
         <button
           type="button"
@@ -131,8 +114,8 @@ export default function BottomNav() {
               </button>
             </div>
             <div className="list-stack">
-              {SECONDARY.map((item) => {
-                const Icon = item.icon;
+              {secondary.map((item) => {
+                const Icon = NAV_ICONS[item.icon];
                 return (
                   <Link key={item.href} href={item.href} className="listrow" onClick={() => setOpenedAtPath(null)}>
                     <span className="avatar-md" aria-hidden="true">

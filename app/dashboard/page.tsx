@@ -16,6 +16,8 @@ import {
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
 import OfflineDataNotice from "../components/OfflineDataNotice";
+import { ChurchIdentityCard } from "../components/ChurchIdentityCard";
+import { describeNewsVideo } from "../lib/news-video";
 import { MotionGroup, MotionInView, MotionItem } from "../components/motion";
 import {
   Badge,
@@ -30,18 +32,23 @@ import {
 import {
   getAnalyticsOverview,
   getClasses,
+  getCurrentUser,
   getFollowUps,
   getNews,
   getStoredUser,
+  getTodaySynaxarium,
   isClassLeaderUser,
   isPrivilegedUser,
   type AnalyticsOverview,
   type AuthUser,
+  type ChurchIdentity,
   type ClassItem,
   type FollowUpCase,
   type FollowUpListResponse,
   type NewsItem,
+  type SynaxariumTodayResponse,
 } from "../lib/api";
+import { formatCopticDate } from "../lib/coptic-date";
 import {
   followUpTone,
   priorityTone,
@@ -53,10 +60,11 @@ import { useI18n, type AppMessageKey } from "../lib/app-i18n";
 import { useCachedQuery } from "../lib/data-cache";
 
 export default function DashboardPage() {
-  const { t, number, percent, locale } = useI18n();
+  const { t, number, percent, locale, setLocale } = useI18n();
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [greeting, setGreeting] = useState("");
-  const [todayLabel, setTodayLabel] = useState("");
+  const [activeChurch, setActiveChurch] = useState<ChurchIdentity | null>(null);
+  const [churchLoading, setChurchLoading] = useState(true);
+  const [synaxarium, setSynaxarium] = useState<SynaxariumTodayResponse | null>(null);
 
   const today = useMemo(() => todayIso(), []);
   const from = useMemo(() => shiftIso(today, -29), [today]);
@@ -122,25 +130,77 @@ export default function DashboardPage() {
   };
 
   useEffect(() => {
-    setUser(getStoredUser());
-  }, []);
+    // Refresh the identity from the tenant-scoped endpoint so a church name
+    // changed by an admin appears on Home, and a stale cached name from a
+    // previous account/window can never win.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setUser(getStoredUser());
+    });
+    getCurrentUser()
+      .then((fresh) => {
+        if (!cancelled) {
+          setUser(fresh);
+          setActiveChurch(fresh.church ?? null);
+          if (fresh.locale === "ar" || fresh.locale === "en") setLocale(fresh.locale, false);
+        }
+      })
+      .catch(() => {
+        // Keep cached analytics available offline, but never show a cached
+        // church name that could belong to a previous account or tenant.
+        if (!cancelled) setActiveChurch(null);
+      })
+      .finally(() => {
+        if (!cancelled) setChurchLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [setLocale]);
 
+  // Approved commemoration for the church-local Coptic day. Failure is silent:
+  // Home must never break because the Synaxarium module is unavailable.
   useEffect(() => {
+    if (!user) return;
+    let cancelled = false;
+    let expiryTimer: ReturnType<typeof setTimeout> | null = null;
+    const refresh = () => {
+      getTodaySynaxarium()
+        .then((data) => {
+          if (cancelled) return;
+          setSynaxarium(data);
+          if (expiryTimer) clearTimeout(expiryTimer);
+          expiryTimer = setTimeout(() => {
+            if (cancelled) return;
+            setSynaxarium(null);
+            refresh();
+          }, Math.max(1_000, data.expiresInMs + 250));
+        })
+        .catch(() => {
+          if (!cancelled) setSynaxarium(null);
+        });
+    };
+    refresh();
+    return () => {
+      cancelled = true;
+      if (expiryTimer) clearTimeout(expiryTimer);
+    };
+  }, [user]);
+
+  const { greeting, todayLabel } = useMemo(() => {
     const hour = new Date().getHours();
-    setGreeting(
-      hour < 12
+    return {
+      greeting: hour < 12
         ? t("dashboard.greetingMorning")
         : hour < 18
           ? t("dashboard.greetingAfternoon")
           : t("dashboard.greetingEvening"),
-    );
-    setTodayLabel(
-      new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-US", {
+      todayLabel: new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-US", {
         weekday: "long",
         day: "numeric",
         month: "long",
       }).format(new Date()),
-    );
+    };
   }, [locale, t]);
 
   const shortDate = useMemo(
@@ -190,6 +250,8 @@ export default function DashboardPage() {
       <AppHeader />
 
       <main className="pg">
+        <ChurchIdentityCard church={activeChurch} loading={churchLoading} />
+
         <PageHeader
           eyebrow={
             <>
@@ -242,6 +304,40 @@ export default function DashboardPage() {
             </Badge>
             {isLeader ? <Badge tone="muted">{t("dashboard.leaderScopeBadge")}</Badge> : null}
           </div>
+        ) : null}
+
+        {synaxarium?.available && synaxarium.entries.length > 0 ? (
+          <MotionInView
+            as="section"
+            className="surface surface-pad"
+            ariaLabel={t("synaxarium.today")}
+            delay={0.02}
+          >
+            <div className="surface-head">
+              <div>
+                <h2>{t("synaxarium.today")}</h2>
+                <p>{formatCopticDate(synaxarium.coptic, locale === "en" ? "en" : "ar")}</p>
+              </div>
+              <Link href="/synaxarium" className="link-quiet">
+                {t("common.all")} <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+            <div className="stack-sm">
+              {synaxarium.entries.slice(0, 2).map((entry) => (
+                <Link key={entry.id} href="/synaxarium" className="listrow">
+                  <span className="avatar-md" aria-hidden="true">
+                    ✝
+                  </span>
+                  <span className="grow">
+                    <b>{locale === "en" && entry.titleEn ? entry.titleEn : entry.titleAr}</b>
+                      <small className="block truncate">
+                      {(locale === "en" && entry.bodyEn ? entry.bodyEn : entry.bodyAr).slice(0, 90)}
+                    </small>
+                  </span>
+                </Link>
+              ))}
+            </div>
+          </MotionInView>
         ) : null}
 
         {isLeader ? (
@@ -537,6 +633,9 @@ export default function DashboardPage() {
                         <b>{item.title || item.content.slice(0, 40)}</b>
                         <small>{shortDate.format(new Date(item.createdAt))}</small>
                       </span>
+                      {describeNewsVideo(item) ? (
+                        <span className="badge" role="img" aria-label={t("news.videoLabel")}>▶</span>
+                      ) : null}
                     </Link>
                   ))}
                 </div>

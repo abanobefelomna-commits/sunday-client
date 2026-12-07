@@ -5,46 +5,28 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Bell,
-  BarChart3,
-  BookOpen,
-  CalendarCheck,
-  ClipboardCheck,
-  HeartHandshake,
   Languages,
-  LayoutDashboard,
   LogOut,
   Moon,
-  Newspaper,
   Search,
   Sun,
   User,
-  Users,
-  Baby,
-  Sparkles,
 } from "lucide-react";
 import CommandPalette from "./CommandPalette";
 import PushPermissionBanner from "./PushPermissionBanner";
+import { SeasonalBadge } from "./SeasonalTheme";
+import { NAV_ICONS } from "./nav-icons";
 import {
   clearStoredAuthAsync,
+  getCurrentUser,
   getImageUrl,
   getNotifications,
   getStoredUser,
   type AuthUser,
 } from "../lib/api";
-import { useI18n, type AppMessageKey } from "../lib/app-i18n";
-
-const MENU_LINKS: Array<{ href: string; key: AppMessageKey; icon: typeof LayoutDashboard }> = [
-  { href: "/dashboard", key: "nav.dashboard", icon: LayoutDashboard },
-  { href: "/children", key: "nav.children", icon: Baby },
-  { href: "/attendance", key: "nav.attendance", icon: CalendarCheck },
-  { href: "/follow-ups", key: "nav.followUps", icon: HeartHandshake },
-  { href: "/analytics", key: "nav.analytics", icon: BarChart3 },
-  { href: "/classes", key: "nav.classes", icon: BookOpen },
-  { href: "/servants", key: "nav.servants", icon: Users },
-  { href: "/friday-prep", key: "nav.fridayPrep", icon: ClipboardCheck },
-  { href: "/assistant", key: "nav.assistant", icon: Sparkles },
-  { href: "/news", key: "nav.news", icon: Newspaper },
-];
+import { useI18n } from "../lib/app-i18n";
+import { visibleNavItems } from "../lib/navigation";
+import { brandFor } from "../lib/branding";
 
 export default function AppHeader() {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -56,7 +38,20 @@ export default function AppHeader() {
   const { t, locale, setLocale } = useI18n();
 
   useEffect(() => {
-    Promise.resolve().then(() => setUser(getStoredUser()));
+    const syncUser = () => {
+      const stored = getStoredUser();
+      setUser(stored);
+      if (!stored) {
+        void getCurrentUser()
+          .then((fresh) => {
+            setUser(fresh);
+            if (fresh.locale === "ar" || fresh.locale === "en") setLocale(fresh.locale, false);
+          })
+          .catch(() => undefined);
+      }
+    };
+    Promise.resolve().then(syncUser);
+    window.addEventListener("ss:identity-change", syncUser);
     const storedTheme = localStorage.getItem("ss_theme");
     const initial =
       storedTheme === "dark" || storedTheme === "light"
@@ -66,7 +61,8 @@ export default function AppHeader() {
           : "light";
     Promise.resolve().then(() => setTheme(initial));
     document.documentElement.setAttribute("data-theme", initial);
-  }, []);
+    return () => window.removeEventListener("ss:identity-change", syncUser);
+  }, [setLocale]);
 
   const loadUnread = useCallback(() => {
     getNotifications({ limit: 1 })
@@ -118,10 +114,23 @@ export default function AppHeader() {
   return (
     <>
       <header className="ab">
-        <Link href="/dashboard" className="abb">
+        <Link href="/dashboard" className="abb" aria-label={t("common.appName")}>
           <span className="lg2">✝</span>
-          <span>{t("common.appName")}</span>
+          <span className="flex min-w-0 flex-col leading-tight">
+            <span className="truncate">{t("common.appName")}</span>
+            {locale === "en" ? null : (
+              <small className="truncate max-w-[210px] text-[9px] font-medium opacity-60" dir="ltr">
+                {brandFor(locale).englishName}
+              </small>
+            )}
+            {user?.church?.name ? (
+              <small className="truncate max-w-[180px] text-[10px] font-semibold opacity-70" dir="auto">
+                {user.church.name}
+              </small>
+            ) : null}
+          </span>
         </Link>
+        <SeasonalBadge className="ms-2 hidden sm:inline-flex" />
 
         <div className="tu">
           <button
@@ -219,11 +228,17 @@ export default function AppHeader() {
                     {user?.name || t("header.userFallback")}
                   </b>
                   <small className="text-xs text-slate-500">{roleLabel}</small>
+                  {user?.church?.name ? (
+                    <small className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-300">
+                      <span aria-hidden="true">✝</span>
+                      <span className="truncate" dir="auto">{user.church.name}</span>
+                    </small>
+                  ) : null}
                 </div>
 
                 <div className="grid grid-cols-1 gap-0.5 max-h-[52vh] overflow-y-auto">
-                  {MENU_LINKS.map((item) => {
-                    const Icon = item.icon;
+                  {visibleNavItems(user).map((item) => {
+                    const Icon = NAV_ICONS[item.icon];
                     return (
                       <Link
                         key={item.href}

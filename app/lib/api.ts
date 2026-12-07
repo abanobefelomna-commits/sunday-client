@@ -11,6 +11,14 @@ const TENANT_ERROR_MESSAGES: Record<string, string> = {
   PLATFORM_SCHEMA_NOT_READY: "مخطط قاعدة بيانات المنصة غير جاهز. تواصل مع إدارة المنصة.",
 };
 
+export interface NewsVideo {
+  provider: "youtube" | "vimeo" | "file";
+  url: string;
+  embedUrl: string;
+  videoId: string | null;
+  thumbnailUrl: string | null;
+}
+
 export interface NewsItem {
   id: string;
   title: string | null;
@@ -26,6 +34,11 @@ export interface NewsItem {
     role: string;
     avatar: string | null;
   } | null;
+  /** External video metadata only; video bytes are never stored. */
+  videoUrl?: string | null;
+  videoProvider?: "youtube" | "vimeo" | "file" | null;
+  videoId?: string | null;
+  videoThumbnail?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -57,6 +70,8 @@ export interface AuthUser {
   ledClassIds?: string[];
   avatar?: string | null;
   permissions?: string[];
+  /** Optional account preference. The browser cookie remains the UI source of truth. */
+  locale?: "ar" | "en" | null;
   /** Public church identity returned with login/refresh. */
   church?: ChurchIdentity;
 }
@@ -729,6 +744,7 @@ export async function updateUserProfile(
     name?: string;
     phone?: string;
     grades?: string[];
+      locale?: "ar" | "en";
   },
 ): Promise<AuthUser> {
   const updated = await request<AuthUser>(`/api/users/${id}`, {
@@ -838,6 +854,8 @@ export async function createNews(
     title?: string;
     isPinned?: boolean;
     imageFile?: File | null;
+    /** External video URL (YouTube, Vimeo, or direct HTTPS MP4/WebM). */
+    videoUrl?: string | null;
   },
 ): Promise<NewsItem> {
   const formData = new FormData();
@@ -851,6 +869,9 @@ export async function createNews(
   if (data.imageFile) {
     formData.append('image', data.imageFile);
   }
+  if (data.videoUrl && data.videoUrl.trim()) {
+    formData.append('videoUrl', data.videoUrl.trim());
+  }
 
   return request('/api/news', {
     method: 'POST',
@@ -858,8 +879,115 @@ export async function createNews(
   });
 }
 
+export async function updateNews(
+  id: string,
+  data: {
+    content: string;
+    title: string;
+    isPinned: boolean;
+    imageFile?: File | null;
+    removeImage?: boolean;
+    videoUrl?: string | null;
+    removeVideo?: boolean;
+  },
+): Promise<NewsItem> {
+  const formData = new FormData();
+  formData.append('content', data.content);
+  formData.append('title', data.title);
+  formData.append('isPinned', String(data.isPinned));
+  if (data.imageFile) formData.append('image', data.imageFile);
+  if (data.removeImage) formData.append('removeImage', 'true');
+  if (data.videoUrl !== undefined && data.videoUrl !== null) {
+    formData.append('videoUrl', data.videoUrl);
+  }
+  if (data.removeVideo) formData.append('removeVideo', 'true');
+
+  return request(`/api/news/${id}`, {
+    method: 'PATCH',
+    body: formData,
+  });
+}
+
 export async function deleteNews(id: string): Promise<void> {
   return request(`/api/news/${id}`, { method: 'DELETE' });
+}
+
+// ======================== SYNAXARIUM ========================
+
+export interface CopticDateInfo {
+  year: number;
+  month: number;
+  day: number;
+  monthNameAr: string;
+  monthNameEn: string;
+  key: string;
+}
+
+export interface SynaxariumEntry {
+  id: string;
+  copticMonth: number;
+  copticDay: number;
+  titleAr: string;
+  titleEn: string | null;
+  bodyAr: string;
+  bodyEn: string | null;
+  source: string | null;
+  status: "draft" | "approved" | "archived";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SynaxariumTodayResponse {
+  coptic: CopticDateInfo;
+  dateKey: string;
+  expiresAt: string;
+  expiresInMs: number;
+  entries: SynaxariumEntry[];
+  available: boolean;
+}
+
+export async function getTodaySynaxarium(signal?: AbortSignal): Promise<SynaxariumTodayResponse> {
+  return request('/api/synaxarium/today', { cache: 'no-store', signal });
+}
+
+export async function listSynaxariumEntries(
+  status?: "draft" | "approved" | "archived",
+): Promise<{ available: boolean; data: SynaxariumEntry[] }> {
+  const params = new URLSearchParams();
+  if (status) params.append('status', status);
+  const query = params.toString();
+  return request(`/api/synaxarium${query ? `?${query}` : ''}`, {
+    cache: 'no-store',
+  });
+}
+
+export async function createSynaxariumEntry(payload: {
+  copticMonth: number;
+  copticDay: number;
+  titleAr: string;
+  titleEn?: string;
+  bodyAr: string;
+  bodyEn?: string;
+  source?: string;
+}): Promise<{ data: SynaxariumEntry }> {
+  return request('/api/synaxarium', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function approveSynaxariumEntry(
+  id: string,
+  note?: string,
+): Promise<{ data: SynaxariumEntry }> {
+  return request(`/api/synaxarium/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ action: 'approve', note }),
+  });
+}
+
+export async function archiveSynaxariumEntry(id: string): Promise<{ success: boolean }> {
+  return request(`/api/synaxarium/${id}`, { method: 'DELETE' });
 }
 
 // ======================== CLASSES ========================
@@ -1714,7 +1842,10 @@ export interface AppNotification {
     | 'attendance_alert'
     | 'church_code'
     | 'class_problem_new'
-    | 'news_published';
+    | 'news_published'
+    | 'video_post_published'
+    | 'church_announcement'
+    | 'synaxarium_daily';
   title: string;
   body: string | null;
   entityType: string | null;
@@ -1755,6 +1886,10 @@ export interface NotificationPreferences {
   pushEnabled: boolean;
   newsPublished: boolean;
   weeklyReminder: boolean;
+  synaxarium: boolean;
+  quietHoursEnabled: boolean;
+  quietHoursStart: number;
+  quietHoursEnd: number;
 }
 
 export interface ReminderSettings {

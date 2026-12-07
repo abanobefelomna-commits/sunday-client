@@ -1,4 +1,5 @@
 import { platformQueryOne } from './platform/db';
+import { churchCodeUsageAvailable } from './platform/church-code-redemption';
 
 export type JoinCodeResult =
   | { ok: true; slug: string }
@@ -9,6 +10,7 @@ export async function resolveJoinCode(rawCode: string): Promise<JoinCodeResult> 
   const code = rawCode.trim().toUpperCase();
   if (!code || code.length > 64) return { ok: false, reason: 'invalid' };
   try {
+    const usage = await churchCodeUsageAvailable();
     const row = await platformQueryOne<{ slug: string }>(
       `SELECT c."slug"
        FROM "church_codes" cc
@@ -16,6 +18,7 @@ export async function resolveJoinCode(rawCode: string): Promise<JoinCodeResult> 
        WHERE upper(cc."code") = upper($1) AND cc."purpose" = 'join'
          AND cc."revoked" = false
          AND (cc."expiresAt" IS NULL OR cc."expiresAt" > now())
+         ${usage ? 'AND (cc."maxUses" IS NULL OR cc."usedCount" < cc."maxUses")' : ''}
          AND c."status" = 'active'
        LIMIT 1`,
       [code],

@@ -7,6 +7,10 @@
     {
       "path": "/api/cron/weekly-reminder",
       "schedule": "0 16 * * *"
+    },
+    {
+      "path": "/api/cron/synaxarium",
+      "schedule": "0 * * * *"
     }
   ]
 }

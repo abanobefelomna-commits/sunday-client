@@ -24,7 +24,7 @@ interface CreationCode {
   note: string | null;
   maxUses: number;
   usedCount: number;
-  status: "active" | "revoked" | "expired" | "depleted";
+  status: "active" | "used" | "revoked" | "expired" | "depleted";
   expiresAt: string | null;
   revokedAt: string | null;
   lastUsedAt: string | null;
@@ -51,16 +51,20 @@ interface ChurchJoinCode {
   churchSlug: string;
   churchStatus: string;
   purpose: "join" | "admin" | "priest";
-  code: string | null;
+  codePrefix: string | null;
+  status: "active" | "used" | "expired" | "revoked" | "missing";
   expiresAt: string | null;
   createdAt: string | null;
+  lastUsedAt: string | null;
   isExpired: boolean;
+  maxUses: number | null;
+  usedCount: number;
 }
 
 function churchCodePurposeLabel(purpose: ChurchJoinCode["purpose"]): string {
-  if (purpose === "admin") return "مسؤول";
-  if (purpose === "priest") return "أب كاهن";
-  return "انضمام خدام";
+  if (purpose === "admin") return "رمز تسجيل للمسؤول";
+  if (purpose === "priest") return "رمز تسجيل للأب الكاهن";
+  return "رمز دعوة الخدام";
 }
 
 export default function SuperAdminDashboardPage() {
@@ -69,6 +73,7 @@ export default function SuperAdminDashboardPage() {
   const [codes, setCodes] = useState<CreationCode[]>([]);
   const [churches, setChurches] = useState<ChurchItem[]>([]);
   const [churchJoinCodes, setChurchJoinCodes] = useState<ChurchJoinCode[]>([]);
+  const [joinCodesMigrationApplied, setJoinCodesMigrationApplied] = useState(false);
   const [activeTab, setActiveTab] = useState<"codes" | "churches" | "join-codes">("codes");
 
   // Create Code Modal / State
@@ -122,6 +127,7 @@ export default function SuperAdminDashboardPage() {
       if (joinCodesRes.ok) {
         const joinCodesData = await joinCodesRes.json();
         setChurchJoinCodes(joinCodesData.data || []);
+        setJoinCodesMigrationApplied(Boolean(joinCodesData.migrationApplied));
       } else {
         throw new Error("تعذر تحميل رموز الكنائس");
       }
@@ -249,11 +255,34 @@ export default function SuperAdminDashboardPage() {
       return;
     }
 
+    const expiryInput = window.prompt(
+      "مدة صلاحية الرمز الجديد بالساعات (من 1 إلى 8760):",
+      "24"
+    );
+    if (expiryInput === null) return;
+    const trimmedExpiry = expiryInput.trim();
+    const expiresInHours = Number(trimmedExpiry);
+    if (!Number.isFinite(expiresInHours) || expiresInHours < 1 || expiresInHours > 8760) {
+      toast.error("مدة الصلاحية يجب أن تكون بين ساعة واحدة وسنة");
+      return;
+    }
+
+    let maxUses = 1;
+    if (church.purpose === "join") {
+      const usesInput = window.prompt("عدد مرات استخدام رمز دعوة الخدام:", "100");
+      if (usesInput === null) return;
+      maxUses = Number(usesInput.trim());
+    }
+    if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 10000) {
+      toast.error("عدد مرات الاستخدام يجب أن يكون بين 1 و10000");
+      return;
+    }
+
     try {
       const res = await fetch(`/api/super-admin/church-join-codes/${church.churchId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "rotate", purpose: church.purpose }),
+        body: JSON.stringify({ action: "rotate", purpose: church.purpose, expiresInHours, maxUses }),
       });
       const data = await res.json() as { code?: unknown; message?: string };
       if (!res.ok || typeof data.code !== "string") {
@@ -328,7 +357,7 @@ export default function SuperAdminDashboardPage() {
   );
 
   const activeCodesCount = codes.filter((c) => c.status === "active").length;
-  const depletedCodesCount = codes.filter((c) => c.status === "depleted").length;
+  const depletedCodesCount = codes.filter((c) => c.status === "used" || c.status === "depleted").length;
 
   return (
     <div
@@ -542,11 +571,7 @@ export default function SuperAdminDashboardPage() {
                       </tr>
                     ) : (
                       filteredCodes.map((code) => {
-                        const isExpired =
-                          code.status === "active" &&
-                          code.expiresAt &&
-                          new Date(code.expiresAt) <= new Date();
-                        const displayStatus = isExpired ? "expired" : code.status;
+                        const displayStatus = code.status;
 
                         return (
                           <tr
@@ -571,9 +596,9 @@ export default function SuperAdminDashboardPage() {
                                   نشط
                                 </span>
                               )}
-                              {displayStatus === "depleted" && (
+                              {(displayStatus === "used" || displayStatus === "depleted") && (
                                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                                  مستنفد
+                                  مستخدم
                                 </span>
                               )}
                               {displayStatus === "revoked" && (
@@ -588,15 +613,18 @@ export default function SuperAdminDashboardPage() {
                               )}
                             </td>
                             <td className="py-3.5 px-4 text-slate-500">
-                              {new Date(code.createdAt).toLocaleDateString("ar-EG")}
+                              {new Date(code.createdAt).toLocaleString("ar-EG")}
                             </td>
                             <td className="py-3.5 px-4 text-slate-500">
                               {code.expiresAt
-                                ? new Date(code.expiresAt).toLocaleDateString("ar-EG")
-                                : "لا ينتهي"}
+                                ? new Date(code.expiresAt).toLocaleString("ar-EG")
+                                : "—"}
+                              {code.lastUsedAt ? (
+                                <span className="block text-[11px] text-slate-400">آخر استخدام: {new Date(code.lastUsedAt).toLocaleString("ar-EG")}</span>
+                              ) : null}
                             </td>
                             <td className="py-3.5 px-4 text-end space-x-1 space-x-reverse">
-                              {code.status === "active" && !isExpired && (
+                              {code.status === "active" && (
                                 <>
                                   <button
                                     onClick={() => handleRotateCode(code.id)}
@@ -731,8 +759,13 @@ export default function SuperAdminDashboardPage() {
         {activeTab === "join-codes" && (
           <div className="space-y-4">
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
-              لكل كنيسة رمز انضمام للخدام، ورمز تسجيل للمسؤول، ورمز تسجيل للأب الكاهن. احتفظ برمزي المسؤول والكاهن داخل السوبر أدمن وشاركهُما مع الأشخاص المخولين فقط. تدوير أو إلغاء أي رمز يمنع استخدامه في تسجيلات جديدة ولا يغيّر الحسابات الحالية.
+              رمز إنشاء الكنيسة منفصل عن أكواد الانضمام الخاصة بكل كنيسة. أكواد الخدام والمسؤول والكاهن تُفحص على الخادم وتُربط بكنيستها؛ رمز الخادم محدود الاستخدام، ورمزا المسؤول والكاهن للاستخدام مرة واحدة. لا تُعرض الأكواد كاملة في هذه القائمة.
             </div>
+            {!joinCodesMigrationApplied ? (
+              <div role="status" className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs leading-6 text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
+                تدوير أكواد الكنائس متوقف حتى تطبيق Migration 008 على قاعدة بيانات المنصة. لا تُشغّلها على Production قبل المراجعة والموافقة.
+              </div>
+            ) : null}
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
               <div className="overflow-x-auto">
                 <table className="w-full text-start text-xs">
@@ -740,9 +773,9 @@ export default function SuperAdminDashboardPage() {
                     <tr>
                       <th className="py-3.5 px-4 text-start font-bold">الكنيسة</th>
                       <th className="py-3.5 px-4 text-start font-bold">نوع الرمز</th>
-                      <th className="py-3.5 px-4 text-start font-bold">الرمز</th>
-                      <th className="py-3.5 px-4 text-start font-bold">حالة الكنيسة</th>
-                      <th className="py-3.5 px-4 text-start font-bold">الصلاحية</th>
+                      <th className="py-3.5 px-4 text-start font-bold">معرّف غير سري</th>
+                      <th className="py-3.5 px-4 text-start font-bold">حالة الرمز</th>
+                      <th className="py-3.5 px-4 text-start font-bold">الصلاحية والاستخدام</th>
                       <th className="py-3.5 px-4 text-end font-bold">الإجراءات</th>
                     </tr>
                   </thead>
@@ -763,27 +796,27 @@ export default function SuperAdminDashboardPage() {
                           {churchCodePurposeLabel(church.purpose)}
                         </td>
                         <td className="py-3.5 px-4">
-                          {church.code ? (
-                            <div className="flex items-center gap-2">
-                              <code className="font-mono font-bold tracking-wider" dir="ltr">{church.code}</code>
-                              {church.isExpired && <span className="text-amber-600 dark:text-amber-400">منتهي</span>}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (church.code) void copyToClipboard(church.code);
-                                }}
-                                title={`نسخ رمز ${churchCodePurposeLabel(church.purpose)}`}
-                                aria-label={`نسخ رمز ${churchCodePurposeLabel(church.purpose)} لكنيسة ${church.churchName}`}
-                                className="p-1.5 rounded-lg text-slate-600 hover:text-indigo-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-                              >
-                                <Copy className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          ) : <span className="text-slate-400">لا يوجد رمز فعّال</span>}
+                          {church.codePrefix ? (
+                            <code className="font-mono font-bold tracking-wider" dir="ltr">{church.codePrefix}••••••</code>
+                          ) : <span className="text-slate-400">لا يوجد رمز</span>}
                         </td>
-                        <td className="py-3.5 px-4">{church.churchStatus}</td>
+                        <td className="py-3.5 px-4">
+                          {church.status === "active" ? "نشط" : null}
+                          {church.status === "used" ? "مستخدم" : null}
+                          {church.status === "expired" ? "منتهي الصلاحية" : null}
+                          {church.status === "revoked" ? "ملغي" : null}
+                          {church.status === "missing" ? "لا يوجد" : null}
+                        </td>
                         <td className="py-3.5 px-4 text-slate-500">
-                          {church.expiresAt ? new Date(church.expiresAt).toLocaleDateString("ar-EG") : "لا ينتهي"}
+                          {church.expiresAt ? new Date(church.expiresAt).toLocaleString("ar-EG") : "—"}
+                          {church.maxUses !== null ? (
+                            <span className="block text-[11px] text-slate-400">
+                              استُخدم {church.usedCount} من {church.maxUses}
+                            </span>
+                          ) : null}
+                          {church.lastUsedAt ? (
+                            <span className="block text-[11px] text-slate-400">آخر استخدام: {new Date(church.lastUsedAt).toLocaleString("ar-EG")}</span>
+                          ) : null}
                         </td>
                         <td className="py-3.5 px-4 text-end">
                           <div className="inline-flex items-center gap-1">
@@ -796,7 +829,7 @@ export default function SuperAdminDashboardPage() {
                             >
                               <RefreshCw className="w-3.5 h-3.5" />
                             </button>
-                            {church.code && (
+                            {church.status === "active" && (
                               <button
                                 type="button"
                                 onClick={() => void handleRevokeJoinCode(church)}

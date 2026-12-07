@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { platformQueryOne } from '@/src/server/platform/db';
+import { churchCodeUsageAvailable } from '@/src/server/platform/church-code-redemption';
 import { getRequestIp, rateLimit } from '@/src/server/security';
 
 /**
@@ -31,6 +32,7 @@ export async function POST(req: Request) {
 
   let row: { id: string; slug: string; name: string } | null;
   try {
+    const usage = await churchCodeUsageAvailable();
     row = await platformQueryOne(
       `SELECT c."id", c."slug", c."name"
        FROM "church_codes" cc
@@ -39,6 +41,7 @@ export async function POST(req: Request) {
          AND cc."purpose" = 'join'
          AND cc."revoked" = false
          AND (cc."expiresAt" IS NULL OR cc."expiresAt" > now())
+         ${usage ? 'AND (cc."maxUses" IS NULL OR cc."usedCount" < cc."maxUses")' : ''}
          AND c."status" = 'active'
        LIMIT 1`,
       [code],

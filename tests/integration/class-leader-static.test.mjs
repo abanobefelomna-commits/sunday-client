@@ -41,13 +41,15 @@ test('servant APIs authorize every record by led class and blocked role changes'
   assert.match(servantsRoute, /isClassLeaderAccess\(access\)/);
   assert.match(servantsRoute, /access\.ledClassIds \?\? \[\]/);
   assert.match(servantsRoute, /canAssignServantRole\(access, roleCode\)/);
-  assert.match(servantsRoute, /if \(!broadManager\)/);
+  assert.match(servantsRoute, /if \(!broadManager && !isClassLeaderAccess\(access\)\)/);
   assert.match(servantsRoute, /claimClassLeadership/);
 
   assert.match(servantDetailRoute, /canManageServantRecord\(access, record\)/);
   assert.match(servantDetailRoute, /canAssignServantRole\(access, code\)/);
   assert.match(access, /if \(record\.role !== 'خادم'\) return false/);
-  assert.match(servantDetailRoute, /requestedClassIds\.length !== 1/);
+  assert.match(servantDetailRoute, /if \(isClassLeaderAccess\(access\)\)/);
+  assert.match(servantDetailRoute, /requestedPrimary = parsed\.classIds \?\? existingPrimary/);
+  assert.match(servantDetailRoute, /resolveServiceSelection/);
   assert.match(servantDetailRoute, /reconcileServantLeadership\(id, finalRole\)/);
 });
 

@@ -10,12 +10,22 @@ import type { AccessContext } from '../access';
  * fixed catalogues; only a safe internal link is attached.
  */
 
-export type PushKind = 'news' | 'weekly' | 'test' | 'problem';
+export type PushKind = 'news' | 'video' | 'announcement' | 'weekly' | 'test' | 'problem' | 'synaxarium';
 
 export const PUSH_COPY: Record<PushKind, { title: string; body: string; link: string }> = {
   news: {
     title: 'إعلان جديد من الكنيسة',
     body: 'نُشر إعلان جديد. افتح التطبيق للاطلاع على التفاصيل.',
+    link: '/news',
+  },
+  video: {
+    title: 'فيديو جديد من الكنيسة',
+    body: 'نُشر فيديو جديد. افتح التطبيق لمشاهدته.',
+    link: '/news',
+  },
+  announcement: {
+    title: 'إعلان مهم من الكنيسة',
+    body: 'نُشر إعلان مهم. افتح التطبيق للاطلاع على التفاصيل.',
     link: '/news',
   },
   weekly: {
@@ -32,6 +42,11 @@ export const PUSH_COPY: Record<PushKind, { title: string; body: string; link: st
     title: 'مشكلة جديدة في صندوق الفصل',
     body: 'وصلت مشكلة جديدة تحتاج متابعة الكاهن المسؤول. افتح التطبيق للاطلاع.',
     link: '/classes',
+  },
+  synaxarium: {
+    title: 'السنكسار اليومي',
+    body: 'تذكار قديسي اليوم متاح الآن. افتح التطبيق للقراءة.',
+    link: '/synaxarium',
   },
 };
 
@@ -68,11 +83,14 @@ export interface PushPayload {
 }
 
 /** Build the FCM payload for a notification kind (never includes user data). */
-export function buildPushPayload(kind: PushKind, link?: string): PushPayload {
+export function buildPushPayload(kind: PushKind, link?: string, bodyOverride?: string): PushPayload {
   const copy = PUSH_COPY[kind];
   const url = isSafeInternalLink(link) ? link : copy.link;
   return {
-    notification: { title: copy.title, body: copy.body },
+    notification: {
+      title: copy.title,
+      body: bodyOverride ? sanitizePushText(bodyOverride, MAX_TEXT) : copy.body,
+    },
     data: { kind, url },
     link: url,
   };

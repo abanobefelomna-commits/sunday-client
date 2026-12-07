@@ -1,6 +1,8 @@
 import { withTenant } from '@/src/server/tenant/route';
+import { requireTenantContext } from '@/src/server/tenant/context';
 import { queryOne } from '@/src/server/db';
 import { getAccessContext, getAuthUser, jsonResponse, unauthorized } from '@/src/server/middleware';
+import { userLocaleColumnAvailable } from '@/src/server/user-locale';
 
 async function GETHandler(req: Request) {
   const auth = await getAuthUser(req);
@@ -8,6 +10,7 @@ async function GETHandler(req: Request) {
     return unauthorized('لازم تسجّل الدخول الأول');
   }
 
+  const hasLocale = await userLocaleColumnAvailable();
   const user = await queryOne<{
     id: string;
     name: string;
@@ -18,8 +21,9 @@ async function GETHandler(req: Request) {
     avatar: string | null;
     createdAt: Date;
     updatedAt: Date;
+    locale?: 'ar' | 'en' | null;
   }>(
-    `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "createdAt", "updatedAt"
+    `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "createdAt", "updatedAt"${hasLocale ? ', "locale"' : ''}
      FROM "users" WHERE "id" = $1 LIMIT 1`,
     [auth.sub],
   );
@@ -29,6 +33,10 @@ async function GETHandler(req: Request) {
   }
 
   const access = await getAccessContext(auth);
+  // Identity always comes from the tenant this request was resolved in, never
+  // from client-supplied data. The same account id can exist in two churches,
+  // so the church payload is re-derived on every refresh.
+  const tenant = requireTenantContext();
 
   return jsonResponse({
     ...user,
@@ -37,6 +45,7 @@ async function GETHandler(req: Request) {
     classIds: access.classIds,
     ledClassIds: access.ledClassIds ?? [],
     permissions: access.permissions,
+    church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
   });
 }
 

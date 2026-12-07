@@ -20,6 +20,7 @@ import {
   useChurchContext,
 } from "../components/auth/ChurchContextBar";
 import { withChurchParam } from "../lib/church-context";
+import { brandFor } from "../lib/branding";
 
 function nextDestination(value: string | null): string {
   const safe = safeNextPath(value, null);
@@ -66,6 +67,8 @@ function LoginForm() {
       }
 
       const name = res.user.name || t("login.defaultUser");
+      setLocale(res.user.locale === "ar" || res.user.locale === "en" ? res.user.locale : locale,
+        res.user.locale !== "ar" && res.user.locale !== "en");
       toast.success(t("login.welcome", { name }));
       window.location.href = nextDestination(searchParams.get("next"));
     } catch (err: unknown) {
@@ -115,6 +118,14 @@ function LoginForm() {
             <span className="inline-block mt-2.5 px-3 py-0.5 rounded-full text-xs font-semibold tracking-wide text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/60 dark:border-indigo-800/60">
               {t("common.appName")}
             </span>
+            {locale !== "en" ? (
+              <span
+                className="block mt-1.5 text-[11px] font-semibold tracking-wide text-slate-500 dark:text-slate-400"
+                dir="ltr"
+              >
+                {brandFor(locale).englishName}
+              </span>
+            ) : null}
           </div>
 
           <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-800 dark:text-slate-100 tracking-tight mb-1.5">
