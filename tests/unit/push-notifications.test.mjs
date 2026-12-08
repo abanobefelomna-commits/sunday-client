@@ -237,6 +237,28 @@ test('delivery stays inside one church and one audience', async () => {
   assert.deepEqual(fake.calls.active[0], { churchId: CHURCH_A, userIds: [USER_A, USER_B], preference: null });
 });
 
+test('daily Synaxarium push contains the approved commemoration and opens Notifications', async () => {
+  const fake = fakeStore();
+  const msg = fakeMessaging();
+  const result = await service.sendSynaxariumPush(
+    {
+      churchId: CHURCH_A,
+      copticKey: '1742-4-29',
+      titleAr: 'تذكار القديس',
+      copticDateAr: '٢٩ برمودة ١٧٤٢ للشهداء',
+      summaryAr: 'ملخص معتمد',
+      timeZone: 'Africa/Cairo',
+    },
+    { store: fake.store, messaging: msg.messaging },
+  );
+  assert.equal(result.status, 'sent');
+  assert.equal(fake.calls.claim[0].dedupeKey, `synaxarium:${CHURCH_A}:1742-4-29`);
+  assert.equal(msg.calls[0].data.url, '/notifications');
+  assert.match(msg.calls[0].notification.body, /تذكار القديس/);
+  assert.match(msg.calls[0].notification.body, /٢٩ برمودة/);
+  assert.match(msg.calls[0].notification.body, /ملخص معتمد/);
+});
+
 test('more than 400 tokens are split into multiple FCM batches', async () => {
   const tokens = Array.from({ length: 401 }, (_, index) => tokenFor(index));
   const fake = fakeStore({ tokens });

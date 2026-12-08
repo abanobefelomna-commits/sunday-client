@@ -1,7 +1,7 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { query, transaction } from '@/src/server/db';
 import { requireTenantContext } from '@/src/server/tenant/context';
-import { canManagePromotions } from '@/src/server/access';
+import { canManagePromotions, readScopeClassIds } from '@/src/server/access';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import {
   getAuthUser,
@@ -22,9 +22,8 @@ async function GETHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
-    if (!canManagePromotions(access)) {
-      return forbidden('إدارة الترقية متاحة للمسؤول والكاهن والمسؤولين المصرح لهم فقط');
-    }
+    const canManage = canManagePromotions(access);
+    const classScope = readScopeClassIds(access);
 
     const tenantId = requireTenantContext().churchId;
     const { searchParams } = new URL(req.url);
@@ -32,6 +31,10 @@ async function GETHandler(req: Request) {
     const history = searchParams.get('history') === 'true';
     const academicYear = searchParams.get('academicYear')?.trim().slice(0, 20) || null;
     const childId = isUuid(searchParams.get('childId')) ? searchParams.get('childId') : null;
+
+    if (classScope?.length === 0) {
+      return jsonResponse({ classes: [], children: [], history: [], canManage });
+    }
 
     const classes = await query<{
       id: string;
@@ -43,9 +46,14 @@ async function GETHandler(req: Request) {
       `SELECT "id", "name", "grade", "academicYear", "sortOrder"
        FROM "classes"
        WHERE "churchId" = $1 AND "deletedAt" IS NULL
+         AND ($2::uuid[] IS NULL OR "id" = ANY($2::uuid[]))
        ORDER BY "sortOrder" ASC, "createdAt" ASC`,
-      [tenantId],
+      [tenantId, classScope],
     );
+
+    if (classId && !classes.some((item) => item.id === classId)) {
+      return forbidden('غير مسموح بعرض بيانات هذا الفصل');
+    }
 
     let children: Array<{
       id: string;
@@ -63,8 +71,9 @@ async function GETHandler(req: Request) {
          LEFT JOIN "classes" c ON c."id" = ch."classId"
          WHERE ch."deletedAt" IS NULL
            AND ch."classId" = $1
+           AND ($2::uuid[] IS NULL OR ch."classId" = ANY($2::uuid[]))
          ORDER BY ch."name" ASC`,
-        [classId],
+        [classId, classScope],
       );
     }
 
@@ -94,9 +103,12 @@ async function GETHandler(req: Request) {
            LEFT JOIN "users" u ON u."id" = p."promotedBy"
            WHERE ($1::text IS NULL OR p."academicYear" = $1)
              AND ($2::uuid IS NULL OR p."childId" = $2)
+             AND ($3::uuid[] IS NULL OR
+                  (p."fromClassId" IS NULL OR p."fromClassId" = ANY($3::uuid[])) AND
+                  (p."toClassId" IS NULL OR p."toClassId" = ANY($3::uuid[])))
            ORDER BY p."promotedAt" DESC
            LIMIT 500`,
-          [academicYear, childId],
+          [academicYear, childId, classScope],
         )
       : [];
 
@@ -104,6 +116,7 @@ async function GETHandler(req: Request) {
       classes,
       children,
       history: promotionHistory,
+      canManage,
     });
   } catch (error: unknown) {
     console.error('Get promotions error:', error);
@@ -118,6 +131,10 @@ async function POSTHandler(req: Request) {
     const access = await getAccessContext(auth);
     if (!canManagePromotions(access)) {
       return forbidden('إدارة الترقية متاحة للمسؤول والكاهن والمسؤولين المصرح لهم فقط');
+    }
+    const classScope = readScopeClassIds(access);
+    if (classScope?.length === 0) {
+      return forbidden('لا توجد فصول مصرح بها للترقية');
     }
 
     let body: { academicYear?: unknown; promotions?: unknown };
@@ -176,8 +193,9 @@ async function POSTHandler(req: Request) {
 
     const validClasses = await query<{ id: string }>(
       `SELECT "id" FROM "classes"
-       WHERE "id" = ANY($1::uuid[]) AND "churchId" = $2 AND "deletedAt" IS NULL`,
-      [toClassIds, tenantId],
+       WHERE "id" = ANY($1::uuid[]) AND "churchId" = $2 AND "deletedAt" IS NULL
+         AND ($3::uuid[] IS NULL OR "id" = ANY($3::uuid[]))`,
+      [toClassIds, tenantId, classScope],
     );
     if (validClasses.length !== toClassIds.length) {
       return badRequest('أحد الفصول المستقبلة غير صالح');
@@ -186,6 +204,14 @@ async function POSTHandler(req: Request) {
     for (const promotion of promotions) {
       const child = childMap.get(promotion.childId);
       if (!child) return notFound('أحد الأطفال غير موجود');
+      if (
+        classScope !== null &&
+        (!child.classId ||
+          !classScope.includes(child.classId) ||
+          !classScope.includes(promotion.toClassId))
+      ) {
+        return forbidden('غير مسموح بترقية أطفال خارج فصولك');
+      }
       if (child.classId === promotion.toClassId) {
         return badRequest('لا يمكن ترقية الطفل إلى نفس الفصل');
       }

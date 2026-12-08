@@ -43,16 +43,17 @@ test('scoped users can read and write only their assigned classes by default', (
   assert.equal(canWriteClass(scoped, undefined), false);
 });
 
-test('legacy churches with readAllClasses can browse any class but write only assigned', () => {
+test('legacy broad-read settings never broaden servant class access', () => {
   const legacy = { ...scoped, readAllClasses: true };
   assert.equal(canReadClass(legacy, 'class-a'), true);
-  assert.equal(canReadClass(legacy, 'class-z'), true);
+  assert.equal(canReadClass(legacy, 'class-z'), false);
   assert.equal(canReadClass(legacy, null), false);
   assert.equal(canWriteClass(legacy, 'class-b'), true);
   assert.equal(canWriteClass(legacy, 'class-z'), false);
+  assert.deepEqual(readScopeClassIds(legacy), ['class-a', 'class-b']);
 });
 
-test('scoped users with no assignments cannot read or write classes without broad read', () => {
+test('unassigned servants remain restricted even in legacy broad-read churches', () => {
   const empty = { ...scoped, classIds: [] };
   assert.equal(canReadClass(empty, 'class-a'), false);
   assert.equal(canReadClass(empty, 'class-z'), false);
@@ -60,9 +61,17 @@ test('scoped users with no assignments cannot read or write classes without broa
   assert.equal(canWriteClass(empty, 'class-z'), false);
 
   const emptyLegacy = { ...scoped, classIds: [], readAllClasses: true };
-  assert.equal(canReadClass(emptyLegacy, 'class-a'), true);
-  assert.equal(canReadClass(emptyLegacy, 'class-z'), true);
+  assert.equal(canReadClass(emptyLegacy, 'class-a'), false);
+  assert.equal(canReadClass(emptyLegacy, 'class-z'), false);
+  assert.deepEqual(readScopeClassIds(emptyLegacy), []);
   assert.equal(canWriteClass(emptyLegacy, 'class-a'), false);
+});
+
+test('legacy broad-read remains available to non-servant scoped managers', () => {
+  const legacyManager = { ...scoped, role: 'supervisor', servantRole: null, readAllClasses: true };
+  assert.equal(canReadClass(legacyManager, 'class-z'), true);
+  assert.equal(hasBroadClassRead(legacyManager), true);
+  assert.equal(readScopeClassIds(legacyManager), null);
 });
 
 test('privileged users access any class including unassigned children', () => {

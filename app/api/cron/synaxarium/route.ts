@@ -6,6 +6,7 @@ import { isPushDeliveryConfigured, pushDeps } from '@/src/server/push/runtime';
 import { sendSynaxariumPush } from '@/src/server/push/service';
 import { getSynaxariumForDate } from '@/src/server/synaxarium';
 import { notifySynaxariumDaily } from '@/src/server/notifications';
+import { formatCopticDate } from '@/app/lib/coptic-date';
 
 /**
  * GET /api/cron/synaxarium
@@ -63,6 +64,10 @@ export async function GET(req: Request) {
             copticKey: today.coptic.key,
             titleAr: commemoration.titleAr,
             titleEn: commemoration.titleEn,
+            copticDateAr: formatCopticDate(today.coptic, 'ar'),
+            copticDateEn: formatCopticDate(today.coptic, 'en'),
+            summaryAr: commemoration.bodyAr,
+            summaryEn: commemoration.bodyEn,
           });
 
           if (!isPushDeliveryConfigured()) {
@@ -74,6 +79,8 @@ export async function GET(req: Request) {
               churchId: tenant.churchId,
               copticKey: today.coptic.key,
               titleAr: commemoration.titleAr,
+              copticDateAr: formatCopticDate(today.coptic, 'ar'),
+              summaryAr: commemoration.bodyAr,
               timeZone: tenant.timezone,
             },
             await pushDeps(),

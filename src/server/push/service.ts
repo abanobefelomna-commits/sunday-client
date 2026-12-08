@@ -541,7 +541,14 @@ export async function sendNewsPublished(
 }
 
 export async function sendSynaxariumPush(
-  input: { churchId: string; copticKey: string; titleAr?: string | null; timeZone?: string | null },
+  input: {
+    churchId: string;
+    copticKey: string;
+    titleAr?: string | null;
+    copticDateAr?: string | null;
+    summaryAr?: string | null;
+    timeZone?: string | null;
+  },
   deps: PushDeps,
 ): Promise<SendResult> {
   const userIds = await deps.store.audience(input.churchId, 'synaxarium');
@@ -552,10 +559,15 @@ export async function sendSynaxariumPush(
       kind: 'synaxarium',
       scope: 'synaxarium',
       dedupeKey: `synaxarium:${input.churchId}:${input.copticKey}`,
-      link: '/synaxarium',
-      notificationBody: input.titleAr?.trim()
-        ? `تذكار اليوم: ${input.titleAr.trim()}`
-        : undefined,
+      link: '/notifications',
+      notificationBody: [
+        input.titleAr?.trim(),
+        input.copticDateAr?.trim(),
+        input.summaryAr?.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100),
+      ]
+        .filter(Boolean)
+        .join(' · ')
+        .slice(0, 180) || undefined,
       preference: 'synaxarium',
       timeZone: input.timeZone ?? null,
     },

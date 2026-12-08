@@ -40,7 +40,6 @@ import {
   getCurrentUser,
   getFollowUps,
   getStoredUser,
-  getTodaySynaxarium,
   isClassLeaderUser,
   isPrivilegedUser,
   type AnalyticsOverview,
@@ -49,9 +48,7 @@ import {
   type ClassItem,
   type FollowUpCase,
   type FollowUpListResponse,
-  type SynaxariumTodayResponse,
 } from "../lib/api";
-import { formatCopticDate } from "../lib/coptic-date";
 import {
   followUpTone,
   priorityTone,
@@ -68,7 +65,6 @@ export default function DashboardPage() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [activeChurch, setActiveChurch] = useState<ChurchIdentity | null>(null);
   const [churchLoading, setChurchLoading] = useState(true);
-  const [synaxarium, setSynaxarium] = useState<SynaxariumTodayResponse | null>(null);
 
   const today = useMemo(() => todayIso(), []);
   const from = useMemo(() => shiftIso(today, -29), [today]);
@@ -155,35 +151,6 @@ export default function DashboardPage() {
       cancelled = true;
     };
   }, [setLocale]);
-
-  // Approved commemoration for the church-local Coptic day. Failure is silent:
-  // Home must never break because the Synaxarium module is unavailable.
-  useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    let expiryTimer: ReturnType<typeof setTimeout> | null = null;
-    const refresh = () => {
-      getTodaySynaxarium()
-        .then((data) => {
-          if (cancelled) return;
-          setSynaxarium(data);
-          if (expiryTimer) clearTimeout(expiryTimer);
-          expiryTimer = setTimeout(() => {
-            if (cancelled) return;
-            setSynaxarium(null);
-            refresh();
-          }, Math.max(1_000, data.expiresInMs + 250));
-        })
-        .catch(() => {
-          if (!cancelled) setSynaxarium(null);
-        });
-    };
-    refresh();
-    return () => {
-      cancelled = true;
-      if (expiryTimer) clearTimeout(expiryTimer);
-    };
-  }, [user]);
 
   const { greeting, todayLabel } = useMemo(() => {
     const hour = new Date().getHours();
@@ -656,89 +623,65 @@ export default function DashboardPage() {
                 )}
               </MotionInView>
 
-              <MotionInView as="section" className="surface surface-pad" ariaLabel={t("dashboard.classes")} delay={0.1}>
-                <div className="surface-head">
-                  <div>
-                    <h2>{t("dashboard.classes")}</h2>
-                    <p>{t("dashboard.classesHint")}</p>
-                  </div>
-                  <Link href="/classes" className="link-quiet">
-                    {t("common.all")} <ForwardArrow className="h-3.5 w-3.5" aria-hidden="true" />
-                  </Link>
-                </div>
-                {analyticsQuery.loading || !user ? (
-                  <SkeletonRows rows={3} height={54} />
-                ) : analyticsQuery.error && !analytics ? (
-                  <SectionError message={t("dashboard.loadError")} retryLabel={t("dashboard.retry")} onRetry={analyticsQuery.refetch} />
-                ) : (analytics?.classes ?? []).length > 0 ? (
-                  <div className="stack-sm">
-                    {(analytics?.classes ?? []).slice(0, 5).map((item) => (
-                      <Link key={item.id} href={`/classes/${item.id}`} className="listrow">
-                        <span className="avatar-md" aria-hidden="true">
-                          <Baby className="h-5 w-5" />
-                        </span>
-                        <span className="grow">
-                          <b>{item.name}</b>
-                          <small>
-                            {t("dashboard.studentsMeta", {
-                              students: number(item.students),
-                              followUps: number(item.openFollowUps),
-                            })}
-                          </small>
-                        </span>
-                        <Badge tone={item.rate === null ? "muted" : item.rate >= 85 ? "ok" : item.rate >= 70 ? "warn" : "danger"}>
-                          {percent(item.rate)}
-                        </Badge>
-                      </Link>
-                    ))}
-                  </div>
-                ) : (
-                  <EmptyState icon="🏫" title={t("dashboard.noClasses")} description={t("dashboard.noClassesBody")} />
-                )}
-              </MotionInView>
             </div>
           </div>
         ) : null}
 
-        {/* 5. Today's Synaxarium */}
-        {synaxarium?.available && synaxarium.entries.length > 0 ? (
-          <MotionInView
-            as="section"
-            className="surface surface-pad"
-            ariaLabel={t("synaxarium.today")}
-            delay={0.08}
-          >
+        {/* 5. Classes and News */}
+        <div className="dashboard-bottom-grid">
+          <MotionInView as="section" className="surface surface-pad" ariaLabel={t("dashboard.classes")} delay={0.08}>
             <div className="surface-head">
               <div>
-                <h2>{t("synaxarium.today")}</h2>
-                <p>{formatCopticDate(synaxarium.coptic, locale === "en" ? "en" : "ar")}</p>
+                <h2>{t("dashboard.classes")}</h2>
+                <p>{t("dashboard.classesHint")}</p>
               </div>
-              <Link href="/synaxarium" className="link-quiet">
+              <Link href="/classes" className="link-quiet">
                 {t("common.all")} <ForwardArrow className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </div>
-            <div className="stack-sm">
-              {synaxarium.entries.slice(0, 2).map((entry) => (
-                <Link key={entry.id} href="/synaxarium" className="listrow">
-                  <span className="avatar-md" aria-hidden="true">
-                    ✝
-                  </span>
-                  <span className="grow">
-                    <b>{locale === "en" && entry.titleEn ? entry.titleEn : entry.titleAr}</b>
-                    <small className="block truncate">
-                      {(locale === "en" && entry.bodyEn ? entry.bodyEn : entry.bodyAr).slice(0, 90)}
-                    </small>
-                  </span>
-                </Link>
-              ))}
-            </div>
+            {isUnassignedServant ? (
+              <div className="dashboard-empty-classes">
+                <Clock className="h-5 w-5 shrink-0 text-slate-400" aria-hidden="true" />
+                <div>
+                  <b>{t("dashboard.pendingTitle")}</b>
+                  <p>{t("dashboard.pendingBody")}</p>
+                </div>
+              </div>
+            ) : analyticsQuery.loading || !user ? (
+              <SkeletonRows rows={2} height={66} />
+            ) : analyticsQuery.error && !analytics ? (
+              <SectionError message={t("dashboard.loadError")} retryLabel={t("dashboard.retry")} onRetry={analyticsQuery.refetch} />
+            ) : (analytics?.classes ?? []).length > 0 ? (
+              <div className="dashboard-class-grid">
+                {(analytics?.classes ?? []).slice(0, 5).map((item) => (
+                  <Link key={item.id} href={`/classes/${item.id}`} className="dashboard-class-card">
+                    <span className="avatar-md" aria-hidden="true">
+                      <Baby className="h-5 w-5" />
+                    </span>
+                    <span className="min-w-0">
+                      <b>{item.name}</b>
+                      <small>
+                        {t("dashboard.studentsMeta", {
+                          students: number(item.students),
+                          followUps: number(item.openFollowUps),
+                        })}
+                      </small>
+                    </span>
+                    <Badge tone={item.rate === null ? "muted" : item.rate >= 85 ? "ok" : item.rate >= 70 ? "warn" : "danger"}>
+                      {percent(item.rate)}
+                    </Badge>
+                  </Link>
+                ))}
+              </div>
+            ) : (
+              <EmptyState icon="🏫" title={t("dashboard.noClasses")} description={t("dashboard.noClassesBody")} />
+            )}
           </MotionInView>
-        ) : null}
 
-        {/* 6. News and Social Feed */}
-        <MotionInView as="section" className="surface surface-pad" ariaLabel={t("dashboard.latestNews")} delay={0.04}>
-          <NewsFeed user={user} variant="home" pageSize={isUnassignedServant ? 4 : 3} />
-        </MotionInView>
+          <MotionInView as="section" className="surface surface-pad" ariaLabel={t("dashboard.latestNews")} delay={0.1}>
+            <NewsFeed user={user} variant="home" pageSize={isUnassignedServant ? 4 : 3} />
+          </MotionInView>
+        </div>
       </main>
 
       <BottomNav />

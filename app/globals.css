@@ -2618,6 +2618,72 @@ table.data tbody tr:hover { background: color-mix(in srgb, var(--pri) 4%, transp
   align-items: start;
 }
 
+.dashboard-bottom-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.dashboard-class-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 10px;
+}
+
+.dashboard-class-card {
+  min-width: 0;
+  min-height: 76px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--card) 92%, var(--pri));
+}
+
+.dashboard-class-card > span:nth-child(2) {
+  min-width: 0;
+}
+
+.dashboard-class-card b {
+  display: block;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.dashboard-class-card small {
+  display: block;
+  margin-top: 3px;
+  color: var(--mute);
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.dashboard-empty-classes {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--card) 92%, var(--pri));
+}
+
+.dashboard-empty-classes b {
+  display: block;
+  font-size: 0.88rem;
+}
+
+.dashboard-empty-classes p {
+  margin: 3px 0 0;
+  color: var(--mute);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
 .stack { display: grid; gap: 16px; }
 .stack-sm { display: grid; gap: 10px; }
 
@@ -2633,6 +2699,11 @@ table.data tbody tr:hover { background: color-mix(in srgb, var(--pri) 4%, transp
 @media (max-width: 900px) {
   .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .two-col { grid-template-columns: 1fr; }
+  .dashboard-bottom-grid { grid-template-columns: 1fr; }
+}
+
+@media (min-width: 901px) {
+  .dashboard-bottom-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 }
 
 @media (max-width: 560px) {
@@ -3305,66 +3376,4 @@ table.data tbody tr:hover { background: color-mix(in srgb, var(--pri) 4%, transp
   .church-identity-brand {
     display: none;
   }
-}
-
-/* Seasonal accent. Only accent tokens and a small badge change; the existing
-   cross, logo, images, and backgrounds remain untouched. */
-.season-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  color: var(--season-accent-strong, var(--pri));
-  background: var(--season-accent-soft, var(--pri-soft, #e8edfb));
-  border: 1px solid color-mix(in srgb, var(--season-accent, var(--pri)) 26%, transparent);
-  white-space: nowrap;
-}
-
-.season-badge > span:first-child {
-  animation: season-symbol-drift 3.6s ease-in-out infinite;
-  transform-origin: center;
-}
-
-:root[data-season="nativity"] .pg {
-  background-image:
-    radial-gradient(circle at 8% 5%, color-mix(in srgb, var(--season-accent) 12%, transparent) 0 2px, transparent 3px),
-    radial-gradient(circle at 92% 15%, color-mix(in srgb, var(--season-accent) 10%, transparent) 0 3px, transparent 4px);
-  background-size: 100% 240px, 100% 320px;
-  background-repeat: no-repeat;
-}
-
-:root[data-season="epiphany"] .pg {
-  background-image: radial-gradient(ellipse at 90% 5%, color-mix(in srgb, var(--season-accent) 9%, transparent), transparent 48%);
-  background-repeat: no-repeat;
-}
-
-:root[data-season="holy_week"] .pg {
-  background-image: radial-gradient(ellipse at 12% 4%, color-mix(in srgb, var(--season-accent) 8%, transparent), transparent 44%);
-  background-repeat: no-repeat;
-}
-
-:root[data-season="resurrection"] .pg,
-:root[data-season="pentecost"] .pg {
-  background-image:
-    radial-gradient(circle at 90% 6%, color-mix(in srgb, var(--season-accent) 10%, transparent) 0 2px, transparent 3px),
-    radial-gradient(ellipse at 8% 15%, color-mix(in srgb, var(--season-accent) 7%, transparent), transparent 42%);
-  background-repeat: no-repeat;
-}
-
-@keyframes season-symbol-drift {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-2px); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .season-badge > span:first-child { animation: none; }
-}
-
-[data-season="nativity"] .btn:not(.ghost):not(.danger),
-[data-season="resurrection"] .btn:not(.ghost):not(.danger) {
-  background: linear-gradient(135deg, var(--season-accent), var(--season-accent-strong));
 }

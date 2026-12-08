@@ -240,6 +240,46 @@ test.describe("auth-aware routing", () => {
 });
 
 test.describe("motion in view", () => {
+  test("Home Classes and News stay aligned without overflow across supported widths and locales", async ({ browser }) => {
+    test.setTimeout(120_000);
+    const widths = [320, 360, 375, 390, 430, 768, 1024, 1366, 1920];
+
+    for (const width of widths) {
+      for (const locale of ["ar", "en"] as const) {
+        const mobile = width <= 430;
+        const context = await browser.newContext({
+          viewport: { width, height: 900 },
+          isMobile: mobile,
+          hasTouch: mobile,
+        });
+        const page = await context.newPage();
+        await installApiMocks(page);
+        await seedSession(context);
+        await context.addCookies([{ name: LOCALE_COOKIE, value: locale, url: BASE_URL }]);
+        await seedLocalAuth(page);
+
+        await page.goto(`${BASE_URL}/dashboard`);
+        await expect(page.locator("html")).toHaveAttribute("dir", locale === "ar" ? "rtl" : "ltr");
+        const sections = page.locator("main .dashboard-bottom-grid > section");
+        await expect(sections).toHaveCount(2);
+        const boxes = await sections.evaluateAll((elements) =>
+          elements.map((element) => {
+            const rect = element.getBoundingClientRect();
+            return { top: rect.top, bottom: rect.bottom };
+          }),
+        );
+        if (width >= 1024) {
+          expect(Math.abs(boxes[0].top - boxes[1].top), `${width}px ${locale}: aligned headings`).toBeLessThanOrEqual(1);
+        } else {
+          expect(boxes[1].top, `${width}px ${locale}: stacked section order`).toBeGreaterThanOrEqual(boxes[0].bottom);
+        }
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        expect(overflow, `${width}px ${locale}: no horizontal overflow`).toBeLessThanOrEqual(1);
+        await context.close();
+      }
+    }
+  });
+
   test("entrance motion runs on desktop and mobile without horizontal overflow", async ({ browser }) => {
     const viewports = [
       { name: "desktop", width: 1366, height: 900, locale: "en" as const },

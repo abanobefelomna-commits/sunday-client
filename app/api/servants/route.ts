@@ -7,6 +7,7 @@ import {
   getAccessContext,
   canAssignServantRole,
   isClassLeaderAccess,
+  readScopeClassIds,
   jsonResponse,
   badRequest,
   serverError,
@@ -67,15 +68,9 @@ async function GETHandler(req: Request) {
     const limit = Math.max(1, Math.min(100, parseInt(searchParams.get('limit') || '50', 10)));
     const offset = (page - 1) * limit;
 
-    // Non-privileged users without broad read only see servants in their
-    // effective class scope. Class leaders are always limited to led classes.
-    const effectiveScope =
-      access.privileged ||
-      (access.readAllClasses === true && !isClassLeaderAccess(access))
-        ? null
-        : (access.ledClassIds && access.ledClassIds.length > 0
-            ? access.ledClassIds
-            : access.classIds);
+    // Servants and class leaders remain scoped to assigned classes, even when
+    // a legacy church has enabled broad reads for other non-privileged roles.
+    const effectiveScope = readScopeClassIds(access);
 
     if (!access.privileged && classId) {
       const allowed = effectiveScope === null || effectiveScope.includes(classId);
@@ -161,8 +156,9 @@ async function GETHandler(req: Request) {
            c."grade" AS "classGrade"
          FROM "servants_classes" sc
          JOIN "classes" c ON c."id" = sc."classesId"
-         WHERE sc."servantsId" = ANY($1::uuid[])`,
-        [servantIds],
+         WHERE sc."servantsId" = ANY($1::uuid[])
+           AND ($2::uuid[] IS NULL OR c."id" = ANY($2::uuid[]))`,
+        [servantIds, scopeFilter],
       );
 
       for (const row of classRows) {

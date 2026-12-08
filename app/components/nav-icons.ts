@@ -1,7 +1,6 @@
 import {
   Baby,
   BarChart3,
-  BookMarked,
   BookOpen,
   CalendarCheck,
   ClipboardCheck,
@@ -9,7 +8,6 @@ import {
   LayoutDashboard,
   MessageSquareWarning,
   Newspaper,
-  Settings,
   Sparkles,
   TrendingUp,
   User,
@@ -30,8 +28,6 @@ export const NAV_ICONS: Record<NavIconName, typeof LayoutDashboard> = {
   fridayPrep: ClipboardCheck,
   assistant: Sparkles,
   news: Newspaper,
-  synaxarium: BookMarked,
-  seasonalTheme: Settings,
   promotion: TrendingUp,
   profile: User,
 };

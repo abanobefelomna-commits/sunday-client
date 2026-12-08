@@ -14,7 +14,6 @@ import {
 } from "lucide-react";
 import CommandPalette from "./CommandPalette";
 import PushPermissionBanner from "./PushPermissionBanner";
-import { SeasonalBadge } from "./SeasonalTheme";
 import { NAV_ICONS } from "./nav-icons";
 import {
   clearStoredAuthAsync,
@@ -130,8 +129,6 @@ export default function AppHeader() {
             ) : null}
           </span>
         </Link>
-        <SeasonalBadge className="ms-2 hidden sm:inline-flex" />
-
         <div className="tu">
           <button
             type="button"

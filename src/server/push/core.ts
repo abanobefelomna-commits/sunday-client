@@ -45,8 +45,8 @@ export const PUSH_COPY: Record<PushKind, { title: string; body: string; link: st
   },
   synaxarium: {
     title: 'السنكسار اليومي',
-    body: 'تذكار قديسي اليوم متاح الآن. افتح التطبيق للقراءة.',
-    link: '/synaxarium',
+    body: 'تذكار قديسي اليوم متاح الآن. افتح الإشعارات للاطلاع.',
+    link: '/notifications',
   },
 };
 

@@ -54,6 +54,15 @@ export function isClassLeaderAccess(
   );
 }
 
+function isServantAccount(access: { role?: string | null; servantRole?: string | null }): boolean {
+  return (
+    access.role === 'servant' ||
+    access.role === 'خادم' ||
+    access.servantRole === 'خادم' ||
+    isClassLeaderAccess(access)
+  );
+}
+
 /** Unique class ids without relying on Set iteration order assumptions. */
 function uniqueIds(ids: string[] | undefined): string[] {
   return [...new Set(ids ?? [])];
@@ -76,12 +85,13 @@ export function effectiveClassIds(
 
 /**
  * Class scope for list/report queries: `null` means unrestricted. Class
- * leaders never receive an unrestricted scope, even in legacy churches that
- * enabled `access.readAllClasses`.
+ * Servants and class leaders never receive an unrestricted scope, even in
+ * legacy churches that enabled `access.readAllClasses`.
  */
 export function readScopeClassIds(
   access: {
     privileged: boolean;
+    role?: string | null;
     classIds: string[];
     servantRole?: string | null;
     ledClassIds?: string[];
@@ -89,7 +99,13 @@ export function readScopeClassIds(
   },
 ): string[] | null {
   if (access.privileged) return null;
-  if (access.readAllClasses === true && !isClassLeaderAccess(access)) return null;
+  if (
+    access.readAllClasses === true &&
+    !isClassLeaderAccess(access) &&
+    !isServantAccount(access)
+  ) {
+    return null;
+  }
   return effectiveClassIds(access);
 }
 
@@ -97,20 +113,26 @@ export function readScopeClassIds(
 export function hasBroadClassRead(
   access: {
     privileged: boolean;
+    role?: string | null;
     servantRole?: string | null;
     ledClassIds?: string[];
     readAllClasses?: boolean;
   },
 ): boolean {
-  return access.privileged || (access.readAllClasses === true && !isClassLeaderAccess(access));
+  return (
+    access.privileged ||
+    (access.readAllClasses === true &&
+      !isClassLeaderAccess(access) &&
+      !isServantAccount(access))
+  );
 }
 
 /**
  * True when the user is allowed to read data for this class.
  *
- * Reading child details and care history is limited to the servant's assigned
- * classes unless the church explicitly opted into the legacy broad-read
- * behaviour. Class leaders are always limited to their led classes.
+ * Reading child details and care history is limited to servant assignments.
+ * Legacy broad-read behavior remains available to non-servant scoped roles.
+ * Class leaders are always limited to their led classes.
  * `null` stays privileged-only for unassigned children.
  */
 export function canReadClass(access: AccessContext, classId: string | null | undefined): boolean {

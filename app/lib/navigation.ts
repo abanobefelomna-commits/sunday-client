@@ -13,8 +13,6 @@ export type NavIconName =
   | "fridayPrep"
   | "assistant"
   | "news"
-  | "synaxarium"
-  | "seasonalTheme"
   | "promotion"
   | "profile";
 
@@ -80,8 +78,6 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/friday-prep", key: "nav.fridayPrep", icon: "fridayPrep", permission: "friday_prep.read" },
   { href: "/promotion", key: "nav.promotion", icon: "promotion", requiresClassWrite: true },
   { href: "/assistant", key: "nav.assistant", icon: "assistant" },
-  { href: "/synaxarium", key: "nav.synaxarium", icon: "synaxarium" },
-  { href: "/settings/seasonal-theme", key: "nav.seasonalTheme", icon: "seasonalTheme", permission: "settings.write", strictPermission: true },
   { href: "/news", key: "nav.news", icon: "news" },
 ];
 
@@ -95,7 +91,7 @@ export const PRIMARY_NAV_HREFS = [
 ] as const;
 
 export function visibleNavItems(user: AuthUser | null | undefined): NavItem[] {
-  return NAV_ITEMS.filter((item) => canSeeNavItem(user, item));
+  return user ? NAV_ITEMS : [];
 }
 
 export function visiblePrimaryNav(user: AuthUser | null | undefined): NavItem[] {

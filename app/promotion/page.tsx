@@ -44,6 +44,7 @@ export default function PromotionPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [canManage, setCanManage] = useState(false);
 
   const authHeaders = useCallback(() => {
     return {
@@ -61,11 +62,13 @@ export default function PromotionPage() {
       const body = (await response.json()) as {
         classes?: ClassRow[];
         history?: HistoryRow[];
+        canManage?: boolean;
         message?: string;
       };
       if (!response.ok) throw new Error(body.message || "تعذر جلب بيانات الترقية");
       setClasses(body.classes || []);
       setHistory(body.history || []);
+      setCanManage(body.canManage === true);
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "تعذر جلب بيانات الترقية");
@@ -204,6 +207,10 @@ export default function PromotionPage() {
 
           {loading ? (
             <div className="text-center py-10 text-slate-400">جارٍ التحميل...</div>
+          ) : !canManage ? (
+            <p className="rounded-xl border border-slate-200 dark:border-slate-800 p-4 text-sm text-slate-600 dark:text-slate-300">
+              يمكنك الاطلاع على سجل الترقيات المتاح لفصولك فقط.
+            </p>
           ) : (
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

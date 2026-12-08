@@ -36,15 +36,29 @@ test('detectLocaleFromAcceptLanguage honours browser order and fallback', () => 
   assert.equal(detectLocaleFromAcceptLanguage(''), 'ar');
 });
 
-test('navigation never exposes a notifications or standalone class-problems link and puts News last', () => {
+test('all roles share the same navigation and omit standalone notification, Synaxarium, and seasonal links', () => {
   const hrefs = NAV_ITEMS.map((item) => item.href);
   assert.ok(!hrefs.includes('/notifications'));
   assert.ok(!hrefs.includes('/class-problems'));
-  assert.ok(hrefs.includes('/synaxarium'));
+  assert.ok(!hrefs.includes('/synaxarium'));
+  assert.ok(!hrefs.includes('/settings/seasonal-theme'));
   assert.equal(NAV_ITEMS[NAV_ITEMS.length - 1]?.href, '/news');
-  assert.equal(visibleNavItems({ id: 'a1', name: 'Admin', role: 'admin' }).at(-1)?.href, '/news');
-  assert.equal(visibleNavItems({ id: 'p1', name: 'Priest', role: 'priest' }).at(-1)?.href, '/news');
-  assert.equal(visibleNavItems({ id: 's1', name: 'Servant', role: 'servant', permissions: [] }).at(-1)?.href, '/news');
+  const admin = visibleNavItems({ id: 'a1', name: 'Admin', role: 'admin' });
+  const priest = visibleNavItems({ id: 'p1', name: 'Priest', role: 'priest' });
+  const servant = visibleNavItems({ id: 's1', name: 'Servant', role: 'servant', permissions: [] });
+  assert.deepEqual(priest, admin);
+  assert.deepEqual(servant, admin);
+});
+
+test('removed seasonal and Synaxarium pages redirect to existing application surfaces', () => {
+  const synaxariumPage = readFileSync(new URL('../../app/synaxarium/page.tsx', import.meta.url), 'utf8');
+  const seasonalPage = readFileSync(new URL('../../app/settings/seasonal-theme/page.tsx', import.meta.url), 'utf8');
+  const notifications = readFileSync(new URL('../../src/server/notifications.ts', import.meta.url), 'utf8');
+  assert.match(synaxariumPage, /redirect\('\/notifications'\)/);
+  assert.match(seasonalPage, /redirect\('\/dashboard'\)/);
+  assert.match(notifications, /'synaxarium', '\/notifications'/);
+  assert.match(notifications, /copticDateAr/);
+  assert.match(notifications, /summaryAr/);
 });
 
 test('class problem box stays linked inside individual class pages and APIs remain intact', () => {
@@ -63,13 +77,14 @@ test('expired access token refreshes for /api/auth/me so active church identity 
   assert.match(api, /!AUTH_NO_REFRESH_ENDPOINTS\.has\(endpointPath\)/);
 });
 
-test('permissioned routes are hidden from members without RBAC permissions', () => {
+test('shared navigation includes role-specific pages while action visibility remains permission-aware', () => {
   const member = { id: 'u1', name: 'Member', role: 'servant', permissions: ['children.read'] };
   const hrefs = visibleNavItems(member).map((item) => item.href);
   assert.ok(hrefs.includes('/dashboard'));
   assert.ok(hrefs.includes('/children'));
-  assert.ok(!hrefs.includes('/servants'));
-  assert.ok(!hrefs.includes('/analytics'));
+  assert.ok(hrefs.includes('/servants'));
+  assert.ok(hrefs.includes('/analytics'));
+  assert.equal(canSeeNavItem(member, { href: '/servants', key: 'nav.servants', icon: 'servants', permission: 'servants.read' }), false);
 });
 
 test('privileged accounts see every navigation route', () => {

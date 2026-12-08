@@ -10,6 +10,7 @@ import {
   effectiveClassIds,
   hasBroadClassRead,
   isClassLeaderAccess,
+  readScopeClassIds,
   jsonResponse,
   notFound,
   forbidden,
@@ -76,6 +77,7 @@ async function GETHandler(
     }
 
     const self = record.userId !== null && record.userId === access.userId;
+    const classScope = readScopeClassIds(access);
     const readable =
       self ||
       hasBroadClassRead(access) ||
@@ -90,8 +92,9 @@ async function GETHandler(
       `SELECT c."id", c."name", c."grade"
        FROM "classes" c
        JOIN "servants_classes" sc ON sc."classesId" = c."id"
-       WHERE sc."servantsId" = $1`,
-      [id],
+       WHERE sc."servantsId" = $1
+         AND ($2::uuid[] IS NULL OR c."id" = ANY($2::uuid[]))`,
+      [id, classScope],
     );
 
     const servant = await queryOne<{

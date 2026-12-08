@@ -15,7 +15,6 @@ import PwaRegister from "./components/PwaRegister";
 import OnlineStatusBar from "./components/OnlineStatusBar";
 import InstallPrompt from "./components/InstallPrompt";
 import { LocaleProvider } from "./components/LocaleProvider";
-import { SeasonalThemeProvider } from "./components/SeasonalTheme";
 import { Toaster } from "sonner";
 import {
   LOCALE_COOKIE,
@@ -122,10 +121,8 @@ export default async function RootLayout({
       </head>
       <body className="antialiased min-h-screen">
         <LocaleProvider initialLocale={locale}>
-          <SeasonalThemeProvider>
-            <OnlineStatusBar />
-            {children}
-          </SeasonalThemeProvider>
+          <OnlineStatusBar />
+          {children}
           <PwaRegister />
           <InstallPrompt />
           <SafeAnalytics />

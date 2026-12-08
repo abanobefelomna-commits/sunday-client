@@ -397,22 +397,37 @@ export async function notifySynaxariumDaily(input: {
   copticKey: string;
   titleAr: string;
   titleEn?: string | null;
+  copticDateAr: string;
+  copticDateEn: string;
+  summaryAr?: string | null;
+  summaryEn?: string | null;
 }): Promise<number> {
   const caps = await preferenceColumns();
   if (!caps.synaxarium) return 0;
   const localeSupported = await hasUserLocaleColumn();
   const locale = localeSupported ? `COALESCE(u."locale", 'ar')` : `'ar'::text`;
-  const titleAr = input.titleAr.trim().slice(0, 130);
-  const titleEn = (input.titleEn?.trim() || titleAr).slice(0, 130);
+  const titleAr =
+    `تذكار اليوم: ${input.titleAr.trim().slice(0, 100)} · ${input.copticDateAr.slice(0, 60)}`.slice(
+      0,
+      180,
+    );
+  const titleEn =
+    `Today in the Synaxarium: ${(input.titleEn?.trim() || input.titleAr.trim()).slice(0, 100)} · ${input.copticDateEn.slice(0, 60)}`.slice(
+      0,
+      180,
+    );
+  const summaryAr =
+    input.summaryAr?.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180) || '';
+  const summaryEn =
+    input.summaryEn?.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 180) || '';
   const rows = await query<{ id: string }>(
     `INSERT INTO "notifications"
        ("id", "userId", "type", "title", "body", "entityType", "link", "dedupeKey", "createdAt")
      SELECT uuid_generate_v4(), u."id", 'synaxarium_daily',
-       CASE WHEN ${locale} = 'en' THEN 'Today in the Synaxarium: ' || $2
-            ELSE 'تذكار اليوم: ' || $1 END,
-       CASE WHEN ${locale} = 'en' THEN 'Open the app to read today’s commemoration.'
-            ELSE 'افتح التطبيق لقراءة تذكار اليوم.' END,
-       'synaxarium', '/synaxarium', $3, now()
+       CASE WHEN ${locale} = 'en' THEN $2 ELSE $1 END,
+       CASE WHEN ${locale} = 'en' THEN COALESCE(NULLIF($4, ''), 'Open the app to read today’s commemoration.')
+            ELSE COALESCE(NULLIF($3, ''), 'افتح التطبيق لقراءة تذكار اليوم.') END,
+       'synaxarium', '/notifications', $5, now()
      FROM "users" u
      LEFT JOIN "notification_preferences" p ON p."userId" = u."id"
      WHERE u."isActive" = true
@@ -420,7 +435,13 @@ export async function notifySynaxariumDaily(input: {
        AND COALESCE(p."synaxarium", true) = true
      ON CONFLICT ("userId", "dedupeKey") WHERE "dedupeKey" IS NOT NULL DO NOTHING
      RETURNING "id"`,
-    [titleAr, titleEn, `synaxarium:${input.copticKey}`],
+    [
+      titleAr,
+      titleEn,
+      summaryAr,
+      summaryEn,
+      `synaxarium:${input.copticKey}`,
+    ],
   );
   return rows.length;
 }
