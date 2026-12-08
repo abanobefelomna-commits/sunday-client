@@ -524,12 +524,7 @@ export default function DashboardPage() {
           </MotionInView>
         ) : null}
 
-        {/* 4. News and Social Feed */}
-        <MotionInView as="section" className="surface surface-pad" ariaLabel={t("dashboard.latestNews")} delay={0.04}>
-          <NewsFeed user={user} variant="home" pageSize={isUnassignedServant ? 4 : 3} />
-        </MotionInView>
-
-        {/* 5. Attendance, Follow-ups, Care Summary & Classes Sections */}
+        {/* 4. Attendance, Follow-ups, Care Summary & Classes Sections */}
         {!isUnassignedServant ? (
           <div className="two-col">
             <div className="stack">
@@ -705,7 +700,7 @@ export default function DashboardPage() {
           </div>
         ) : null}
 
-        {/* 6. Today's Synaxarium */}
+        {/* 5. Today's Synaxarium */}
         {synaxarium?.available && synaxarium.entries.length > 0 ? (
           <MotionInView
             as="section"
@@ -739,6 +734,11 @@ export default function DashboardPage() {
             </div>
           </MotionInView>
         ) : null}
+
+        {/* 6. News and Social Feed */}
+        <MotionInView as="section" className="surface surface-pad" ariaLabel={t("dashboard.latestNews")} delay={0.04}>
+          <NewsFeed user={user} variant="home" pageSize={isUnassignedServant ? 4 : 3} />
+        </MotionInView>
       </main>
 
       <BottomNav />
