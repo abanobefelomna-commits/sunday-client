@@ -66,7 +66,9 @@ export function canSeeNavItem(user: AuthUser | null | undefined, item: NavItem):
 }
 
 /** All authenticated-app routes, in navigation order. Notifications is absent
- * on purpose: the unread bell in the top bar is the single notification entry. */
+ * on purpose: the unread bell in the top bar is the single notification entry.
+ * Class problems live inside each class page rather than in main navigation,
+ * and News sits at the very bottom of the main navigation. */
 export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", key: "nav.dashboard", icon: "dashboard" },
   { href: "/children", key: "nav.children", icon: "children", permission: "children.read" },
@@ -75,13 +77,12 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/analytics", key: "nav.analytics", icon: "analytics", permission: "reports.read" },
   { href: "/classes", key: "nav.classes", icon: "classes", permission: "classes.read" },
   { href: "/servants", key: "nav.servants", icon: "servants", permission: "servants.read" },
-  { href: "/class-problems", key: "nav.classProblems", icon: "classProblems" },
   { href: "/friday-prep", key: "nav.fridayPrep", icon: "fridayPrep", permission: "friday_prep.read" },
   { href: "/promotion", key: "nav.promotion", icon: "promotion", requiresClassWrite: true },
   { href: "/assistant", key: "nav.assistant", icon: "assistant" },
-  { href: "/news", key: "nav.news", icon: "news" },
   { href: "/synaxarium", key: "nav.synaxarium", icon: "synaxarium" },
   { href: "/settings/seasonal-theme", key: "nav.seasonalTheme", icon: "seasonalTheme", permission: "settings.write", strictPermission: true },
+  { href: "/news", key: "nav.news", icon: "news" },
 ];
 
 /** Mobile bottom bar: the five primary destinations, still permission-aware. */

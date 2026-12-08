@@ -1,32 +1,61 @@
 "use client";
 
-import { Church as ChurchIcon, ShieldCheck } from "lucide-react";
+import type { ReactNode } from "react";
+import { AlertCircle, Church as ChurchIcon, ShieldCheck } from "lucide-react";
 import { useI18n } from "../lib/app-i18n";
 import { brandFor } from "../lib/branding";
 import type { ChurchIdentity } from "../lib/api";
 
 /**
- * Prominent identity block for Home.
+ * Compact church & role context bar for Home.
  *
  * The name is the one attached to the signed-in user's active tenant. It is
- * never a constant, never inferred from another user, and falls back to an
- * explicit "not identified" state instead of showing a wrong church.
+ * never a constant, never inferred from another user, and falls back to a
+ * compact, non-disruptive status instead of showing a wrong church.
  */
 export function ChurchIdentityCard({
   church,
   loading = false,
+  roleContext,
 }: {
   church?: ChurchIdentity | null;
   loading?: boolean;
+  roleContext?: ReactNode;
 }) {
   const { t, locale } = useI18n();
   const brand = brandFor(locale);
   const name = church?.name?.trim() || "";
+  const isFallback = !loading && !name;
+
+  if (isFallback) {
+    return (
+      <div
+        className="church-identity church-identity--fallback"
+        role="status"
+        aria-label={t("church.identityAria")}
+      >
+        <span className="church-identity-fallback-icon" aria-hidden="true">
+          <AlertCircle className="h-4 w-4" />
+        </span>
+        <div className="church-identity-copy">
+          <span className="church-identity-fallback-title">
+            {t("church.identityFallback")}
+          </span>
+          <span className="church-identity-hint">{t("church.identityFallbackHint")}</span>
+        </div>
+        {roleContext ? <div className="church-identity-role">{roleContext}</div> : null}
+      </div>
+    );
+  }
 
   return (
-    <section className="church-identity" aria-label={t("church.identityAria")}>
+    <div
+      className="church-identity"
+      role="region"
+      aria-label={t("church.identityAria")}
+    >
       <span className="church-identity-mark" aria-hidden="true">
-        <ChurchIcon className="h-6 w-6" />
+        <ChurchIcon className="h-5 w-5" />
       </span>
 
       <div className="church-identity-copy">
@@ -35,27 +64,20 @@ export function ChurchIdentityCard({
           {t("church.identityEyebrow")}
         </span>
         {loading && !name ? (
-          <p className="church-identity-name church-identity-name--muted">
-            {t("church.identityLoading")}
-          </p>
-        ) : name ? (
-          <h2 className="church-identity-name" dir="auto">
-            {name}
-          </h2>
+          <div className="mt-1 h-5 w-44 rounded-md bg-slate-200/70 dark:bg-slate-800/70 animate-pulse" aria-label={t("church.identityLoading")} />
         ) : (
-          <>
-            <h2 className="church-identity-name church-identity-name--muted">
-              {t("church.identityFallback")}
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <h2 className="church-identity-name" dir="auto">
+              {name}
             </h2>
-            <p className="church-identity-hint">{t("church.identityFallbackHint")}</p>
-          </>
+            {roleContext ? <div className="church-identity-role">{roleContext}</div> : null}
+          </div>
         )}
-        {name ? <p className="church-identity-hint">{t("church.identityHint")}</p> : null}
       </div>
 
       <span className="church-identity-brand" dir="ltr">
         {brand.englishName}
       </span>
-    </section>
+    </div>
   );
 }

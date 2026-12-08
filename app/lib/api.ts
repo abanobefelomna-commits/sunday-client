@@ -486,6 +486,18 @@ export async function refreshAccessToken(): Promise<boolean> {
   return refreshPromise;
 }
 
+/** Auth endpoints that must never trigger token refresh or expired-session logout on 401. */
+const AUTH_NO_REFRESH_ENDPOINTS = new Set([
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/refresh',
+  '/api/auth/logout',
+  '/api/auth/forgot-password',
+  '/api/auth/reset-password',
+  '/api/auth/verify-email',
+  '/api/auth/church-code',
+]);
+
 async function request<T>(
   endpoint: string,
   options: RequestInit = {},
@@ -517,6 +529,7 @@ async function request<T>(
   // application, even when non-auth API calls use a configured API base URL.
   const base = endpoint.startsWith('/api/auth/') ? '' : API_BASE;
   const url = `${base}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+  const endpointPath = endpoint.split('?')[0];
   const send = () =>
     fetch(url, {
       ...options,
@@ -526,7 +539,7 @@ async function request<T>(
 
   let res = await send();
 
-  if (res.status === 401 && !endpoint.startsWith('/api/auth/')) {
+  if (res.status === 401 && !AUTH_NO_REFRESH_ENDPOINTS.has(endpointPath)) {
     const refreshed = await refreshAccessToken();
     if (refreshed) {
       res = await send();

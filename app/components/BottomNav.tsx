@@ -36,7 +36,8 @@ export default function BottomNav() {
   const secondary = visibleSecondaryNav(user);
 
   const isActive = (href: string) =>
-    pathname === href || (href !== "/dashboard" && pathname.startsWith(href));
+    pathname === href ||
+    (href !== "/dashboard" && (pathname === href || pathname.startsWith(`${href}/`)));
 
   const renderItem = (item: NavItem, secondaryStyle = false) => {
     const Icon = NAV_ICONS[item.icon];
@@ -56,10 +57,10 @@ export default function BottomNav() {
             aria-hidden="true"
           />
         )}
-        <span aria-hidden="true" className={secondaryStyle ? "" : "text-xl"}>
+        <span aria-hidden="true" className="nav-item-icon">
           <Icon className={secondaryStyle ? "h-[18px] w-[18px]" : "h-5 w-5"} />
         </span>
-        <span>{t(item.key)}</span>
+        <span className="nav-item-label">{t(item.key)}</span>
       </Link>
     );
   };
@@ -116,8 +117,15 @@ export default function BottomNav() {
             <div className="list-stack">
               {secondary.map((item) => {
                 const Icon = NAV_ICONS[item.icon];
+                const active = isActive(item.href);
                 return (
-                  <Link key={item.href} href={item.href} className="listrow" onClick={() => setOpenedAtPath(null)}>
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    className={`listrow ${active ? "border-indigo-300 bg-indigo-50/70 dark:border-indigo-700/60 dark:bg-indigo-950/30" : ""}`}
+                    aria-current={active ? "page" : undefined}
+                    onClick={() => setOpenedAtPath(null)}
+                  >
                     <span className="avatar-md" aria-hidden="true">
                       <Icon className="h-5 w-5" />
                     </span>

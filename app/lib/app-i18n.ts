@@ -404,7 +404,7 @@ const ar = {
   "dashboard.roleBadge": "دورك",
   "dashboard.leaderScopeBadge": "صلاحية داخل فصلك",
   "dashboard.pendingTitle": "في انتظار تعيينك في فصل",
-  "dashboard.pendingBody": "تم إنشاء حسابك. سيعيّنك المسؤول أو قائد الفصل في فصلك، وبعدها تظهر لك بيانات الفصل هنا. يمكنك في الأثناء استخدام المساعد الذكي.",
+  "dashboard.pendingBody": "ستظهر بيانات فصلك هنا فور تعيينك من المسؤول أو قائد الفصل.",
   "dashboard.leaderWorkspace": "فصلك الذي تقوده",
   "dashboard.leaderWorkspaceHint": "أطفالك وخدامك وحضورك في مكان واحد",
   "dashboard.leaderNoClass": "لم يُعيَّن لك فصل بعد",
@@ -468,6 +468,8 @@ const ar = {
   "dashboard.noClassesBody": "أضف فصلًا من صفحة الفصول.",
   "dashboard.studentsMeta": "{students} طفل · {followUps} متابعة",
   "dashboard.loadFailed": "تعذّر تحميل لوحة التحكم",
+  "dashboard.loadError": "تعذّر تحميل هذا القسم الآن.",
+  "dashboard.retry": "إعادة المحاولة",
 
   // Analytics
   "analytics.eyebrow": "قراءة الأرقام",
@@ -1808,7 +1810,7 @@ const en: Record<AppMessageKey, string> = {
   "dashboard.roleBadge": "Your role",
   "dashboard.leaderScopeBadge": "Scoped to your class",
   "dashboard.pendingTitle": "Waiting to be assigned to a class",
-  "dashboard.pendingBody": "Your account is ready. An admin or class leader will assign your class, and its data will appear here. Meanwhile you can use the AI assistant.",
+  "dashboard.pendingBody": "Your class data will appear here once an admin or class leader assigns you.",
   "dashboard.leaderWorkspace": "Your led class",
   "dashboard.leaderWorkspaceHint": "Your children, servants, and attendance in one place",
   "dashboard.leaderNoClass": "No class assigned yet",
@@ -1872,6 +1874,8 @@ const en: Record<AppMessageKey, string> = {
   "dashboard.noClassesBody": "Add a class from the classes page.",
   "dashboard.studentsMeta": "{students} children · {followUps} follow-ups",
   "dashboard.loadFailed": "Could not load the dashboard",
+  "dashboard.loadError": "Could not load this section right now.",
+  "dashboard.retry": "Retry",
 
   "analytics.eyebrow": "Reading the numbers",
   "analytics.pageTitle": "Pastoral analytics",

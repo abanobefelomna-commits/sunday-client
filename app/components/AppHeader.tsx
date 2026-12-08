@@ -239,15 +239,23 @@ export default function AppHeader() {
                 <div className="grid grid-cols-1 gap-0.5 max-h-[52vh] overflow-y-auto">
                   {visibleNavItems(user).map((item) => {
                     const Icon = NAV_ICONS[item.icon];
+                    const active =
+                      pathname === item.href ||
+                      (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
                     return (
                       <Link
                         key={item.href}
                         href={item.href}
                         role="menuitem"
-                        className="px-2.5 py-2 text-sm font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-2.5 text-slate-700 dark:text-slate-200"
+                        aria-current={active ? "page" : undefined}
+                        className={`px-2.5 py-2 text-sm font-medium rounded-lg transition flex items-center gap-2.5 ${
+                          active
+                            ? "bg-indigo-50 text-indigo-700 font-semibold dark:bg-indigo-950/50 dark:text-indigo-200"
+                            : "hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
+                        }`}
                       >
-                        <Icon className="h-4 w-4 opacity-70" aria-hidden="true" />
-                        <span>{t(item.key)}</span>
+                        <Icon className={`h-4 w-4 shrink-0 ${active ? "opacity-100" : "opacity-70"}`} aria-hidden="true" />
+                        <span className="truncate">{t(item.key)}</span>
                       </Link>
                     );
                   })}

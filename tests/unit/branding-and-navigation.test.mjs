@@ -36,10 +36,31 @@ test('detectLocaleFromAcceptLanguage honours browser order and fallback', () => 
   assert.equal(detectLocaleFromAcceptLanguage(''), 'ar');
 });
 
-test('navigation never exposes a notifications link', () => {
+test('navigation never exposes a notifications or standalone class-problems link and puts News last', () => {
   const hrefs = NAV_ITEMS.map((item) => item.href);
   assert.ok(!hrefs.includes('/notifications'));
+  assert.ok(!hrefs.includes('/class-problems'));
   assert.ok(hrefs.includes('/synaxarium'));
+  assert.equal(NAV_ITEMS[NAV_ITEMS.length - 1]?.href, '/news');
+  assert.equal(visibleNavItems({ id: 'a1', name: 'Admin', role: 'admin' }).at(-1)?.href, '/news');
+  assert.equal(visibleNavItems({ id: 'p1', name: 'Priest', role: 'priest' }).at(-1)?.href, '/news');
+  assert.equal(visibleNavItems({ id: 's1', name: 'Servant', role: 'servant', permissions: [] }).at(-1)?.href, '/news');
+});
+
+test('class problem box stays linked inside individual class pages and APIs remain intact', () => {
+  const classPage = readFileSync(new URL('../../app/classes/[id]/page.tsx', import.meta.url), 'utf8');
+  const classProblemsPage = readFileSync(new URL('../../app/classes/[id]/problems/page.tsx', import.meta.url), 'utf8');
+  assert.match(classPage, /\/classes\/\$\{classData\.id\}\/problems/);
+  assert.match(classProblemsPage, /getClassProblems/);
+  assert.match(classProblemsPage, /createClassProblem/);
+  assert.match(classProblemsPage, /updateClassProblem/);
+});
+
+test('expired access token refreshes for /api/auth/me so active church identity is recovered', () => {
+  const api = readFileSync(new URL('../../app/lib/api.ts', import.meta.url), 'utf8');
+  assert.match(api, /AUTH_NO_REFRESH_ENDPOINTS/);
+  assert.doesNotMatch(api, /AUTH_NO_REFRESH_ENDPOINTS\s*=\s*new Set\(\[[^\]]*'\/api\/auth\/me'/);
+  assert.match(api, /!AUTH_NO_REFRESH_ENDPOINTS\.has\(endpointPath\)/);
 });
 
 test('permissioned routes are hidden from members without RBAC permissions', () => {

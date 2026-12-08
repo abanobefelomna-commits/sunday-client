@@ -1,4 +1,4 @@
-import { withTenant } from '@/src/server/tenant/route';
+import { applyTenantCookie, withTenant } from '@/src/server/tenant/route';
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { queryOne } from '@/src/server/db';
@@ -101,7 +101,7 @@ async function POSTHandler(req: Request) {
     const [sessionName, sessionValue, sessionOptions] = sessionCookie(newRefreshToken.expiresAt);
     res.cookies.set(sessionName, sessionValue, sessionOptions);
 
-    return res;
+    return applyTenantCookie(res, tenant.slug);
   } catch (error) {
     console.error('Refresh error:', error);
     return serverError('حدث خطأ أثناء تجديد الجلسة');
