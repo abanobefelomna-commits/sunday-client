@@ -88,11 +88,18 @@ export default function ServantsPage() {
   const [bookingSaving, setBookingSaving] = useState(false);
 
   useEffect(() => {
-    setCurrentUser(getStoredUser());
-    if (typeof window !== "undefined") {
-      const queryClass = new URLSearchParams(window.location.search).get("classId");
-      if (queryClass) setFilterClassId(queryClass);
-    }
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (!active) return;
+      setCurrentUser(getStoredUser());
+      if (typeof window !== "undefined") {
+        const queryClass = new URLSearchParams(window.location.search).get("classId");
+        if (queryClass) setFilterClassId(queryClass);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {

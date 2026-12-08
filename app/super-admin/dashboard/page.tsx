@@ -59,6 +59,7 @@ interface ChurchJoinCode {
   isExpired: boolean;
   maxUses: number | null;
   usedCount: number;
+  activeCount?: number;
 }
 
 function churchCodePurposeLabel(purpose: ChurchJoinCode["purpose"]): string {
@@ -246,6 +247,32 @@ export default function SuperAdminDashboardPage() {
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "تعذر تدوير الرمز";
       toast.error(msg);
+    }
+  }
+
+  async function handleIssueJoinCode(church: ChurchJoinCode) {
+    const purposeLabel = churchCodePurposeLabel(church.purpose);
+    try {
+      const res = await fetch(`/api/super-admin/church-join-codes/${church.churchId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "issue",
+          purpose: church.purpose,
+          expiresInHours: 24,
+          maxUses: church.purpose === "join" ? 100 : 1,
+        }),
+      });
+      const data = await res.json() as { code?: unknown; message?: string };
+      if (!res.ok || typeof data.code !== "string") {
+        throw new Error(data.message || "تعذر إصدار الرمز");
+      }
+
+      setRevealedJoinCode({ churchName: church.churchName, purpose: church.purpose, code: data.code });
+      toast.success(`تم إصدار ${purposeLabel} إضافي (صالح 24 ساعة) لكنيسة ${church.churchName}`);
+      await loadData();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "تعذر إصدار الرمز");
     }
   }
 
@@ -814,12 +841,27 @@ export default function SuperAdminDashboardPage() {
                               استُخدم {church.usedCount} من {church.maxUses}
                             </span>
                           ) : null}
+                          {church.activeCount && church.activeCount > 1 ? (
+                            <span className="block text-[11px] text-emerald-600 dark:text-emerald-400 font-bold">
+                              رموز فعّالة: {church.activeCount}
+                            </span>
+                          ) : null}
                           {church.lastUsedAt ? (
                             <span className="block text-[11px] text-slate-400">آخر استخدام: {new Date(church.lastUsedAt).toLocaleString("ar-EG")}</span>
                           ) : null}
                         </td>
                         <td className="py-3.5 px-4 text-end">
                           <div className="inline-flex items-center gap-1">
+                            {church.purpose !== "join" && (
+                              <button
+                                type="button"
+                                onClick={() => void handleIssueJoinCode(church)}
+                                title="إصدار رمز استخدام واحد إضافي لمدة 24 ساعة دون إلغاء الرموز السابقة"
+                                className="px-2 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300"
+                              >
+                                + 24h
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => void handleRotateJoinCode(church)}

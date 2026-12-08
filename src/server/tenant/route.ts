@@ -85,10 +85,10 @@ export function tenantErrorResponse(result: Extract<TenantResolution, { ok: fals
  * code runs, and the database connection is scoped with AsyncLocalStorage.
  * The handler's own arguments (including dynamic route params) are unchanged.
  */
-export function withTenant<
-  T extends (req: Request, ...rest: any[]) => Promise<Response>,
->(handler: T): T {
-  return (async (req: Request, ...rest: any[]) => {
+export function withTenant<Args extends unknown[]>(
+  handler: (req: Request, ...rest: Args) => Promise<Response>,
+): (req: Request, ...rest: Args) => Promise<Response> {
+  return async (req: Request, ...rest: Args) => {
     let resolution: TenantResolution;
     try {
       resolution = await resolveTenantRequest(req);
@@ -99,7 +99,7 @@ export function withTenant<
     if (!resolution.ok) return tenantErrorResponse(resolution);
     if (resolution.tenant.status !== 'active') return blockedResponse(resolution.tenant);
     return runWithTenant(resolution.tenant, () => handler(req, ...rest));
-  }) as T;
+  };
 }
 
 /**

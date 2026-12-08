@@ -448,7 +448,8 @@
   .pf-flowHeaderInner { width: calc(100% - 24px); min-height: 64px; gap: 9px; }
   .pf-flowBrand { font-size: 12px; }
   .pf-flowBrandMark { width: 33px; height: 33px; }
-  .pf-flowBrand { white-space: nowrap; }
+  .pf-flowBrand { min-width: 0; white-space: nowrap; }
+  .pf-flowBrand > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .pf-flowBrand small { display: none; }
   .pf-flowNav { gap: 0; }
   .pf-flowNav a { display: none; }

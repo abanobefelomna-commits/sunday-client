@@ -97,7 +97,13 @@ export default function ChildrenPage() {
   const [mutationError, setMutationError] = useState<string | null>(null);
 
   useEffect(() => {
-    setCurrentUser(getStoredUser());
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) setCurrentUser(getStoredUser());
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {

@@ -185,10 +185,10 @@ export default function RegisterPage() {
         phone: phone.trim(),
         password,
         servantRole: (() => {
-          if (openJoin) return "servant";
-          if (servantRole === "class_leader") return "class_leader";
           if (servantRole === "admin") return "admin";
           if (servantRole === "priest") return "priest";
+          if (openJoin) return "servant";
+          if (servantRole === "class_leader") return "class_leader";
           return "servant";
         })(),
         roleCode: isPrivilegedRole ? roleCode.trim() : undefined,
@@ -253,7 +253,7 @@ export default function RegisterPage() {
         </button>
       </header>
 
-      <MotionInView className="w-full max-w-lg z-10 my-auto py-8">
+      <MotionInView className="w-full min-w-0 max-w-lg z-10 my-auto py-8">
         <div className="auth-card w-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-800/90 rounded-3xl p-7 sm:p-10 shadow-2xl">
           <ChurchContextBar context={church} />
           <div className="text-start mb-6">
@@ -372,12 +372,10 @@ export default function RegisterPage() {
                 >
                   <option value="servant">{t("register.roleServant")}</option>
                   {!openJoin && (
-                    <>
-                      <option value="class_leader">{t("register.roleClassLeader")}</option>
-                      <option value="admin">{t("register.roleAdmin")}</option>
-                      <option value="priest">{t("register.rolePriest")}</option>
-                    </>
+                    <option value="class_leader">{t("register.roleClassLeader")}</option>
                   )}
+                  <option value="admin">{t("register.roleAdmin")}</option>
+                  <option value="priest">{t("register.rolePriest")}</option>
                 </select>
               </div>
 

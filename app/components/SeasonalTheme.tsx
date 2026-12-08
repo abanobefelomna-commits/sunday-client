@@ -110,7 +110,9 @@ export function SeasonalThemeProvider({ children }: { children: ReactNode }) {
         });
     };
 
-    loadTheme();
+    // Defer the first read so applying a cached theme never sets state
+    // synchronously during the effect (React's set-state-in-effect rule).
+    void Promise.resolve().then(loadTheme);
     window.addEventListener("ss:identity-change", loadTheme);
     window.addEventListener("ss:seasonal-theme-change", loadTheme);
 

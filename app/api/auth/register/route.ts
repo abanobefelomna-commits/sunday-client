@@ -33,6 +33,7 @@ import {
   upsertUserMembership,
 } from '@/src/server/platform/memberships';
 import {
+  churchCodeUsageAvailable,
   consumeChurchJoinCode,
   consumeChurchRoleCode,
   releaseChurchJoinCode,
@@ -101,6 +102,7 @@ export async function POST(req: Request) {
     }
     let codeRow: { id: string; churchId: string; slug: string } | null;
     try {
+      const usage = await churchCodeUsageAvailable();
       codeRow = await platformQueryOne<{ id: string; churchId: string; slug: string }>(
         `SELECT cc."id", cc."churchId", c."slug"
          FROM "church_codes" cc
@@ -108,6 +110,7 @@ export async function POST(req: Request) {
          WHERE upper(cc."code") = upper($1) AND cc."purpose" = 'join'
            AND cc."revoked" = false
            AND (cc."expiresAt" IS NULL OR cc."expiresAt" > now())
+           ${usage ? 'AND (cc."maxUses" IS NULL OR cc."usedCount" < cc."maxUses")' : ''}
            AND c."status" = 'active'
          LIMIT 1`,
         [rawChurchCode],
@@ -223,6 +226,7 @@ export async function POST(req: Request) {
         if (!suppliedRoleCode || suppliedRoleCode.length > 64) {
           return badRequest('رمز الدور مطلوب');
         }
+        const usage = await churchCodeUsageAvailable();
         const roleCode = await platformQueryOne<{ id: string }>(
           `SELECT "id"
            FROM "church_codes"
@@ -231,11 +235,12 @@ export async function POST(req: Request) {
              AND upper("code") = upper($3)
              AND "revoked" = false
              AND ("expiresAt" IS NULL OR "expiresAt" > now())
+             ${usage ? 'AND ("maxUses" IS NULL OR "usedCount" < "maxUses")' : ''}
            LIMIT 1`,
           [tenant.churchId, accountRole, suppliedRoleCode],
         );
         if (!roleCode) {
-          return badRequest('رمز الدور غير صالح أو لا يخص الكنيسة المحددة');
+          return badRequest('رمز الدور غير صالح أو منتهي الصلاحية أو لا يخص الكنيسة المحددة');
         }
         roleCodeId = roleCode.id;
       }

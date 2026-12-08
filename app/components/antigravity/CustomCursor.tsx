@@ -21,7 +21,10 @@ export default function CustomCursor() {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (touch || reduced) return;
 
-    setIsTouch(false);
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) setIsTouch(false);
+    });
 
     let currentX = -100;
     let currentY = -100;
@@ -60,6 +63,7 @@ export default function CustomCursor() {
     rafId = requestAnimationFrame(loop);
 
     return () => {
+      active = false;
       cancelAnimationFrame(rafId);
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseover", onPointerOver);

@@ -3,6 +3,7 @@ import { requireSuperAdmin, applySuperAdminRefreshCookies } from '@/src/server/s
 import {
   type ChurchCodePurpose,
   ChurchCodeMigrationRequiredError,
+  issueChurchInvitationCode,
   revokeChurchJoinCode,
   rotateChurchJoinCode,
 } from '@/src/server/super-admin/church-join-codes';
@@ -47,12 +48,13 @@ export async function PATCH(req: Request, context: RouteContext) {
     );
   }
   const body = payload as { action?: unknown; purpose?: unknown; expiresInHours?: unknown; maxUses?: unknown };
-  if (body.action !== 'rotate' || (body.purpose !== undefined && !isChurchCodePurpose(body.purpose))) {
+  if ((body.action !== 'rotate' && body.action !== 'issue') || (body.purpose !== undefined && !isChurchCodePurpose(body.purpose))) {
     return NextResponse.json(
       { message: 'الإجراء غير صالح', code: 'INVALID_ACTION' },
       { status: 400, headers: { 'Cache-Control': 'no-store' } },
     );
   }
+  const action = body.action;
   const purpose = isChurchCodePurpose(body.purpose) ? body.purpose : 'join';
 
   const expiresInHours = body.expiresInHours === undefined ? 24 : Number(body.expiresInHours);
@@ -72,11 +74,17 @@ export async function PATCH(req: Request, context: RouteContext) {
   }
 
   try {
-    const code = await rotateChurchJoinCode(churchId, getRequestIp(req), purpose, {
-      expiresInHours,
-      maxUses,
-      createdBy: auth.user?.sub ?? null,
-    });
+    const code = action === 'issue'
+      ? await issueChurchInvitationCode(churchId, getRequestIp(req), purpose, {
+          expiresInHours,
+          maxUses,
+          createdBy: auth.user?.sub ?? null,
+        })
+      : await rotateChurchJoinCode(churchId, getRequestIp(req), purpose, {
+          expiresInHours,
+          maxUses,
+          createdBy: auth.user?.sub ?? null,
+        });
     if (!code) {
       return NextResponse.json(
         { message: 'الكنيسة غير موجودة أو مؤرشفة', code: 'CHURCH_NOT_FOUND' },

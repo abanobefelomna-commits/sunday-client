@@ -10,6 +10,7 @@ import {
   CalendarCheck,
   CheckCircle2,
   HeartHandshake,
+  Pin,
   Sparkles,
   Users,
 } from "lucide-react";
@@ -17,6 +18,7 @@ import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
 import OfflineDataNotice from "../components/OfflineDataNotice";
 import { ChurchIdentityCard } from "../components/ChurchIdentityCard";
+import { NewsVideoPlayer } from "../components/NewsVideoPlayer";
 import { describeNewsVideo } from "../lib/news-video";
 import { MotionGroup, MotionInView, MotionItem } from "../components/motion";
 import {
@@ -34,6 +36,7 @@ import {
   getClasses,
   getCurrentUser,
   getFollowUps,
+  getImageUrl,
   getNews,
   getStoredUser,
   getTodaySynaxarium,
@@ -51,7 +54,9 @@ import {
 import { formatCopticDate } from "../lib/coptic-date";
 import {
   followUpTone,
+  initials,
   priorityTone,
+  relativeTimeFor,
   SERVICE_ROLE_KEYS,
   shiftIso,
   todayIso,
@@ -622,22 +627,83 @@ export default function DashboardPage() {
                   {t("common.all")} <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               </div>
-              {news.length > 0 ? (
+              {loading ? (
+                <SkeletonRows rows={3} height={140} />
+              ) : news.length > 0 ? (
                 <div className="stack-sm">
-                  {news.map((item) => (
-                    <Link key={item.id} href="/news" className="listrow">
-                      <span className="avatar-md" aria-hidden="true">
-                        📰
-                      </span>
-                      <span className="grow">
-                        <b>{item.title || item.content.slice(0, 40)}</b>
-                        <small>{shortDate.format(new Date(item.createdAt))}</small>
-                      </span>
-                      {describeNewsVideo(item) ? (
-                        <span className="badge" role="img" aria-label={t("news.videoLabel")}>▶</span>
-                      ) : null}
-                    </Link>
-                  ))}
+                  {news.map((item) => {
+                    const authorName =
+                      item.author?.name || item.authorName || t("news.commentAuthorFallback");
+                    const authorRole = item.authorRole || item.author?.role || "";
+                    const roleKey = SERVICE_ROLE_KEYS[authorRole];
+                    const roleLabel = roleKey
+                      ? t(roleKey as AppMessageKey)
+                      : authorRole || t("news.roleFamily");
+                    const avatar = item.author?.avatar;
+                    const imageUrl = item.image ? getImageUrl(item.image) : null;
+                    const video = describeNewsVideo(item);
+
+                    return (
+                      <article
+                        key={item.id}
+                        className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900"
+                      >
+                        <div className="flex items-center gap-3 px-3 pb-1 pt-3">
+                          {avatar ? (
+                            <img
+                              src={getImageUrl(avatar)}
+                              alt={authorName}
+                              loading="lazy"
+                              className="h-10 w-10 shrink-0 rounded-full border border-slate-200 object-cover dark:border-slate-700"
+                            />
+                          ) : (
+                            <span className="avatar-md shrink-0" aria-hidden="true">
+                              {initials(authorName) === "?" ? "✝" : initials(authorName)}
+                            </span>
+                          )}
+                          <div className="min-w-0 grow">
+                            <b className="block truncate text-sm text-slate-900 dark:text-slate-100">
+                              {authorName}
+                            </b>
+                            <small className="block truncate text-xs text-slate-500 dark:text-slate-400">
+                              {roleLabel} · {relativeTimeFor(item.createdAt, locale)}
+                            </small>
+                          </div>
+                          {item.isPinned ? (
+                            <Badge tone="warn">
+                              <Pin className="h-3 w-3" aria-hidden="true" />
+                              {t("news.pinned")}
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <div className="px-3 py-2">
+                          {item.title ? (
+                            <h3 className="mb-1 text-base font-bold text-slate-900 dark:text-slate-100">
+                              {item.title}
+                            </h3>
+                          ) : null}
+                          {item.content ? (
+                            <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-700 dark:text-slate-300">
+                              {item.content}
+                            </p>
+                          ) : null}
+                        </div>
+                        {imageUrl ? (
+                          <div className="mt-1 bg-slate-950">
+                            <img
+                              src={imageUrl}
+                              alt={item.title || t("news.imageAlt")}
+                              loading="lazy"
+                              className="max-h-[420px] w-full object-cover"
+                            />
+                          </div>
+                        ) : null}
+                        {video ? (
+                          <NewsVideoPlayer video={video} title={item.title} posterUrl={imageUrl} />
+                        ) : null}
+                      </article>
+                    );
+                  })}
                 </div>
               ) : (
                 <EmptyState icon="📰" title={t("dashboard.noNews")} description={t("dashboard.noNewsBody")} />

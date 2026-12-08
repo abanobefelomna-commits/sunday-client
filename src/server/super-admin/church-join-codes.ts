@@ -20,6 +20,7 @@ export interface ChurchJoinCodeRecord {
   maxUses: number | null;
   usedCount: number;
   isExpired: boolean;
+  activeCount?: number;
 }
 
 export interface RotateChurchCodeOptions {
@@ -99,7 +100,16 @@ export async function listChurchJoinCodes(): Promise<ChurchJoinCodeRecord[]> {
               WHEN cc."expiresAt" IS NOT NULL AND cc."expiresAt" <= now() THEN 'expired'
               ELSE 'active'
             END AS "status",
-            (cc."expiresAt" IS NOT NULL AND cc."expiresAt" <= now()) AS "isExpired"
+            (cc."expiresAt" IS NOT NULL AND cc."expiresAt" <= now()) AS "isExpired",
+            COALESCE((
+              SELECT COUNT(*)::integer
+              FROM "church_codes" ac
+              WHERE ac."churchId" = c."id"
+                AND ac."purpose" = purposes."purpose"
+                AND ac."revoked" = false
+                AND (ac."expiresAt" IS NULL OR ac."expiresAt" > now())
+                ${usage ? 'AND (ac."maxUses" IS NULL OR ac."usedCount" < ac."maxUses")' : ''}
+            ), 0) AS "activeCount"
      FROM "churches" c
      CROSS JOIN (VALUES ('join'), ('admin'), ('priest')) AS purposes("purpose")
      LEFT JOIN LATERAL (
@@ -174,6 +184,73 @@ export async function rotateChurchJoinCode(
     actorId: options.createdBy ?? null,
     actorType: 'platform_admin',
     action: purpose === 'join' ? 'church_join_code.rotated' : `church_${purpose}_code.rotated`,
+    entityType: 'church',
+    entityId: churchId,
+    ip,
+    after: { purpose, maxUses, expiresInHours },
+  });
+  return inserted.code;
+}
+
+/**
+ * Issue an additional active invitation code (e.g., for onboarding multiple
+ * administrators or multiple priests concurrently with 24h single-use codes)
+ * without revoking other still-valid invitations.
+ */
+export async function issueChurchInvitationCode(
+  churchId: string,
+  ip?: string | null,
+  purpose: ChurchCodePurpose = 'join',
+  options: RotateChurchCodeOptions = {},
+): Promise<string | null> {
+  if (!(await hasUsageColumns())) throw new ChurchCodeMigrationRequiredError();
+
+  const rawHours = options.expiresInHours ?? 24;
+  if (!Number.isFinite(rawHours) || rawHours < 1 || rawHours > 8760) {
+    throw new RangeError('Church invitation expiry must be from 1 to 8760 hours.');
+  }
+  const expiresInHours = Math.floor(rawHours);
+  const maxUses = purpose === 'join'
+    ? Math.max(1, Math.min(10_000, Math.floor(options.maxUses ?? 100)))
+    : 1;
+  const code = generateChurchCode();
+
+  let insertedRows: Array<{ id: string; code: string }> | undefined;
+  try {
+    const [, rows] = await platformTransaction<{ id: string; code: string }>([
+      {
+        text: `SELECT "id" FROM "churches"
+               WHERE "id" = $1 AND "status" <> 'archived'
+               FOR UPDATE`,
+        params: [churchId],
+      },
+      {
+        text: `INSERT INTO "church_codes"
+                 ("id", "churchId", "code", "purpose", "revoked", "expiresAt", "maxUses", "usedCount", "createdBy", "createdAt", "updatedAt")
+               SELECT uuid_generate_v4(), c."id", $3, $2, false,
+                      now() + ($4 || ' hours')::interval, $5, 0, $6, now(), now()
+               FROM "churches" c
+               WHERE c."id" = $1 AND c."status" <> 'archived'
+               RETURNING "id", "code"`,
+        params: [churchId, purpose, code, String(expiresInHours), maxUses, options.createdBy ?? null],
+      },
+    ]);
+    insertedRows = rows;
+  } catch (error: unknown) {
+    const pgCode = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code) : '';
+    if (pgCode === '23505') {
+      return rotateChurchJoinCode(churchId, ip, purpose, options);
+    }
+    throw error;
+  }
+
+  const inserted = insertedRows?.[0];
+  if (!inserted) return null;
+
+  await recordPlatformAudit({
+    actorId: options.createdBy ?? null,
+    actorType: 'platform_admin',
+    action: `church_${purpose}_code.issued`,
     entityType: 'church',
     entityId: churchId,
     ip,

@@ -92,10 +92,17 @@ export default function FollowUpDetailPage({
     } finally {
       setLoading(false);
     }
-  }, [id]);
+  }, [id, t]);
 
   useEffect(() => {
-    load();
+    let active = true;
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      await load();
+    });
+    return () => {
+      active = false;
+    };
   }, [load]);
 
   const changeStatus = async (status: FollowUpStatus, resolutionNotes?: string) => {

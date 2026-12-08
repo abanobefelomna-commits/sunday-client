@@ -101,7 +101,14 @@ export default function StudentProfilePage({
   }, [id, t]);
 
   useEffect(() => {
-    load();
+    let active = true;
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      await load();
+    });
+    return () => {
+      active = false;
+    };
   }, [load]);
 
   const student = profile?.student;

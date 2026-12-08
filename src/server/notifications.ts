@@ -10,7 +10,10 @@ export type NotificationType =
   | 'news_published'
   | 'video_post_published'
   | 'church_announcement'
-  | 'synaxarium_daily';
+  | 'synaxarium_daily'
+  | 'news_post_class'
+  | 'news_comment_new'
+  | 'news_report_new';
 
 export interface NotificationPreferences {
   followUpAssigned: boolean;
@@ -63,6 +66,9 @@ const TYPE_TO_PREFERENCE: Record<NotificationType, keyof NotificationPreferences
   video_post_published: 'newsPublished',
   church_announcement: 'newsPublished',
   synaxarium_daily: 'synaxarium',
+  news_post_class: 'newsPublished',
+  news_comment_new: 'newsPublished',
+  news_report_new: 'classProblems',
 };
 
 export interface PreferenceColumns {

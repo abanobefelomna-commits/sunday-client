@@ -67,7 +67,7 @@ function toCachedFollowUpsResponse(response: FollowUpListResponse): FollowUpList
 }
 
 export default function FollowUpsPage() {
-  const { t, locale, number } = useI18n();
+  const { t, number } = useI18n();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -95,7 +95,13 @@ export default function FollowUpsPage() {
   }, []);
 
   useEffect(() => {
-    setUser(getStoredUser());
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) setUser(getStoredUser());
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -146,7 +152,7 @@ export default function FollowUpsPage() {
   const load = useCallback(() => {
     followUpsQuery.refetch();
     classesQuery.refetch();
-  }, [followUpsQuery.refetch, classesQuery.refetch]);
+  }, [followUpsQuery, classesQuery]);
 
   const summary = data?.meta.summary ?? { open: 0, inProgress: 0, overdue: 0, resolved: 0, total: 0 };
   const totalPages = data?.meta.totalPages ?? 1;
@@ -625,7 +631,14 @@ function RulesModal({
   }, [t]);
 
   useEffect(() => {
-    load();
+    let active = true;
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      await load();
+    });
+    return () => {
+      active = false;
+    };
   }, [load]);
 
   const patch = async (rule: FollowUpRule, input: Partial<{ threshold: number; windowDays: number; isActive: boolean; priority: FollowUpPriority }>) => {

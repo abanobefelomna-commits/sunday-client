@@ -220,7 +220,7 @@ export default function AppHeader() {
 
             {menuOpen && (
               <div
-                className="absolute left-0 top-12 z-50 w-64 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-xl flex flex-col gap-1"
+                className="absolute end-0 top-12 z-50 w-[min(16rem,calc(100vw-24px))] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-xl flex flex-col gap-1"
                 role="menu"
               >
                 <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 mb-1">
