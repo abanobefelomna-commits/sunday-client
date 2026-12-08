@@ -15,7 +15,6 @@ import {
   forbidden,
 } from '@/src/server/middleware';
 import {
-  claimClassLeadership,
   isPrivilegedServantRole,
   normalizeServantRole,
   reconcileServantLeadership,
@@ -140,7 +139,7 @@ async function GETHandler(req: Request) {
 
     // Attach classes to each servant
     const servantIds = servants.map((s) => s.id);
-    const classesMap: Record<string, Array<{ id: string; name: string; grade: string }>> = {};
+    const classesMap: Record<string, Array<{ id: string; name: string; grade: string; isClassLeader: boolean }>> = {};
 
     if (servantIds.length > 0) {
       const classRows = await query<{
@@ -148,12 +147,14 @@ async function GETHandler(req: Request) {
         classId: string;
         className: string;
         classGrade: string;
+        isClassLeader: boolean;
       }>(
         `SELECT
            sc."servantsId" AS "servantId",
            c."id" AS "classId",
            c."name" AS "className",
-           c."grade" AS "classGrade"
+           c."grade" AS "classGrade",
+           (c."leadServantId" = sc."servantsId") AS "isClassLeader"
          FROM "servants_classes" sc
          JOIN "classes" c ON c."id" = sc."classesId"
          WHERE sc."servantsId" = ANY($1::uuid[])
@@ -169,6 +170,7 @@ async function GETHandler(req: Request) {
           id: row.classId,
           name: row.className,
           grade: row.classGrade,
+          isClassLeader: row.isClassLeader,
         });
       }
     }
@@ -232,6 +234,12 @@ async function POSTHandler(req: Request) {
     if (!canAssignServantRole(access, roleCode)) {
       return forbidden('غير مسموح بتعيين هذه الصفة');
     }
+    if (roleCode === 'admin' || roleCode === 'priest') {
+      return forbidden('إنشاء حساب مسؤول أو كاهن متاح عبر رمز يصدره Super Admin فقط');
+    }
+    if (roleCode === 'class_leader') {
+      return badRequest('قائد الفصل يُعيَّن لكل فصل من قائمة أعضاء الفصل');
+    }
     const roleLabel = servantRoleLabel(roleCode);
 
     if (isPrivilegedServantRole(roleCode) && !canManagePrivilegedServants(access)) {
@@ -266,14 +274,7 @@ async function POSTHandler(req: Request) {
       return err.status === 403 ? forbidden(err.message) : badRequest(err.message);
     }
 
-    if (roleCode === 'class_leader' && selection.classIds.length === 1) {
-      const target = churchClasses.find((c) => c.id.toLowerCase() === selection.classIds[0]);
-      if (target?.leadServantId) {
-        return forbidden('هذا الفصل لديه قائد بالفعل');
-      }
-    }
-
-    let assignedClassIds: string[] = [
+    const assignedClassIds: string[] = [
       ...selection.classIds,
       ...(selection.generalService && selection.generalClassId ? [selection.generalClassId] : []),
     ];
@@ -298,10 +299,6 @@ async function POSTHandler(req: Request) {
       return serverError('فشل إنشاء الخادم');
     }
 
-    if (roleCode === 'admin' || roleCode === 'priest') {
-      assignedClassIds = [];
-    }
-
     if (assignedClassIds.length > 0) {
       for (const cId of assignedClassIds) {
         await query(
@@ -310,17 +307,6 @@ async function POSTHandler(req: Request) {
            ON CONFLICT DO NOTHING`,
           [newServant.id, cId],
         );
-      }
-    }
-
-    // A class leader serves exactly one class. Claim the vacant slot; a race
-    // with another request rolls the new row back instead of leaving an
-    // unassigned "class leader" behind.
-    if (roleCode === 'class_leader' && assignedClassIds.length === 1) {
-      const claimed = await claimClassLeadership(newServant.id, assignedClassIds[0]);
-      if (!claimed) {
-        await query(`DELETE FROM "servants" WHERE "id" = $1`, [newServant.id]);
-        return forbidden('تم تعيين قائد لهذا الفصل بالفعل');
       }
     }
 

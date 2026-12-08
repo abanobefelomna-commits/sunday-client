@@ -9,6 +9,7 @@ import { Modal, PageHeader } from "../components/ui";
 import { toast } from "sonner";
 import { CalendarPlus, CalendarCheck, Pencil, Plus, Search, Sparkles, Trash2 } from "lucide-react";
 import { ServicePlacesSelector } from "../components/ServicePlacesSelector";
+import ChurchMembershipTools from "./church-membership-tools";
 import {
   canManageServantRecordUI,
   canManageServantsUI,
@@ -45,7 +46,6 @@ const ROLE_COLORS: Record<string, string> = {
 const SERVICE_ROLES = [
   "خادم",
   "خادم فقرة عامة",
-  "قائد فصل",
   "مسؤول",
   "أب كاهن",
   "خادم رئيسي",
@@ -393,6 +393,8 @@ export default function ServantsPage() {
           }}
         />
 
+        {isAdminOrPriest ? <ChurchMembershipTools /> : null}
+
         {/* Search Input */}
         <label className="sb">
           <Search className="h-4 w-4 opacity-50" aria-hidden="true" />
@@ -557,6 +559,53 @@ export default function ServantsPage() {
                         <Pencil className="h-4 w-4" aria-hidden="true" />
                       </button>
                     )}
+                    {isAdminOrPriest && s.id !== currentUser?.servantId && s.classes?.length ? (
+                      <details className="relative">
+                        <summary
+                          className="ib cursor-pointer list-none text-lg font-black"
+                          aria-label={`إجراءات ${s.name}`}
+                          title="إجراءات عضوية الفصول"
+                        >
+                          ⋮
+                        </summary>
+                        <div className="absolute end-0 z-20 mt-2 min-w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                          {s.classes.map((memberClass) => {
+                            const isClassLeader = memberClass.isClassLeader === true;
+                            const action = isClassLeader ? "demote" : "promote";
+                            return (
+                              <button
+                                key={memberClass.id}
+                                type="button"
+                                className="block w-full rounded-lg px-3 py-2 text-start text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                                onClick={async (event) => {
+                                  const menu = event.currentTarget.closest("details");
+                                  const confirmed = window.confirm(
+                                    `${s.name}\n${memberClass.name}\n${isClassLeader ? "قائد فصل ← خادم" : "خادم ← قائد فصل"}\nهل تريد المتابعة؟`,
+                                  );
+                                  if (!confirmed) return;
+                                  try {
+                                    const response = await fetch("/api/class-leader-requests", {
+                                      method: "POST",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ action, servantId: s.id, classId: memberClass.id }),
+                                    });
+                                    const result = await response.json() as { message?: string };
+                                    if (!response.ok) throw new Error(result.message || "تعذر تحديث صفة قائد الفصل");
+                                    if (menu instanceof HTMLDetailsElement) menu.open = false;
+                                    await refreshServants();
+                                    toast.success(isClassLeader ? "تمت إزالة صفة قائد الفصل من هذا الفصل." : "تم تعيين قائد الفصل.");
+                                  } catch (error) {
+                                    toast.error(error instanceof Error ? error.message : "تعذر تحديث الصفة");
+                                  }
+                                }}
+                              >
+                                {isClassLeader ? `إلغاء قيادة ${memberClass.name}` : `ترقية إلى قائد ${memberClass.name}`}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </details>
+                    ) : null}
                     {canManageRecord && (
                       <button
                         type="button"

@@ -51,6 +51,7 @@ export default function RegisterPage() {
   const [requestedChurchSlug, setRequestedChurchSlug] = useState<string | null>(null);
   const [churchCodeError, setChurchCodeError] = useState<string | null>(null);
   const [churchCodeLoading, setChurchCodeLoading] = useState(false);
+  const [privilegedFlow, setPrivilegedFlow] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { t, locale, setLocale, direction } = useI18n();
@@ -66,6 +67,7 @@ export default function RegisterPage() {
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    if (params.get("privileged") === "1") setPrivilegedFlow(true);
     const initialSlug = params.get("church")?.trim().toLowerCase() || "";
     if (/^[a-z0-9-]{2,63}$/.test(initialSlug)) setRequestedChurchSlug(initialSlug);
     let initialCode = "";
@@ -374,8 +376,8 @@ export default function RegisterPage() {
                   {!openJoin && (
                     <option value="class_leader">{t("register.roleClassLeader")}</option>
                   )}
-                  <option value="admin">{t("register.roleAdmin")}</option>
-                  <option value="priest">{t("register.rolePriest")}</option>
+                  {privilegedFlow && <option value="admin">{t("register.roleAdmin")}</option>}
+                  {privilegedFlow && <option value="priest">{t("register.rolePriest")}</option>}
                 </select>
               </div>
 

@@ -24,10 +24,8 @@ export interface ChurchJoinCodeRecord {
 }
 
 export interface RotateChurchCodeOptions {
-  /** Invitation codes expire in 24 hours by default; Super Admin may choose longer. */
+  /** Shared join codes default to 30 days; privileged codes default to 24 hours. */
   expiresInHours?: number;
-  /** Join codes default to 100 uses; role codes are always one-use. */
-  maxUses?: number;
   createdBy?: string | null;
 }
 
@@ -139,14 +137,12 @@ export async function rotateChurchJoinCode(
 ): Promise<string | null> {
   if (!(await hasUsageColumns())) throw new ChurchCodeMigrationRequiredError();
 
-  const rawHours = options.expiresInHours ?? 24;
+  const rawHours = options.expiresInHours ?? (purpose === 'join' ? 720 : 24);
   if (!Number.isFinite(rawHours) || rawHours < 1 || rawHours > 8760) {
     throw new RangeError('Church invitation expiry must be from 1 to 8760 hours.');
   }
   const expiresInHours = Math.floor(rawHours);
-  const maxUses = purpose === 'join'
-    ? Math.max(1, Math.min(10_000, Math.floor(options.maxUses ?? 100)))
-    : 1;
+  const maxUses = purpose === 'join' ? null : 1;
   const code = generateChurchCode();
 
   const [, , insertedRows] = await platformTransaction<{ id: string; code: string }>([
@@ -187,7 +183,7 @@ export async function rotateChurchJoinCode(
     entityType: 'church',
     entityId: churchId,
     ip,
-    after: { purpose, maxUses, expiresInHours },
+    after: { purpose, maxUses, expiresInHours, reusable: purpose === 'join' },
   });
   return inserted.code;
 }
@@ -200,7 +196,7 @@ export async function rotateChurchJoinCode(
 export async function issueChurchInvitationCode(
   churchId: string,
   ip?: string | null,
-  purpose: ChurchCodePurpose = 'join',
+  purpose: Exclude<ChurchCodePurpose, 'join'> = 'admin',
   options: RotateChurchCodeOptions = {},
 ): Promise<string | null> {
   if (!(await hasUsageColumns())) throw new ChurchCodeMigrationRequiredError();
@@ -210,9 +206,7 @@ export async function issueChurchInvitationCode(
     throw new RangeError('Church invitation expiry must be from 1 to 8760 hours.');
   }
   const expiresInHours = Math.floor(rawHours);
-  const maxUses = purpose === 'join'
-    ? Math.max(1, Math.min(10_000, Math.floor(options.maxUses ?? 100)))
-    : 1;
+  const maxUses = 1;
   const code = generateChurchCode();
 
   let insertedRows: Array<{ id: string; code: string }> | undefined;
@@ -254,7 +248,7 @@ export async function issueChurchInvitationCode(
     entityType: 'church',
     entityId: churchId,
     ip,
-    after: { purpose, maxUses, expiresInHours },
+    after: { purpose, maxUses, expiresInHours, reusable: false },
   });
   return inserted.code;
 }

@@ -15,8 +15,8 @@ export interface ChurchCodeNotificationSql {
 }
 
 export interface ChurchCodeNotificationInput {
-  /** Active church invitation code. */
-  code: string;
+  /** Opaque code record id used only for notification deduplication. */
+  codeId: string;
   /** Display name of the church, used in the notification title. */
   churchName?: string | null;
   /** Tenant church id recorded on the notification entity. */
@@ -37,8 +37,8 @@ const PRIVILEGED_RECIPIENTS_SQL = `
     )
 `;
 
-export function churchCodeDedupeKey(code: string): string {
-  return `church-code:${code.trim().toUpperCase().slice(0, 40)}`;
+export function churchCodeDedupeKey(codeId: string): string {
+  return `church-code:${codeId.trim().slice(0, 80)}`;
 }
 
 export function churchCodeNotificationBody(input: ChurchCodeNotificationInput): {
@@ -48,13 +48,11 @@ export function churchCodeNotificationBody(input: ChurchCodeNotificationInput): 
   const rawName = (input.churchName || '').trim();
   // Live church names already start with "كنيسة", so avoid doubling the word.
   const name = rawName.replace(/^كنيسة(\s+|$)/, '').trim();
-  const code = input.code.trim().toUpperCase();
   return {
-    title: name ? `رمز دعوة كنيسة ${name}` : 'رمز دعوة الكنيسة',
+    title: name ? `كود انضمام الخدام جاهز - ${name}` : 'كود انضمام الخدام جاهز',
     body: [
-      `الرمز الحالي: ${code}`,
-      'استخدم هذا الرمز عند تسجيل حساب خادم جديد لربطه بهذه الكنيسة.',
-      'يمكنك تجديد الرمز من صفحة إعدادات الكنيسة؛ الرمز القديم يصبح غير صالح فورًا.',
+      'تم إنشاء كود الانضمام الخاص بكنيستك. يمكنك مشاركته مع الخدام الراغبين في الانضمام.',
+      'افتح إدارة الخدام لعرض الكود أو نسخه. لا تشارك هذا الإشعار خارج الكنيسة.',
     ].join('\n'),
   };
 }
@@ -68,23 +66,23 @@ export async function notifyChurchCodeRecipients(
   sql: ChurchCodeNotificationSql,
   input: ChurchCodeNotificationInput,
 ): Promise<number> {
-  const code = input.code.trim().toUpperCase();
-  if (!code) return 0;
+  const codeId = input.codeId.trim();
+  if (!codeId) return 0;
 
   const recipients = (await sql.query(PRIVILEGED_RECIPIENTS_SQL)) as Array<{
     id: string;
   }>;
   if (recipients.length === 0) return 0;
 
-  const { title, body } = churchCodeNotificationBody({ ...input, code });
-  const dedupeKey = churchCodeDedupeKey(code);
+  const { title, body } = churchCodeNotificationBody(input);
+  const dedupeKey = churchCodeDedupeKey(codeId);
   let created = 0;
 
   for (const recipient of recipients) {
     const rows = (await sql.query(
       `INSERT INTO "notifications"
-         ("id", "userId", "type", "title", "body", "entityType", "entityId", "dedupeKey", "createdAt")
-       SELECT uuid_generate_v4(), $1, $2, $3, $4, 'church_code', $5, $6, now()
+         ("id", "userId", "type", "title", "body", "entityType", "entityId", "link", "dedupeKey", "createdAt")
+       SELECT uuid_generate_v4(), $1, $2, $3, $4, 'church_code', $5, '/servants?section=church-code', $6, now()
        WHERE NOT EXISTS (
          SELECT 1 FROM "notification_preferences" p
          WHERE p."userId" = $1 AND p."churchCode" = false

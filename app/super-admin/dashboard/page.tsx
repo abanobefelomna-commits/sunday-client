@@ -62,6 +62,13 @@ interface ChurchJoinCode {
   activeCount?: number;
 }
 
+interface MembershipCodeEvent {
+  churchId: string;
+  churchName: string;
+  churchSlug: string;
+  createdAt: string;
+}
+
 function churchCodePurposeLabel(purpose: ChurchJoinCode["purpose"]): string {
   if (purpose === "admin") return "رمز تسجيل للمسؤول";
   if (purpose === "priest") return "رمز تسجيل للأب الكاهن";
@@ -75,6 +82,7 @@ export default function SuperAdminDashboardPage() {
   const [churches, setChurches] = useState<ChurchItem[]>([]);
   const [churchJoinCodes, setChurchJoinCodes] = useState<ChurchJoinCode[]>([]);
   const [joinCodesMigrationApplied, setJoinCodesMigrationApplied] = useState(false);
+  const [membershipCodeEvents, setMembershipCodeEvents] = useState<MembershipCodeEvent[]>([]);
   const [activeTab, setActiveTab] = useState<"codes" | "churches" | "join-codes">("codes");
 
   // Create Code Modal / State
@@ -103,11 +111,12 @@ export default function SuperAdminDashboardPage() {
 
   async function loadData() {
     try {
-      const [authRes, codesRes, churchesRes, joinCodesRes] = await Promise.all([
+      const [authRes, codesRes, churchesRes, joinCodesRes, eventsRes] = await Promise.all([
         fetch("/api/super-admin/me"),
         fetch("/api/super-admin/codes"),
         fetch("/api/super-admin/churches"),
         fetch("/api/super-admin/church-join-codes"),
+        fetch("/api/super-admin/membership-code-events"),
       ]);
 
       if (!authRes.ok) {
@@ -131,6 +140,10 @@ export default function SuperAdminDashboardPage() {
         setJoinCodesMigrationApplied(Boolean(joinCodesData.migrationApplied));
       } else {
         throw new Error("تعذر تحميل رموز الكنائس");
+      }
+      if (eventsRes.ok) {
+        const eventsData = await eventsRes.json() as { data?: MembershipCodeEvent[] };
+        setMembershipCodeEvents(eventsData.data ?? []);
       }
     } catch (err) {
       console.error("Dashboard data load error:", err);
@@ -260,7 +273,6 @@ export default function SuperAdminDashboardPage() {
           action: "issue",
           purpose: church.purpose,
           expiresInHours: 24,
-          maxUses: church.purpose === "join" ? 100 : 1,
         }),
       });
       const data = await res.json() as { code?: unknown; message?: string };
@@ -282,9 +294,10 @@ export default function SuperAdminDashboardPage() {
       return;
     }
 
+    const defaultExpiry = church.purpose === "join" ? "720" : "24";
     const expiryInput = window.prompt(
       "مدة صلاحية الرمز الجديد بالساعات (من 1 إلى 8760):",
-      "24"
+      defaultExpiry
     );
     if (expiryInput === null) return;
     const trimmedExpiry = expiryInput.trim();
@@ -294,22 +307,11 @@ export default function SuperAdminDashboardPage() {
       return;
     }
 
-    let maxUses = 1;
-    if (church.purpose === "join") {
-      const usesInput = window.prompt("عدد مرات استخدام رمز دعوة الخدام:", "100");
-      if (usesInput === null) return;
-      maxUses = Number(usesInput.trim());
-    }
-    if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 10000) {
-      toast.error("عدد مرات الاستخدام يجب أن يكون بين 1 و10000");
-      return;
-    }
-
     try {
       const res = await fetch(`/api/super-admin/church-join-codes/${church.churchId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "rotate", purpose: church.purpose, expiresInHours, maxUses }),
+        body: JSON.stringify({ action: "rotate", purpose: church.purpose, expiresInHours }),
       });
       const data = await res.json() as { code?: unknown; message?: string };
       if (!res.ok || typeof data.code !== "string") {
@@ -430,6 +432,24 @@ export default function SuperAdminDashboardPage() {
 
       {/* Main Container */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+        {membershipCodeEvents.length > 0 ? (
+          <section className="rounded-2xl border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/30" aria-label="تنبيهات أكواد العضوية الجديدة">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <h2 className="font-bold text-indigo-900 dark:text-indigo-100">أكواد انضمام كنائس جديدة</h2>
+              <button type="button" className="btn ghost sm" onClick={() => setActiveTab("join-codes")}>
+                إدارة الأكواد
+              </button>
+            </div>
+            <ul className="space-y-2">
+              {membershipCodeEvents.slice(0, 5).map((event) => (
+                <li key={`${event.churchId}-${event.createdAt}`} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span className="font-semibold">{event.churchName} <span className="font-mono text-xs text-slate-500" dir="ltr">({event.churchSlug})</span></span>
+                  <span className="text-xs text-slate-500">{new Date(event.createdAt).toLocaleString("ar-EG")}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         {/* Freshly Generated / Rotated Code Alert Banner */}
         {revealedCode && (
           <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-indigo-500/10 border-2 border-emerald-500/30 dark:border-emerald-500/20 shadow-xl relative overflow-hidden">

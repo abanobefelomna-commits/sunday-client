@@ -131,7 +131,10 @@ export function canManageClass(
   if (!user || !classId) return false;
   if (isPrivilegedUser(user)) return true;
   if (isClassLeaderUser(user)) {
-    return Array.isArray(user.ledClassIds) && user.ledClassIds.includes(classId);
+    return (
+      (Array.isArray(user.ledClassIds) && user.ledClassIds.includes(classId)) ||
+      (Array.isArray(user.classIds) && user.classIds.includes(classId))
+    );
   }
   return Array.isArray(user.classIds) && user.classIds.includes(classId);
 }
@@ -174,6 +177,7 @@ export interface ClassItem {
   isActive?: boolean;
   sortOrder?: number;
   leadServantId?: string | null;
+  isClassLeader?: boolean;
   leadServant?: {
     id: string;
     name: string;
@@ -185,6 +189,7 @@ export interface ClassItem {
     name: string;
     phone: string;
     role: string;
+    isClassLeader?: boolean;
   }>;
   children?: Array<{
     id: string;

@@ -8,14 +8,23 @@ const redemption = readFileSync(
   'utf8',
 );
 
-test('open join (no church code) cannot become a class leader or pick a class', () => {
+test('ordinary registration requires a reusable church membership code', () => {
   assert.match(route, /const openJoin = !rawChurchCode;/);
-  assert.match(route, /rawServantRole === 'class_leader' && !openJoin/);
-  assert.match(route, /isPrivileged \|\| openJoin \? \[\]/);
+  assert.match(route, /!rawChurchCode && !privilegedRegistration/);
+  assert.match(route, /classLeaderRequest/);
+  assert.match(route, /class_leadership_requests/);
 });
 
-test('open join still requires an explicit church or a church host', () => {
-  assert.match(route, /openJoin && !explicitSlug/);
+test('class-leader registration rolls back if its approval request is not recorded', () => {
+  assert.match(route, /if \(!leadershipRequest\) \{\s+throw new Error/);
+  assert.match(
+    route,
+    /class leadership request creation failed:[\s\S]*?await rollbackRegistration\(\);[\s\S]*?await releaseReservedCodes\(\);[\s\S]*?return serverError\('تعذر تسجيل طلب قيادة الفصل/,
+  );
+});
+
+test('privileged registration keeps the host or explicit church fallback', () => {
+  assert.match(route, /Privileged registration uses only/);
   assert.match(route, /hostIdentifiesTenant/);
 });
 

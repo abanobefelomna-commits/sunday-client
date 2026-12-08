@@ -47,7 +47,7 @@ export async function PATCH(req: Request, context: RouteContext) {
       { status: 400, headers: { 'Cache-Control': 'no-store' } },
     );
   }
-  const body = payload as { action?: unknown; purpose?: unknown; expiresInHours?: unknown; maxUses?: unknown };
+  const body = payload as { action?: unknown; purpose?: unknown; expiresInHours?: unknown };
   if ((body.action !== 'rotate' && body.action !== 'issue') || (body.purpose !== undefined && !isChurchCodePurpose(body.purpose))) {
     return NextResponse.json(
       { message: 'الإجراء غير صالح', code: 'INVALID_ACTION' },
@@ -56,8 +56,16 @@ export async function PATCH(req: Request, context: RouteContext) {
   }
   const action = body.action;
   const purpose = isChurchCodePurpose(body.purpose) ? body.purpose : 'join';
+  if (action === 'issue' && purpose === 'join') {
+    return NextResponse.json(
+      { message: 'كود العضوية المشترك يُدار بالتدوير فقط', code: 'JOIN_CODE_ROTATE_ONLY' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
 
-  const expiresInHours = body.expiresInHours === undefined ? 24 : Number(body.expiresInHours);
+  const expiresInHours = body.expiresInHours === undefined
+    ? purpose === 'join' ? 720 : 24
+    : Number(body.expiresInHours);
   if (!Number.isFinite(expiresInHours) || expiresInHours < 1 || expiresInHours > 8760) {
     return NextResponse.json(
       { message: 'مدة الصلاحية يجب أن تكون بين ساعة واحدة وسنة', code: 'INVALID_EXPIRY' },
@@ -65,24 +73,14 @@ export async function PATCH(req: Request, context: RouteContext) {
     );
   }
 
-  const maxUses = purpose === 'join' ? (body.maxUses === undefined ? 100 : Number(body.maxUses)) : 1;
-  if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 10_000) {
-    return NextResponse.json(
-      { message: 'عدد مرات الاستخدام يجب أن يكون بين 1 و10000', code: 'INVALID_MAX_USES' },
-      { status: 400, headers: { 'Cache-Control': 'no-store' } },
-    );
-  }
-
   try {
     const code = action === 'issue'
-      ? await issueChurchInvitationCode(churchId, getRequestIp(req), purpose, {
+      ? await issueChurchInvitationCode(churchId, getRequestIp(req), purpose as 'admin' | 'priest', {
           expiresInHours,
-          maxUses,
           createdBy: auth.user?.sub ?? null,
         })
       : await rotateChurchJoinCode(churchId, getRequestIp(req), purpose, {
           expiresInHours,
-          maxUses,
           createdBy: auth.user?.sub ?? null,
         });
     if (!code) {

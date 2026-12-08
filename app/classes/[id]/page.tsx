@@ -94,7 +94,7 @@ export default function ClassDetailsPage({
   const leaderCandidates = servants.filter(
     (servant) =>
       servant.id === classData.leadServantId ||
-      !["مسؤول", "أب كاهن", "قائد فصل"].includes(servant.role),
+      !["مسؤول", "أب كاهن"].includes(servant.role),
   );
 
   const handleSaveLeader = async () => {
@@ -363,7 +363,7 @@ export default function ClassDetailsPage({
 
           {servants.length > 0 ? (
             servants.map((s) => {
-              const isLeader = s.id === classData.leadServantId || s.role === "قائد فصل";
+              const isLeader = s.isClassLeader || s.id === classData.leadServantId;
               return (
                 <div
                   key={s.id}

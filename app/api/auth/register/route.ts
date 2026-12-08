@@ -94,6 +94,17 @@ export async function POST(req: Request) {
   // grant a role. It is validated centrally before the tenant database is
   // touched, and the resolved slug must still match the request host.
   const rawChurchCode = typeof body.churchCode === 'string' ? body.churchCode.trim().toUpperCase() : '';
+  const submittedRole = typeof body.servantRole === 'string' ? body.servantRole.trim() : 'servant';
+  const privilegedRegistration = submittedRole === 'admin' || submittedRole === 'priest';
+  if (!['servant', 'class_leader', 'admin', 'priest'].includes(submittedRole)) {
+    return badRequest('نوع العضوية غير صالح');
+  }
+  if (!rawChurchCode && !privilegedRegistration) {
+    return badRequest('كود انضمام الكنيسة مطلوب');
+  }
+  if (rawChurchCode && privilegedRegistration) {
+    return badRequest('استخدم كود الدور الخاص بالمسؤول أو الكاهن دون كود الانضمام');
+  }
   let joinCodeId: string | null = null;
   let joinCodeChurchId: string | null = null;
   if (rawChurchCode) {
@@ -133,13 +144,12 @@ export async function POST(req: Request) {
     joinCodeChurchId = codeRow.churchId;
   }
 
-  // Open join: a servant may register through a church link or the church
-  // directory (explicit slug) or the church's own host, with no code. The
-  // church must still be named explicitly, so a stale cookie or the default
-  // tenant never silently decides where an account lands. Open joiners get no
-  // class access until an admin or class leader assigns them (see below).
+  // Privileged registration uses only its role-bound code and must still
+  // resolve a church from an explicit slug or its verified church host.
+  // Ordinary servant and class-leader registrations already resolved their
+  // tenant from the reusable membership code above.
   const openJoin = !rawChurchCode;
-  if (openJoin && !explicitSlug) {
+  if (!rawChurchCode && !explicitSlug) {
     let hostOk = false;
     try {
       hostOk = await hostIdentifiesTenant(req);
@@ -180,7 +190,7 @@ export async function POST(req: Request) {
       const email = normalizeEmail(String(body.email || ''));
       const phone = String(body.phone || '').trim();
       const password = typeof body.password === 'string' ? body.password : '';
-      const rawServantRole = typeof body.servantRole === 'string' ? body.servantRole.trim() : 'servant';
+      const rawServantRole = submittedRole;
       const suppliedRoleCode = typeof body.roleCode === 'string' ? body.roleCode.trim() : '';
       const grades = body.grades === undefined ? [] : body.grades;
 
@@ -199,28 +209,25 @@ export async function POST(req: Request) {
       // Role resolution
       // -----------------------------------------------------------------------
       // Privileged roles (admin / priest) require a valid role code.
-      // All other requested roles are silently normalised to servant/class_leader.
+      // Public membership requests create servants only. Class leadership is
+      // stored as a pending, class-specific request below.
       let accountRole: 'servant' | 'admin' | 'priest' = 'servant';
       let servantRole: string = 'servant';
+      const classLeaderRequest = rawServantRole === 'class_leader';
       if (rawServantRole === 'priest') {
         accountRole = 'priest';
         servantRole = 'priest';
       } else if (rawServantRole === 'admin') {
         accountRole = 'admin';
         servantRole = 'admin';
-      } else if (rawServantRole === 'class_leader' && !openJoin) {
-        // Leading a class needs the church invitation code (or assignment by
-        // an admin). An open join can only ever create a plain servant.
-        servantRole = 'class_leader';
       }
       // else: servant (default)
 
       // Grade validation — privileged roles don't need a grade
       const isPrivileged = accountRole === 'admin' || accountRole === 'priest';
-      // Open joiners never pick a class themselves; an admin or class leader
-      // assigns them, so a stranger cannot read any class's children.
+      // Class-leader requests do not receive class access until approved.
       const assignedGrades: string[] =
-        isPrivileged || openJoin ? [] : (Array.isArray(grades) ? grades as string[] : []);
+        isPrivileged || openJoin || classLeaderRequest ? [] : (Array.isArray(grades) ? grades as string[] : []);
 
       if (isPrivileged) {
         if (!suppliedRoleCode || suppliedRoleCode.length > 64) {
@@ -257,23 +264,19 @@ export async function POST(req: Request) {
       // A class leader owns exactly one class. Resolve the class from the
       // selected grade before creating any account so ambiguity or an
       // occupied leadership slot cannot leave a half-provisioned user.
-      let classLeaderTarget: { id: string; name: string } | null = null;
-      if (servantRole === 'class_leader') {
-        if (assignedGrades.length !== 1) {
+      let classLeaderTarget: { id: string } | null = null;
+      if (classLeaderRequest) {
+        if (!Array.isArray(grades) || grades.length !== 1) {
           return badRequest('اختر فصلًا واحدًا لقيادته');
         }
         await ensureDefaultClasses();
-        const candidates = await query<{
-          id: string;
-          name: string;
-          leadServantId: string | null;
-        }>(
-          `SELECT "id", "name", "leadServantId"
+        const candidates = await query<{ id: string }>(
+          `SELECT "id"
            FROM "classes"
-           WHERE "grade"::text = $1
+           WHERE "churchId" = $2 AND "grade"::text = $1 AND "deletedAt" IS NULL
            ORDER BY "createdAt" ASC, "id" ASC
            LIMIT 2`,
-          [assignedGrades[0]],
+          [grades[0], tenant.churchId],
         );
         if (candidates.length === 0) {
           return badRequest('لا يوجد فصل متاح لهذه المرحلة');
@@ -281,10 +284,7 @@ export async function POST(req: Request) {
         if (candidates.length > 1) {
           return conflict('توجد أكثر من فئة لهذه المرحلة. تواصل مع المسؤول لتعيينك قائدًا.');
         }
-        if (candidates[0].leadServantId) {
-          return conflict('هذا الفصل لديه قائد بالفعل');
-        }
-        classLeaderTarget = { id: candidates[0].id, name: candidates[0].name };
+        classLeaderTarget = { id: candidates[0].id };
       }
 
       const [existing, emailTakenGlobally] = await Promise.all([
@@ -398,6 +398,52 @@ export async function POST(req: Request) {
         await rollbackRegistration();
         await releaseReservedCodes();
         return serverError('تعذر استكمال تسجيل قائد الفصل. حاول مرة أخرى.');
+      }
+
+      if (classLeaderRequest && classLeaderTarget && servantRecord) {
+        try {
+          const leadershipRequest = await queryOne<{ id: string }>(
+            `INSERT INTO "class_leadership_requests"
+               ("id", "userId", "servantId", "classId", "status", "requestedAt")
+             VALUES (uuid_generate_v4(), $1, $2, $3, 'pending', now())
+             ON CONFLICT ("userId", "classId") WHERE "status" = 'pending' DO NOTHING`,
+            [user.id, servantRecord.id, classLeaderTarget.id],
+          );
+          if (!leadershipRequest) {
+            throw new Error('Class leadership request was not recorded.');
+          }
+        } catch (requestError) {
+          console.error('[register] class leadership request creation failed:', requestError);
+          await rollbackRegistration();
+          await releaseReservedCodes();
+          return serverError('تعذر تسجيل طلب قيادة الفصل. حاول مرة أخرى.');
+        }
+
+        try {
+          await query(
+            `INSERT INTO "notifications"
+               ("id", "userId", "type", "title", "body", "entityType", "entityId", "link", "dedupeKey", "createdAt")
+             SELECT uuid_generate_v4(), managers."id", 'church_announcement',
+                    'طلب اعتماد قائد فصل جديد',
+                    $1,
+                    'class_leadership_request',
+                    $2,
+                    '/servants?section=class-leader-requests',
+                    $3 || ':' || managers."id",
+                    now()
+             FROM (
+               SELECT DISTINCT u."id"
+               FROM "users" u
+               LEFT JOIN "servants" s ON s."userId" = u."id"
+               WHERE u."isActive" = true
+                 AND (u."role" IN ('admin', 'priest') OR s."role" IN ('مسؤول', 'أب كاهن'))
+             ) managers
+             ON CONFLICT ("userId", "dedupeKey") WHERE "dedupeKey" IS NOT NULL DO NOTHING`,
+            [`يوجد طلب جديد للانضمام كقائد فصل: ${user.name}`, classLeaderTarget.id, `class-leader-request:${user.id}:${classLeaderTarget.id}`],
+          );
+        } catch (notificationError) {
+          console.error('[register] class leadership notification failed:', notificationError);
+        }
       }
 
       try {

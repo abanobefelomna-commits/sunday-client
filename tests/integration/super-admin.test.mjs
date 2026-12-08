@@ -12,7 +12,7 @@ loadEnv();
  * they must NEVER run against a shared/production platform database.
  *
  * Provide a disposable database (same Neon project or any Postgres) and apply
- * platform migrations 001-005 to it, then point this variable at it:
+ * the platform migrations to it, then point this variable at it:
  *
  *   PLATFORM_DATABASE_URL=postgres://.../super_admin_test npm run db:migrate:platform
  *   SUPER_ADMIN_TEST_DATABASE_URL=postgres://.../super_admin_test npm run test:super-admin
@@ -270,7 +270,8 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
       churchName: `Test Saint Mary ${slug}`,
       slug,
       contactName: 'Father Bishoy',
-      contactEmail: `bishoy.${slug}@example.com`,
+      contactEmail: '',
+      contactPhone: '',
       adminName: 'Servant Mina',
       adminEmail: `mina.${slug}@example.com`,
       adminPhone: '+201099887766',
@@ -285,12 +286,15 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
 
     // Verify church record has creator info and code reference
     const [church] = await platformQuery(
-      `SELECT "id", "creationCodeId", "creatorName", "creatorEmail" FROM "churches" WHERE "id" = $1`,
+      `SELECT "id", "creationCodeId", "creatorName", "creatorEmail", "contactEmail", "contactPhone"
+       FROM "churches" WHERE "id" = $1`,
       [result.churchId],
     );
     assert.equal(church.creationCodeId, generatedCode.id);
     assert.equal(church.creatorName, 'Servant Mina');
     assert.equal(church.creatorEmail, `mina.${slug}@example.com`);
+    assert.equal(church.contactEmail, null);
+    assert.equal(church.contactPhone, null);
 
     await t.test('church join codes can be listed, rotated, and revoked without affecting creation codes', async () => {
       const [oldJoinCode] = await platformQuery(

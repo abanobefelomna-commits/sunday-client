@@ -59,7 +59,7 @@ test('join and role codes are checked centrally and privileged roles have no gra
   assert.match(registration, /VALUES \(uuid_generate_v4\(\), \$1, \$2, false, true, \$3, \$4, \$5, \$6, \$7::users_grades_enum\[\]/);
   assert.match(registration, /accountRole = 'admin'/);
   assert.match(registration, /accountRole = 'priest'/);
-  assert.match(registration, /isPrivileged \|\| openJoin \? \[\]/);
+  assert.match(registration, /isPrivileged \|\| openJoin \|\| classLeaderRequest \? \[\]/);
   assert.match(registration, /"purpose" = \$2/);
   assert.doesNotMatch(registration, /body\.role(?:\s|=)/);
   assert.match(joinFlow, /\/register\?church=/);
