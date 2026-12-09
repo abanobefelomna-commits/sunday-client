@@ -5,113 +5,74 @@ import { resolve } from 'node:path';
 
 const read = (path) => readFileSync(resolve(process.cwd(), path), 'utf8');
 
-/**
- * A password is only the first factor: a session exists only after the account
- * proves it can read its mailbox. Phone sign-in is not used anywhere.
- */
+test('login never requests or validates an email OTP', () => {
+  const route = read('app/api/auth/login/route.ts');
+  assert.doesNotMatch(route, /LOGIN_TWO_FACTOR_ENABLED|isLoginTwoFactorRequired|issueLoginCode|verifyLoginCode|requiresTwoFactor|body\.code/);
+  assert.match(route, /verifyPassword\(user\.password, password\)/);
+  assert.match(route, /if \(!user\.isActive\)/);
+  assert.match(route, /signAccessToken\(payload\)/);
+  assert.match(route, /issueRefreshToken\(user\.id\)/);
 
-test('login mints a session only after the emailed code', () => {
+  const api = read('app/lib/api.ts');
+  const login = api.slice(api.indexOf('export async function loginUser'), api.indexOf('export interface RegistrationResult'));
+  assert.doesNotMatch(login, /TwoFactor|code\?: string|requiresTwoFactor/);
+  assert.match(login, /setStoredUser\(/);
+  assert.doesNotMatch(read('app/login/page.tsx'), /TwoFactor|one-time-code|emailVerificationUnavailable/);
+});
+
+test('the legacy two-factor setting cannot alter sign-in and docs describe that policy', () => {
+  const docs = read('ENVIRONMENT_VARIABLES.md');
+  const deployment = read('DEPLOYMENT_GUIDE.md');
   const route = read('app/api/auth/login/route.ts');
 
-  assert.match(route, /isLoginTwoFactorRequired/);
-  assert.match(route, /issueLoginCode\(user\.id, user\.email\)/);
-  assert.match(route, /verifyLoginCode\(user\.id, code\)/);
-  assert.match(route, /requiresTwoFactor: true/);
-  assert.match(route, /error: 'two_factor_invalid'/);
-  assert.match(route, /typeof body\.code === 'string'/);
-
-  const gate = route.indexOf('verifyLoginCode(user.id, code)');
-  const token = route.indexOf('signAccessToken(payload)');
-  assert.ok(gate > -1 && token > -1 && gate < token, 'the code must be checked before tokens');
-
-  const challenge = route.slice(
-    route.indexOf('requiresTwoFactor: true'),
-    route.indexOf('const validation = await verifyLoginCode'),
-  );
-  assert.doesNotMatch(challenge, /signAccessToken|issueRefreshToken|refreshCookie|sessionCookie/);
+  assert.doesNotMatch(route, /LOGIN_TWO_FACTOR_ENABLED/);
+  assert.match(docs, /LOGIN_TWO_FACTOR_ENABLED` does not add an email OTP step to login/);
+  assert.match(deployment, /No email OTP is used for login/);
 });
 
-test('the factor is an explicit opt-in so login stays direct even after Resend is re-enabled', () => {
-  const source = read('src/server/login-two-factor.ts');
-  assert.match(source, /LOGIN_2FA_PURPOSE = 'login_2fa'/);
-  assert.match(
-    source,
-    /process\.env\.LOGIN_TWO_FACTOR_ENABLED === 'true' && isEmailDeliveryActive\(\)/,
-  );
-  assert.match(source, /verifyOtp\(userId, code, LOGIN_2FA_PURPOSE\)/);
-
-  const email = read('src/server/email.ts');
-  assert.match(email, /'password_reset' \| 'email_verification' \| 'login_2fa'/);
-  assert.match(email, /login_2fa: \{/);
-
-  const docs = read('ENVIRONMENT_VARIABLES.md');
-  assert.match(docs, /requiresTwoFactor/);
-  assert.match(docs, /SESSION_INVALID_BEFORE/);
-});
-
-test('the login UI signs in directly without a 2FA code step', () => {
-  const api = read('app/lib/api.ts');
-  const start = api.indexOf('export async function loginUser');
-  const guard = api.indexOf('isTwoFactorChallenge(data)', start);
-  const store = api.indexOf('setStoredUser', start);
-  assert.ok(guard > -1 && store > -1 && guard < store, 'the guard must run before storing tokens');
-
-  const page = read('app/login/page.tsx');
-  assert.doesNotMatch(page, /step === "code"/);
-  assert.doesNotMatch(page, /autoComplete="one-time-code"/);
-  assert.doesNotMatch(page, /ChooseChurchCard/);
-});
-
-test('sessions stay seamless and can be cut off by deployment', () => {
+test('session cookies, refresh rotation, and tenant binding are unchanged', () => {
   const auth = read('src/server/auth.ts');
+  const refresh = read('app/api/auth/refresh/route.ts');
+  const middleware = read('src/server/middleware.ts');
+
   assert.match(auth, /httpOnly: true/);
   assert.match(auth, /sameSite: 'strict'/);
   assert.match(auth, /secure: process\.env\.NODE_ENV === 'production'/);
   assert.match(auth, /REFRESH_TTL_DAYS/);
   assert.match(auth, /JWT_EXPIRES_SECONDS/);
-  assert.match(auth, /ACCESS_COOKIE = 'ss_access_token'/);
-  assert.match(auth, /export function accessCookieOptions/);
   assert.match(auth, /revokeAllUserRefreshTokens\(reused\.userId\)/);
-  assert.match(auth, /SESSION_INVALID_BEFORE/);
-  assert.match(auth, /AND "createdAt" >= \$3/);
-
-  const refresh = read('app/api/auth/refresh/route.ts');
   assert.match(refresh, /verifyAndRotateRefreshToken/);
   assert.match(refresh, /refreshCookie\(/);
-  assert.match(refresh, /accessCookie\(accessToken\)/);
-  assert.doesNotMatch(refresh, /accessToken,/);
+  assert.match(middleware, /user\.tid !== tenant\.churchId/);
 });
 
-test('phone verification is gone and nothing depends on it', () => {
-  assert.equal(existsSync(resolve(process.cwd(), 'app/api/auth/phone')), false);
-  assert.equal(existsSync(resolve(process.cwd(), 'src/server/phone-verification.ts')), false);
-  assert.equal(existsSync(resolve(process.cwd(), 'db/tenant/013_phone_verification.sql')), false);
+test('password recovery keeps its separate email OTP flow', () => {
+  const reset = read('app/api/auth/reset-password/route.ts');
+  const forgot = read('app/api/auth/forgot-password/route.ts');
 
-  const files = [
-    'app/api/auth/login/route.ts',
-    'app/api/auth/register/route.ts',
-    'app/api/auth/verify-email/route.ts',
-    'app/api/auth/reset-password/route.ts',
-    'app/lib/api.ts',
-    'ENVIRONMENT_VARIABLES.md',
-  ];
-  for (const file of files) {
-    const text = read(file);
-    assert.doesNotMatch(text, /phoneVerified|phoneFirebaseUid|\/api\/auth\/phone|signInWithPhoneNumber|PhoneAuthProvider/);
-  }
+  assert.match(forgot, /createOtp\(user\.id, 'password_reset'\)/);
+  assert.match(forgot, /sendOtpEmail\(user\.email, code\)/);
+  assert.match(reset, /verifyOtp\(user\.id, String\(code\), 'password_reset'\)/);
+  assert.doesNotMatch(reset, /LOGIN_TWO_FACTOR_ENABLED|login_2fa/);
 });
 
-test('class leadership stays pending until an authorized manager approves it', () => {
-  const verifyEmail = read('app/api/auth/verify-email/route.ts');
-  assert.doesNotMatch(verifyEmail, /claimPendingClassLeadership/);
+test('class leadership approval remains manager-controlled without mailbox gating', () => {
+  const register = read('app/api/auth/register/route.ts');
+  const managerRoute = read('app/api/class-leader-requests/route.ts');
+
+  assert.match(register, /INSERT INTO "class_leadership_requests"/);
+  assert.match(managerRoute, /action === 'approve'/);
+  assert.match(managerRoute, /u\."role" = 'servant' AND u\."isActive" = true/);
+  assert.doesNotMatch(managerRoute, /emailVerified/);
+});
+
+test('retired Firebase session exchange cannot mint application sessions', () => {
+  assert.equal(existsSync(resolve(process.cwd(), 'app/api/auth/firebase')), false);
+  assert.equal(existsSync(resolve(process.cwd(), 'src/server/firebase/verify.ts')), false);
+  assert.equal(existsSync(resolve(process.cwd(), 'src/server/firebase/first-link.ts')), false);
 
   const login = read('app/api/auth/login/route.ts');
-  assert.doesNotMatch(login, /claimPendingClassLeadership/);
-  const managerRoute = read('app/api/class-leader-requests/route.ts');
-  assert.match(managerRoute, /action === 'approve'/);
-  assert.match(managerRoute, /u\."emailVerified" = true/);
-
-  const register = read('app/api/auth/register/route.ts');
-  assert.match(register, /requiresEmailVerification: true/);
-  assert.doesNotMatch(register, /claimPendingClassLeadership|requiresEmailVerification:\s*false|signAccessToken\(/);
+  const api = read('app/lib/api.ts');
+  assert.doesNotMatch(login, /firebase|Firebase/i);
+  assert.doesNotMatch(api, /isFirebaseAuthEnabled|signInWithFirebaseEmail/);
 });

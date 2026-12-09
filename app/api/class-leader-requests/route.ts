@@ -40,10 +40,9 @@ async function GETHandler(req: Request) {
       classId: string;
       className: string;
       requestedAt: Date;
-      emailVerified: boolean;
     }>(
       `SELECT r."id", r."userId", u."name" AS "memberName", r."servantId",
-              r."classId", c."name" AS "className", r."requestedAt", u."emailVerified"
+              r."classId", c."name" AS "className", r."requestedAt"
        FROM "class_leadership_requests" r
        JOIN "users" u ON u."id" = r."userId"
        JOIN "servants" s ON s."id" = r."servantId"
@@ -110,7 +109,7 @@ async function POSTHandler(req: Request) {
            JOIN "users" u ON u."id" = r."userId"
            WHERE r."id" = $1 AND r."status" = 'pending'
              AND c."churchId" = $2 AND c."deletedAt" IS NULL AND c."isActive" = true AND c."grade"::text <> 'general'
-             AND u."role" = 'servant' AND u."isActive" = true AND u."emailVerified" = true
+             AND u."role" = 'servant' AND u."isActive" = true
              AND s."role" NOT IN ('مسؤول', 'أب كاهن')
            FOR UPDATE OF r, c, s
          ),

@@ -21,12 +21,6 @@ import {
   requireSameOrigin,
 } from '@/src/server/security';
 import { emailVerificationAllowsSignIn } from '@/src/server/email-verification';
-import { isEmailDeliveryActive } from '@/src/server/email';
-import {
-  isLoginTwoFactorRequired,
-  issueLoginCode,
-  verifyLoginCode,
-} from '@/src/server/login-two-factor';
 import { userLocaleColumnAvailable } from '@/src/server/user-locale';
 
 export async function POST(req: Request) {
@@ -37,8 +31,6 @@ export async function POST(req: Request) {
     email?: string;
     phone?: string;
     password?: string;
-    /** Second-factor code for the same email/password pair. */
-    code?: string;
     church?: string;
     churchSlug?: string;
     churchCode?: string;
@@ -147,59 +139,12 @@ export async function POST(req: Request) {
         return unauthorized('بيانات الدخول غير صحيحة');
       }
 
-      // Email verification is the primary proof of mailbox ownership. The
-      // password was correct, so a specific code is safe to return: it tells the
-      // client to send the user to the verification page instead of the app.
       if (
         !emailVerificationAllowsSignIn({
           emailVerified: user.emailVerified,
         })
       ) {
-        const emailDeliveryActive = isEmailDeliveryActive();
-        return NextResponse.json(
-          {
-            error: 'email_not_verified',
-            code: emailDeliveryActive ? 'EMAIL_NOT_VERIFIED' : 'EMAIL_DELIVERY_UNAVAILABLE',
-            message: emailDeliveryActive
-              ? 'أكّد بريدك الإلكتروني أولًا، ثم اطلب رمزًا جديدًا من صفحة التأكيد إذا لم يصلك.'
-              : 'This account remains unverified. Email delivery is unavailable until the official sender domain is configured.',
-            email: user.email,
-          },
-          { status: 403 },
-        );
-      }
-
-      // Second factor: the correct password alone never mints a session. The
-      // account must also prove it can read its mailbox with a one-time code,
-      // and every attempt re-verifies the password, so a bare code is useless.
-      if (isLoginTwoFactorRequired()) {
-        const code = typeof body.code === 'string' ? body.code.trim() : '';
-
-        if (!code) {
-          const sent = await issueLoginCode(user.id, user.email);
-          if (!sent) {
-            return serverError('تعذر إرسال كود التحقق الآن. حاول مرة أخرى بعد قليل.');
-          }
-          return NextResponse.json({
-            requiresTwoFactor: true,
-            email: user.email,
-            message: 'أرسلنا كود تحقق إلى بريدك الإلكتروني. أدخل الكود لإكمال الدخول.',
-            church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
-          });
-        }
-
-        const validation = await verifyLoginCode(user.id, code);
-        if (!validation.valid) {
-          return NextResponse.json(
-            {
-              error: 'two_factor_invalid',
-              message: validation.message ?? 'كود التحقق غير صحيح',
-              requiresTwoFactor: true,
-              email: user.email,
-            },
-            { status: 403 },
-          );
-        }
+        return unauthorized('بيانات الدخول غير صحيحة');
       }
 
       const { password: _pw, isActive: _active, ...safeUser } = user;

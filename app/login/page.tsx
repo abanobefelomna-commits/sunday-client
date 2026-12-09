@@ -4,10 +4,8 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
-  ApiError,
   clearStoredAuthAsync,
   getStoredUser,
-  isTwoFactorChallenge,
   loginUser,
 } from "../lib/api";
 import { safeNextPath } from "../lib/safe-next";
@@ -17,6 +15,7 @@ import { FloatingLabelInput } from "../components/ui/FloatingInput";
 import { Languages, Lock, User, ArrowLeft, ArrowRight } from "lucide-react";
 import { MotionInView } from "../components/motion";
 import {
+  ChooseChurchCard,
   ChurchContextBar,
   useChurchContext,
 } from "../components/auth/ChurchContextBar";
@@ -61,11 +60,6 @@ function LoginForm() {
 
     try {
       const res = await loginUser(identifier.trim(), password);
-      if (isTwoFactorChallenge(res)) {
-        setError(t("login.failed"));
-        setLoading(false);
-        return;
-      }
 
       const name = res.user.name || t("login.defaultUser");
       setLocale(res.user.locale === "ar" || res.user.locale === "en" ? res.user.locale : locale,
@@ -74,11 +68,7 @@ function LoginForm() {
       window.location.href = nextDestination(searchParams.get("next"));
     } catch (err: unknown) {
       const msg =
-        err instanceof ApiError && err.data.code === "EMAIL_DELIVERY_UNAVAILABLE"
-          ? t("login.emailVerificationUnavailable")
-          : err instanceof Error
-            ? err.message
-            : t("login.failed");
+        err instanceof Error ? err.message : t("login.failed");
       setError(msg);
       toast.error(msg);
       setLoading(false);
@@ -114,6 +104,7 @@ function LoginForm() {
       <MotionInView className="w-full max-w-md z-10 my-auto py-12">
         <div className="auth-card w-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-800/90 rounded-3xl p-7 sm:p-10 shadow-2xl text-center">
           <ChurchContextBar context={church} />
+          {church.state === "none" && <ChooseChurchCard />}
           {/* Logo & Brand Presentation */}
           <div className="mx-auto mb-5 w-fit">
             <div className="relative p-1.5 rounded-2xl bg-gradient-to-tr from-amber-400/25 via-blue-500/25 to-indigo-500/25 shadow-lg shadow-indigo-500/10">

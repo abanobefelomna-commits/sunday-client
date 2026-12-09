@@ -14,6 +14,7 @@ import { useI18n, type AppMessageKey } from "../lib/app-i18n";
 import { FloatingLabelInput } from "../components/ui/FloatingInput";
 import { MotionInView } from "../components/motion";
 import {
+  ChooseChurchCard,
   ChurchContextBar,
   useChurchContext,
 } from "../components/auth/ChurchContextBar";
@@ -87,7 +88,8 @@ export default function RegisterPage() {
   // it. There is deliberately no role selector the client can submit.
   const hasTypedCode = Boolean(churchCode.trim());
   const openJoin = !hasTypedCode;
-  const needsGrade = requestingClassLeadership || !registration || registration.role === "servant";
+  const needsGrade = requestingClassLeadership || registration?.role === "servant";
+  const canRegisterOpen = openJoin && Boolean(church.slug || requestedChurchSlug);
   const roleLabel = registration
     ? t(
         registration.role === "admin"
@@ -193,9 +195,9 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!registration && !requestingClassLeadership) {
-      setError(t("register.registrationCodeRequired"));
-      toast.error(t("register.registrationCodeRequired"));
+    if (!registration && !requestingClassLeadership && !canRegisterOpen) {
+      setError(t("register.chooseChurchFirst"));
+      toast.error(t("register.chooseChurchFirst"));
       return;
     }
     if (!name.trim() || !email.trim() || !phone.trim() || !password) {
@@ -233,24 +235,13 @@ export default function RegisterPage() {
         requestClassLeadership: requestingClassLeadership || undefined,
       });
 
-      // Registration never creates a session before mailbox verification.
-      if (result.requiresEmailVerification) {
-        if (result.verificationEmailSent) {
-          toast.success(t("register.verificationSent"));
-        } else {
-          toast.error(t("register.emailDeliveryUnavailable"));
-        }
-        router.push(
-          withChurchParam(
-            `/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}${result.verificationEmailSent ? "" : "&delivery=unavailable"}`,
-            result.church?.slug || church.slug || churchSlug || requestedChurchSlug || null,
-          ),
-        );
-        return;
-      }
-
-      toast.success(result.message || t("login.welcome", { name: result.user?.name || name.trim() }));
-      router.push("/dashboard");
+      toast.success(result.message || t("login.welcome", { name: result.user.name || name.trim() }));
+      router.push(
+        withChurchParam(
+          "/dashboard",
+          result.church?.slug || church.slug || churchSlug || requestedChurchSlug || null,
+        ),
+      );
     } catch (err: unknown) {
       const msg =
         err instanceof ApiError
@@ -292,6 +283,9 @@ export default function RegisterPage() {
       <MotionInView className="w-full min-w-0 max-w-lg z-10 my-auto py-8">
         <div className="auth-card w-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl border border-slate-200/90 dark:border-slate-800/90 rounded-3xl p-7 sm:p-10 shadow-2xl">
           <ChurchContextBar context={church} />
+          {church.state === "none" && !churchSlug && !requestedChurchSlug && !hasTypedCode ? (
+            <ChooseChurchCard />
+          ) : null}
           <div className="text-start mb-6">
             <div className="flex items-center gap-2 mb-2">
               <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold tracking-wide text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/60 dark:border-indigo-800/60">
@@ -377,8 +371,8 @@ export default function RegisterPage() {
                   className="text-xs font-semibold text-indigo-600 underline dark:text-indigo-300"
                 >
                   {locale === "en"
-                    ? "No code? Register as a Servant and request Class Leader approval."
-                    : "لا تملك رمزاً؟ سجّل كخادم واطلب اعتمادك قائداً للفصل."}
+                    ? "Register as a Servant; request Class Leader approval only if needed."
+                    : "سجّل كخادم عادي؛ يمكنك طلب اعتماد قائد فصل إذا احتجت ذلك."}
                 </button>
               ) : null}
               {churchName && (
@@ -393,7 +387,7 @@ export default function RegisterPage() {
               )}
             </div>
 
-            {registration || requestingClassLeadership ? (
+            {registration || requestingClassLeadership || canRegisterOpen ? (
             <div className="space-y-4">
             <FloatingLabelInput
               id="name"
@@ -422,7 +416,9 @@ export default function RegisterPage() {
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
                   {requestingClassLeadership
                     ? (locale === "en" ? "Church management must approve this request." : "يجب أن تعتمد إدارة الكنيسة هذا الطلب.")
-                    : t("register.roleFromCode")}
+                    : registration
+                      ? t("register.roleFromCode")
+                      : t("register.openJoinRole")}
                 </p>
                 {registration?.className && (
                   <p className="mt-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">

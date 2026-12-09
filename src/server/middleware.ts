@@ -174,8 +174,8 @@ export async function getAuthUser(req: Request): Promise<JwtUserPayload | null> 
     return null;
   }
 
-  // Check the database on each authenticated request so disabled accounts (or
-  // unverified accounts when email verification is active) cannot use old tokens.
+  // Check the database on each authenticated request so disabled accounts
+  // cannot use old tokens.
   const account = await queryOne<{ emailVerified: boolean; isActive: boolean }>(
     `SELECT "emailVerified", "isActive" FROM "users" WHERE "id" = $1 LIMIT 1`,
     [user.sub],

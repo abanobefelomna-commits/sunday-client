@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const read = (path) => readFileSync(resolve(process.cwd(), path), 'utf8');
@@ -10,7 +10,6 @@ const middleware = read('src/server/middleware.ts');
 const servantsRoute = read('app/api/servants/route.ts');
 const servantDetailRoute = read('app/api/servants/[id]/route.ts');
 const registerRoute = read('app/api/auth/register/route.ts');
-const verifyEmailRoute = read('app/api/auth/verify-email/route.ts');
 const resetPasswordRoute = read('app/api/auth/reset-password/route.ts');
 const classDetailRoute = read('app/api/classes/[id]/route.ts');
 const classLeadershipRoute = read('app/api/class-leader-requests/route.ts');
@@ -85,20 +84,22 @@ test('note deletion removes the row from the database', () => {
   assert.doesNotMatch(studentNotes, /UPDATE "student_notes" SET "deletedAt"/);
 });
 
-test('class-leader registration requests require explicit intent and manager approval', () => {
+test('class-leader registration requests require intent and manager approval, not email verification', () => {
   assert.match(registerRoute, /requestClassLeadership/);
   assert.match(registerRoute, /grades.length !== 1/);
   assert.match(registerRoute, /candidates\.length > 1/);
   assert.match(registerRoute, /classLeaderTarget/);
   assert.match(registerRoute, /INSERT INTO "class_leadership_requests"/);
   assert.match(registerRoute, /pendingClassLeaderRequest/);
-  // Verification and login never assign leadership; only the manager approval route does.
+  // Only the manager approval route assigns leadership.
   assert.doesNotMatch(registerRoute, /claimClassLeadership\(/);
-  assert.doesNotMatch(verifyEmailRoute, /claimPendingClassLeadership/);
   assert.doesNotMatch(resetPasswordRoute, /claimPendingClassLeadership/);
-  assert.match(read('app/api/class-leader-requests/route.ts'), /action === 'approve'/);
+  const approvalRoute = read('app/api/class-leader-requests/route.ts');
+  assert.match(approvalRoute, /action === 'approve'/);
+  assert.doesNotMatch(approvalRoute, /emailVerified/);
   assert.match(registerRoute, /rollbackRegistration/);
-  assert.match(verifyEmailRoute, /ledClassIds: access\.ledClassIds \?\? \[\]/);
+  assert.match(registerRoute, /signAccessToken\(payload\)/);
+  assert.equal(existsSync(resolve(process.cwd(), 'app/api/auth/verify-email/route.ts')), false);
 });
 
 test('class updates validate the leader and enforce one class per leader', () => {

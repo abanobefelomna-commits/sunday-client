@@ -12,13 +12,17 @@ const resolver = readFileSync(
   'utf8',
 );
 
-test('ordinary registration requires a resolved code; no-code leadership requests stay unprivileged', () => {
-  assert.match(route, /if \(!rawChurchCode && !leadershipRequestIntent\)/);
+test('open registration without a code creates only a regular servant in a resolved church', () => {
+  assert.doesNotMatch(route, /if \(!rawChurchCode && !leadershipRequestIntent\)/);
   assert.match(route, /hostIdentifiesTenant/);
   assert.match(route, /const authorizedRole = resolvedCode\?\.role \?\? 'servant'/);
   assert.match(route, /requestClassLeadership\?: boolean/);
   assert.match(route, /const pendingClassLeaderRequest = !resolvedCode && leadershipRequestIntent/);
   assert.match(route, /: invitedClassLeader\s*\? 'class_leader'\s*: 'servant'/);
+  assert.match(route, /resolvedCode && Array\.isArray\(grades\)[\s\S]*?: \[\]/);
+  assert.match(route, /signAccessToken\(payload\)/);
+  assert.match(route, /issueRefreshToken\(user\.id\)/);
+  assert.match(route, /VALUES \(uuid_generate_v4\(\), \$1, \$2, false, true/);
   assert.doesNotMatch(route, /submittedRole|body\.servantRole/);
 });
 
@@ -35,7 +39,8 @@ test('class-leader registration requests stay pending until manager approval', (
   );
   assert.doesNotMatch(route, /claimPendingClassLeadership/);
   const approval = readFileSync(new URL('../../app/api/class-leader-requests/route.ts', import.meta.url), 'utf8');
-  assert.match(approval, /u\."emailVerified" = true/);
+  assert.match(approval, /u\."role" = 'servant' AND u\."isActive" = true/);
+  assert.doesNotMatch(approval, /emailVerified/);
   assert.match(approval, /c\."grade"::text <> 'general'/);
   assert.match(approval, /action === 'approve'/);
 });

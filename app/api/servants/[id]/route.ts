@@ -132,6 +132,9 @@ async function PATCHHandler(
 
     const record = await loadServantAccessRecord(id);
     if (!record) return notFound('الخادم غير موجود');
+    if (isPrivilegedServantRole(record.role) && !canManagePrivilegedServants(access)) {
+      return forbidden('غير مسموح بتعديل بيانات المسؤول أو الكاهن');
+    }
     if (!canManageServantRecord(access, record)) {
       return forbidden('غير مسموح بتعديل بيانات هذا الخادم');
     }

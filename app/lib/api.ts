@@ -436,7 +436,6 @@ const PUBLIC_PAGE_PATHS = new Set([
   '/register',
   '/forgot-password',
   '/reset-password',
-  '/verify-email',
   '/verify-otp',
   '/churches',
   '/join',
@@ -510,7 +509,6 @@ const AUTH_NO_REFRESH_ENDPOINTS = new Set([
   '/api/auth/logout',
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
-  '/api/auth/verify-email',
   '/api/auth/church-code',
   '/api/auth/email-delivery-status',
 ]);
@@ -607,23 +605,9 @@ export async function getEmailDeliveryStatus(): Promise<boolean> {
   }
 }
 
-/**
- * A correct password is only the first factor. The server replies with this
- * challenge instead of a session until the emailed code is submitted.
- */
-export interface TwoFactorChallenge {
-  requiresTwoFactor: true;
-  email: string;
-  message?: string;
-  church?: { id: string; slug: string; name: string };
-}
-
-export type LoginResult =
-  | { user: AuthUser; church?: ChurchIdentity }
-  | TwoFactorChallenge;
-
-export function isTwoFactorChallenge(result: LoginResult): result is TwoFactorChallenge {
-  return (result as TwoFactorChallenge).requiresTwoFactor === true;
+export interface LoginResult {
+  user: AuthUser;
+  church?: ChurchIdentity;
 }
 
 export async function loginUser(
@@ -631,7 +615,6 @@ export async function loginUser(
   password: string,
   churchCode?: string,
   churchSlug?: string,
-  code?: string,
 ): Promise<LoginResult> {
   const isEmail = identifier.includes('@');
   const church = churchSlug?.trim().toLowerCase() || undefined;
@@ -642,7 +625,6 @@ export async function loginUser(
   const payload = {
     ...(isEmail ? { email: identifier } : { phone: identifier }),
     password,
-    ...(code?.trim() ? { code: code.trim() } : {}),
     ...(church ? { church } : {}),
     ...(churchCode?.trim() ? { churchCode: churchCode.trim() } : {}),
   };
@@ -655,10 +637,6 @@ export async function loginUser(
     },
   );
 
-  if (isTwoFactorChallenge(data)) {
-    return data;
-  }
-
   setStoredUser(
     data.church ? { ...data.user, church: data.church } : data.user,
   );
@@ -666,11 +644,8 @@ export async function loginUser(
 }
 
 export interface RegistrationResult {
-  requiresEmailVerification: boolean;
-  verificationEmailSent?: boolean;
-  email: string;
   message: string;
-  user?: AuthUser;
+  user: AuthUser;
   church?: ChurchIdentity;
 }
 
@@ -690,88 +665,10 @@ export async function registerUser(payload: {
     body: JSON.stringify(payload),
   });
 
-  if (!result.requiresEmailVerification && result.user) {
-    setStoredUser(
-      result.church ? { ...result.user, church: result.church } : result.user,
-    );
-  }
-
-  return result;
-}
-
-export async function verifyEmail(
-  email: string,
-  code: string,
-  churchSlug?: string,
-): Promise<{ user: AuthUser; church?: ChurchIdentity }> {
-  const data = await request<{ user: AuthUser; church?: ChurchIdentity }>(
-    '/api/auth/verify-email',
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        email,
-        code,
-        ...(churchSlug ? { church: churchSlug } : {}),
-      }),
-    },
-  );
-
   setStoredUser(
-    data.church ? { ...data.user, church: data.church } : data.user,
+    result.church ? { ...result.user, church: result.church } : result.user,
   );
-  return data;
-}
-
-/**
- * Complete a verification link. The token is single-use and is consumed by the
- * server; the church slug only selects the tenant database and is re-resolved
- * against the Host header on the server.
- */
-export type VerifyEmailTokenResult =
-  | {
-      user: AuthUser;
-      church?: ChurchIdentity;
-    }
-  | {
-      success: true;
-      alreadyVerified: true;
-      church?: ChurchIdentity;
-      message: string;
-    };
-
-export async function verifyEmailWithToken(
-  token: string,
-  churchSlug?: string,
-): Promise<VerifyEmailTokenResult> {
-  const data = await request<VerifyEmailTokenResult>('/api/auth/verify-email', {
-    method: 'POST',
-    body: JSON.stringify({
-      token,
-      ...(churchSlug ? { church: churchSlug } : {}),
-    }),
-  });
-
-  if (!('alreadyVerified' in data)) {
-    setStoredUser(
-      data.church ? { ...data.user, church: data.church } : data.user,
-    );
-  }
-
-  return data;
-}
-
-export async function resendVerificationEmail(
-  email: string,
-  churchSlug?: string,
-): Promise<{ success: boolean; message: string }> {
-  return request<{ success: boolean; message: string }>('/api/auth/verify-email', {
-    method: 'POST',
-    body: JSON.stringify({
-      email,
-      action: 'resend',
-      ...(churchSlug ? { church: churchSlug } : {}),
-    }),
-  });
+  return result;
 }
 
 export async function getCurrentUser(): Promise<AuthUser> {

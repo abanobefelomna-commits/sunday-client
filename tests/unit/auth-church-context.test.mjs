@@ -32,7 +32,7 @@ test('registration carries the selected church and never creates a Firebase acco
   const api = read('app/lib/api.ts');
   const start = api.indexOf('export async function registerUser');
   assert.ok(start > -1, 'registerUser must exist');
-  const body = api.slice(start, api.indexOf('export async function verifyEmail', start));
+  const body = api.slice(start, api.indexOf('export async function getCurrentUser', start));
 
   assert.match(body, /churchSlug\?: string/);
   assert.match(body, /churchCode\?: string/);
@@ -44,6 +44,7 @@ test('registration screen preserves the church returned by the server', () => {
   const page = read('app/register/page.tsx');
   assert.match(page, /const church = useChurchContext\(\)/);
   assert.match(page, /<ChurchContextBar context=\{church\} \/>/);
+  assert.match(page, /ChooseChurchCard/);
   assert.match(page, /churchCode: hasTypedCode \? churchCode\.trim\(\) : undefined/);
   assert.match(page, /churchSlug: churchSlug \|\| requestedChurchSlug \|\| church\.slug \|\| undefined/);
   assert.match(page, /result\.church\?\.slug \|\| church\.slug/);
@@ -67,15 +68,11 @@ test('the host/cookie church endpoint exists and exposes only public identity', 
   assert.doesNotMatch(route, /connectionString|encryptedUrl|databaseName|password/i);
 });
 
-test('the verification screen is bound to the link token and its church', () => {
+test('legacy verification links redirect to login', () => {
   const page = read('app/verify-email/page.tsx');
 
-  assert.match(page, /searchParams\.get\("token"\)/);
-  assert.match(page, /searchParams\.get\("church"\)/);
-  assert.match(page, /verifyEmailWithToken\(token, churchParam \?\? church\.slug/);
-  assert.match(page, /verifiedChurchSlug \?\? church\.slug/);
-  // The verified account already knows its church: never ask again.
-  assert.doesNotMatch(page, /ChooseChurchCard/);
+  assert.match(page, /redirect\("\/login"\)/);
+  assert.doesNotMatch(page, /verifyEmail|resendVerificationEmail/);
 });
 
 test('tenant error codes are translated instead of leaking English text', () => {

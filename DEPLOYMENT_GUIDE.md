@@ -34,9 +34,9 @@ The Next.js app hosts the platform API and resolves every tenant request through
 | `PLATFORM_DATABASE_URL` | Dedicated platform database connection string, for example the same Neon endpoint with database `sunday_platform`. Required. |
 | `JWT_SECRET`, `PLATFORM_JWT_SECRET`, `OTP_SECRET` | Strong secrets, at least 32 characters. |
 | `TENANT_SECRET_KEY` | Existing 32-byte base64/hex key that decrypts `tenant_connections.encryptedUrl`. Do not regenerate it for an existing deployment. |
-| `RESEND_API_KEY`, `RESEND_FROM_EMAIL` | Resend integration is kept, but delivery is paused until `EMAIL_DELIVERY_ENABLED=true`. Do not enable it before the official sender domain exists. Keep the API key server-only. |
+| `RESEND_API_KEY`, `RESEND_FROM_EMAIL`, `EMAIL_DELIVERY_ENABLED` | Resend delivery is reserved for password reset and notification email; it is not required for registration or sign-in. Do not enable delivery before the official sender domain exists. Keep the API key server-only. |
 | `NEXT_PUBLIC_PASSWORD_RESET_ENABLED` | Leave unset/`false` while delivery is paused; the UI then shows the temporary-unavailable notice. |
-| `LOGIN_TWO_FACTOR_ENABLED` | Leave unset/`false`. Login is email + password only and the UI has no code step. |
+| `LOGIN_TWO_FACTOR_ENABLED` | No email OTP is used for login; this setting does not affect the current sign-in flow. |
 
 Production never falls back to `DATABASE_URL` for platform queries. If `PLATFORM_DATABASE_URL` is missing, invalid, or resolves to the tenant database, tenant routes fail closed with HTTP 503 `PLATFORM_CONFIGURATION_ERROR` and the runtime log records the configuration error. Never enable `ALLOW_SHARED_PLATFORM_DATABASE` in production.
 

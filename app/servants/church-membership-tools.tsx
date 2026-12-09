@@ -17,7 +17,6 @@ interface LeadershipRequest {
   classId: string;
   className: string;
   requestedAt: string;
-  emailVerified: boolean;
 }
 
 interface ClassOption {
@@ -369,14 +368,9 @@ export default function ChurchMembershipTools() {
                 <div className="min-w-0">
                   <p className="font-semibold">{request.memberName}</p>
                   <p className="text-sm text-slate-500">{request.className}</p>
-                  {!request.emailVerified ? (
-                    <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
-                      {isArabic ? "ينتظر تأكيد البريد الإلكتروني قبل المراجعة." : "Email verification is required before approval."}
-                    </p>
-                  ) : null}
                 </div>
                 <div className="flex gap-2">
-                  <button type="button" className="btn sm" disabled={busy || !request.emailVerified} onClick={() => void decideRequest(request.id, "approve")}>
+                  <button type="button" className="btn sm" disabled={busy} onClick={() => void decideRequest(request.id, "approve")}>
                     <Check className="h-4 w-4" aria-hidden="true" />
                     {isArabic ? "اعتماد" : "Approve"}
                   </button>

@@ -73,10 +73,8 @@ test('the recovery screens carry the church from request to reset', () => {
   assert.match(reset, /requestPasswordReset\(email\.trim\(\)\.toLowerCase\(\), church\.slug \?\? undefined\)/);
   assert.match(reset, /withChurchParam\("\/login", church\.slug\)/);
 
-  const verify = read('app/verify-email/page.tsx');
-  assert.match(verify, /const church = useChurchContext\(\)/);
-  assert.match(verify, /verifyEmail\([\s\S]*church\.slug \?\? churchParam \?\? undefined/);
-  assert.match(verify, /resendVerificationEmail\(normalizedEmail, church\.slug \?\? churchParam \?\? undefined\)/);
+  const legacyVerify = read('app/verify-email/page.tsx');
+  assert.match(legacyVerify, /redirect\("\/login"\)/);
 });
 
 test('a hardened account has no other password sign-in path', () => {

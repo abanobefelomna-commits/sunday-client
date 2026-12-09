@@ -2,22 +2,24 @@ import { NextResponse } from 'next/server';
 import { query, queryOne, transaction } from '@/src/server/db';
 import {
   hashPassword,
+  accessCookie,
+  issueRefreshToken,
   normalizeEmail,
+  refreshCookie,
+  sessionCookie,
+  signAccessToken,
   validatePasswordStrength,
 } from '@/src/server/auth';
 import {
   badRequest,
   conflict,
+  getAccessContext,
   serverError,
 } from '@/src/server/middleware';
 import { syncServantFromUser } from '@/src/server/servants';
 import { ensureDefaultClasses } from '@/src/server/classes';
 import { applyTenantCookie, withResolvedTenant } from '@/src/server/tenant/route';
 import { hostIdentifiesTenant } from '@/src/server/tenant/resolve';
-import {
-  issueEmailVerificationCode,
-  requestOrigin,
-} from '@/src/server/email-verification';
 import {
   hasGlobalEmailMembership,
   removeUserMembership,
@@ -45,8 +47,8 @@ const VALID_GRADES = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'g
 /**
  * Member self-registration.
  *
- * Every member account is stored in the selected church database and remains
- * unable to sign in until its mailbox has been verified.
+ * Every member account is stored in the selected church database and receives
+ * a local session immediately; mailbox verification is not part of sign-in.
  *
  * Privileged roles (admin / priest) require a purpose-specific code issued for
  * the resolved church and managed by the Super Admin.
@@ -114,13 +116,8 @@ export async function POST(req: Request) {
     explicitSlug = resolvedCode.churchSlug;
   }
 
-  if (!rawChurchCode && !leadershipRequestIntent) {
-    return badRequest('استخدم رمز الدعوة الذي أرسله مسؤول الكنيسة.');
-  }
-
   // Without a code the tenant must come from an explicit slug or its verified
-  // church host. This exception is only for a pending leadership request; its
-  // account remains a Servant until an authorized manager approves it.
+  // church host. Open registration always grants only the ordinary servant role.
   if (!rawChurchCode && !explicitSlug) {
     let hostOk = false;
     try {
@@ -172,21 +169,16 @@ export async function POST(req: Request) {
       if (passwordError) return badRequest(passwordError);
 
       // -----------------------------------------------------------------------
-      // Role resolution — always derived on the server from the code
+      // Role resolution — invitations may grant a role; open registration is
+      // always limited to an ordinary servant.
       // -----------------------------------------------------------------------
-      // A client never chooses its role. The resolved registration code decides
-      // whether this account is a servant, a class leader, an administrator, or
-      // a priest. A no-code leadership request is only an intent; the account
-      // remains a Servant until an authorized manager approves it.
+      // A client never chooses its role. A no-code leadership request is only
+      // an intent; the account remains a servant until manager approval.
       const codePurpose = resolvedCode?.purpose ?? null;
       const authorizedRole = resolvedCode?.role ?? 'servant';
       if (resolvedCode && resolvedCode.churchId !== tenant.churchId) {
         return badRequest('رمز الدعوة لا يخص الكنيسة المحددة');
       }
-      if (!resolvedCode && !leadershipRequestIntent) {
-        return badRequest('استخدم رمز الدعوة الذي أرسله مسؤول الكنيسة.');
-      }
-
       const invitedClassLeader = codePurpose === 'class_leader';
       const pendingClassLeaderRequest = !resolvedCode && leadershipRequestIntent;
       const isPrivileged = authorizedRole === 'admin' || authorizedRole === 'priest';
@@ -259,7 +251,9 @@ export async function POST(req: Request) {
           ? [classLeaderTarget.grade]
           : pendingClassLeaderRequest
             ? []
-            : (Array.isArray(grades) ? grades as string[] : []);
+            : resolvedCode && Array.isArray(grades)
+              ? grades as string[]
+              : [];
 
       const [existing, emailTakenGlobally] = await Promise.all([
         queryOne<{ id: string }>(
@@ -314,8 +308,7 @@ export async function POST(req: Request) {
         }
       }
 
-      // The row is stored in this church but stays unverified until the user
-      // proves mailbox ownership. Registration never issues a session.
+      // Email remains unverified. Registration does not mutate that status.
       const user = await queryOne<{
         id: string;
         name: string;
@@ -495,20 +488,39 @@ export async function POST(req: Request) {
       consumedRolePurpose = null;
       consumedJoinCodeId = null;
 
-      const sent = await issueEmailVerificationCode(user.id, user.email, {
-        churchSlug: tenant.slug,
-        origin: requestOrigin(req),
-      });
-      const res = NextResponse.json({
-        requiresEmailVerification: true,
+      const payload = {
+        sub: user.id,
+        role: user.role,
+        name: user.name,
         email: user.email,
-        verificationEmailSent: sent,
-        ...(sent ? {} : { code: 'EMAIL_DELIVERY_UNAVAILABLE' }),
-        message: sent
-          ? 'تم إنشاء الحساب. افتح رسالة البريد لتأكيد الحساب.'
-          : 'Your account was created but remains unverified. Email delivery is unavailable until the official sender domain is configured, so you cannot sign in until verification is completed.',
+        tid: tenant.churchId,
+      };
+      const access = await getAccessContext(payload);
+      const accessToken = await signAccessToken(payload);
+      const refreshToken = await issueRefreshToken(user.id);
+      const res = NextResponse.json({
+        message: 'تم إنشاء الحساب وتسجيل الدخول بنجاح',
+        user: {
+          ...user,
+          servantRole: access.servantRole,
+          servantId: access.servantId,
+          classIds: access.classIds,
+          ledClassIds: access.ledClassIds ?? [],
+          permissions: access.permissions,
+        },
         church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
       });
+
+      const [accessName, accessValue, accessOptions] = accessCookie(accessToken);
+      res.cookies.set(accessName, accessValue, accessOptions);
+      const [refreshName, refreshValue, refreshOptions] = refreshCookie(
+        refreshToken.token,
+        refreshToken.expiresAt,
+      );
+      res.cookies.set(refreshName, refreshValue, refreshOptions);
+      const [sessionName, sessionValue, sessionOptions] = sessionCookie(refreshToken.expiresAt);
+      res.cookies.set(sessionName, sessionValue, sessionOptions);
+
       return applyTenantCookie(res, tenant.slug);
     } catch (error: unknown) {
       await releaseReservedCodes();

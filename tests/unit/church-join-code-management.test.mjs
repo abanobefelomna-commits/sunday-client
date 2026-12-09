@@ -134,17 +134,11 @@ test('registration roles are derived from one centrally resolved code', () => {
   assert.match(registerPage, /requestClassLeadership: requestingClassLeadership \|\| undefined/);
   assert.doesNotMatch(registerPage, /servantRole:/);
   assert.match(registerPage, /registration\.role/);
-  // While verification is paused the server mints a session and the page
-  // enters the app; when verification is active it still routes to the
-  // verification screen first.
-  assert.match(registerPage, /if \(result\.requiresEmailVerification\)/);
-  assert.match(registerPage, /\/verify-email\?email=/);
-  const verificationBranch = registerPage.indexOf('if (result.requiresEmailVerification)');
-  const dashboardRedirect = registerPage.indexOf('router.push("/dashboard")');
-  assert.ok(
-    verificationBranch > -1 && dashboardRedirect > verificationBranch,
-    'the dashboard redirect must stay after the verification branch',
-  );
+  assert.match(registerPage, /canRegisterOpen/);
+  assert.doesNotMatch(registerPage, /requiresEmailVerification|verify-email|verificationSent/);
+  assert.match(registerPage, /withChurchParam\([\s\S]*"\/dashboard"/);
+  assert.match(registration, /signAccessToken\(payload\)/);
+  assert.match(registration, /issueRefreshToken\(user\.id\)/);
 });
 
 test('class leader invitations are single-use, class-scoped, and manager-only', () => {
