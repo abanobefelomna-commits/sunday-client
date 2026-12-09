@@ -102,15 +102,16 @@ test('phone verification is gone and nothing depends on it', () => {
   }
 });
 
-test('class leadership is claimed only after verification when required, or on registration when paused', () => {
+test('class leadership is claimed only after email verification', () => {
   const verifyEmail = read('app/api/auth/verify-email/route.ts');
   assert.match(verifyEmail, /await claimPendingClassLeadership\(activatedUser\.id\)/);
 
   const login = read('app/api/auth/login/route.ts');
-  assert.match(login, /claimPendingClassLeadership\(user\.id\)/);
+  const verificationGate = login.indexOf('emailVerificationAllowsSignIn');
+  const leadershipClaim = login.indexOf('claimPendingClassLeadership(user.id)');
+  assert.ok(verificationGate > -1 && leadershipClaim > verificationGate);
 
   const register = read('app/api/auth/register/route.ts');
-  assert.match(register, /isEmailVerificationRequired\(\)/);
   assert.match(register, /requiresEmailVerification: true/);
-  assert.match(register, /requiresEmailVerification: false/);
+  assert.doesNotMatch(register, /claimPendingClassLeadership|requiresEmailVerification:\s*false|signAccessToken\(/);
 });

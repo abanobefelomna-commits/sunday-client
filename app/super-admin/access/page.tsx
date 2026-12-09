@@ -300,6 +300,12 @@ export default function SuperAdminAccessPage() {
                   )}
                 </button>
               </form>
+              <Link
+                href="/super-admin/setup"
+                className="inline-block mt-5 text-sm font-semibold text-indigo-600 dark:text-indigo-400 hover:underline"
+              >
+                نسيت كلمة المرور؟ استعادة آمنة للحساب
+              </Link>
             </div>
           )}
 

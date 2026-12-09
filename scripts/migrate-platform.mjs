@@ -5,7 +5,7 @@
  * Safety rules:
  * - Requires an explicit PLATFORM_DATABASE_URL. Never falls back to a tenant DB.
  * - Refuses to run when the platform URL resolves to the tenant database.
- * - Skips migrations already recorded in platform_migrations unless --force.
+ * - Skips migrations recorded by either the filename or its canonical name.
  * - Verifies the required platform tables after applying.
  * - `--check` is read-only and exits non-zero when migrations are pending or
  *   when the platform schema is incomplete.
@@ -19,24 +19,7 @@ import { splitStatements } from './lib/sql-split.mjs';
 import { isSamePostgresDatabase, parsePostgresUrl } from './lib/postgres-url.mjs';
 import { REQUIRED_PLATFORM_TABLES } from './lib/platform-schema.mjs';
 
-function loadEnv(file = '.env') {
-  let source;
-  try { source = readFileSync(resolve(process.cwd(), file), 'utf8'); } catch { return; }
-  for (const rawLine of source.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    const match = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
-    if (!match) continue;
-    const [, key, rawValue] = match;
-    if (process.env[key] !== undefined) continue;
-    process.env[key] = (rawValue.startsWith('"') && rawValue.endsWith('"')) || (rawValue.startsWith("'") && rawValue.endsWith("'"))
-      ? rawValue.slice(1, -1) : rawValue;
-  }
-}
-loadEnv();
-
 const checkOnly = process.argv.includes('--check');
-const force = process.argv.includes('--force');
 
 const url = process.env.PLATFORM_DATABASE_URL?.trim();
 if (!url) {
@@ -84,10 +67,12 @@ const historyExists = history?.present === true;
 const applied = new Set();
 if (historyExists) {
   const rows = await sql.query(`SELECT "name" FROM "platform_migrations" ORDER BY "name"`);
-  for (const row of rows) applied.add(row.name);
+  for (const row of rows) applied.add(String(row.name));
 }
 
-const pending = files.filter((file) => force || !applied.has(file));
+const migrationName = (file) => file.replace(/\.sql$/i, '');
+const isApplied = (file) => applied.has(file) || applied.has(migrationName(file));
+const pending = files.filter((file) => !isApplied(file));
 
 async function missingPlatformTables() {
   const present = await sql.query(
@@ -125,7 +110,7 @@ if (!historyExists) {
 }
 
 for (const file of files) {
-  if (!force && applied.has(file)) {
+  if (isApplied(file)) {
     console.log(`Skipping already applied platform/${file}`);
     continue;
   }
@@ -145,8 +130,9 @@ for (const file of files) {
   await sql.query(
     `INSERT INTO "platform_migrations" ("name") VALUES ($1)
      ON CONFLICT ("name") DO UPDATE SET "appliedAt" = now()`,
-    [file],
+    [migrationName(file)],
   );
+  applied.add(migrationName(file));
 }
 
 const missing = await missingPlatformTables();

@@ -21,6 +21,7 @@ import {
   requireSameOrigin,
 } from '@/src/server/security';
 import { emailVerificationAllowsSignIn } from '@/src/server/email-verification';
+import { isEmailDeliveryActive } from '@/src/server/email';
 import { claimPendingClassLeadership } from '@/src/server/class-leader';
 import {
   isLoginTwoFactorRequired,
@@ -155,11 +156,14 @@ export async function POST(req: Request) {
           emailVerified: user.emailVerified,
         })
       ) {
+        const emailDeliveryActive = isEmailDeliveryActive();
         return NextResponse.json(
           {
             error: 'email_not_verified',
-            message:
-              'أكّد بريدك الإلكتروني أولًا، ثم اطلب رمزًا جديدًا من صفحة التأكيد إذا لم يصلك.',
+            code: emailDeliveryActive ? 'EMAIL_NOT_VERIFIED' : 'EMAIL_DELIVERY_UNAVAILABLE',
+            message: emailDeliveryActive
+              ? 'أكّد بريدك الإلكتروني أولًا، ثم اطلب رمزًا جديدًا من صفحة التأكيد إذا لم يصلك.'
+              : 'This account remains unverified. Email delivery is unavailable until the official sender domain is configured.',
             email: user.email,
           },
           { status: 403 },

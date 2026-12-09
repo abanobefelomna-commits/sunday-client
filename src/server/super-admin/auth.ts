@@ -54,7 +54,7 @@ export class SuperAdminError extends Error {
 export const SUPER_ADMIN_ATTEMPT_WINDOW_SECONDS = 15 * 60;
 export const SUPER_ADMIN_MAX_FAILED_ATTEMPTS = 5;
 
-export type SuperAdminAuthAction = 'setup' | 'login';
+export type SuperAdminAuthAction = 'setup' | 'login' | 'recovery';
 
 export async function checkSuperAdminAttemptLimit(
   action: SuperAdminAuthAction,
@@ -209,6 +209,88 @@ export async function authenticateSuperAdminPassword(password: unknown): Promise
   } catch {
     return false;
   }
+}
+
+/**
+ * Consume the trusted-operator-issued, single-use recovery token and change
+ * the singleton account password while revoking every active session.
+ */
+export async function resetSuperAdminPassword(
+  token: unknown,
+  newPassword: unknown,
+): Promise<boolean> {
+  if (
+    typeof token !== 'string' ||
+    !/^[A-Za-z0-9_-]{43}$/.test(token) ||
+    typeof newPassword !== 'string' ||
+    validateSuperAdminPassword(newPassword)
+  ) {
+    return false;
+  }
+
+  const tokenHash = sha256Hex(token);
+  const candidate = await platformQueryOne<{ credentialId: string }>(
+    `SELECT recovery."credentialId"
+     FROM "super_admin_recovery_tokens" AS recovery
+     JOIN "super_admin_credentials" AS credential
+       ON credential."id" = recovery."credentialId"
+     WHERE recovery."tokenHash" = $1
+       AND recovery."consumedAt" IS NULL
+       AND recovery."expiresAt" > now()
+       AND credential."isSingleton" = true
+     LIMIT 1`,
+    [tokenHash],
+  );
+  if (!candidate) return false;
+
+  const passwordHash = await argon2.hash(newPassword, { type: argon2.argon2id });
+  const updated = await platformQuery<{ id: string }>(
+    `WITH claimed AS (
+      UPDATE "super_admin_recovery_tokens" AS recovery
+      SET "consumedAt" = now()
+      FROM "super_admin_credentials" AS credential
+      WHERE recovery."tokenHash" = $1
+        AND recovery."consumedAt" IS NULL
+        AND recovery."expiresAt" > now()
+        AND credential."id" = recovery."credentialId"
+        AND credential."isSingleton" = true
+      RETURNING recovery."credentialId"
+     ),
+     password_changed AS (
+       UPDATE "super_admin_credentials" AS credential
+       SET "passwordHash" = $2, "updatedAt" = now()
+       FROM claimed
+       WHERE credential."id" = claimed."credentialId"
+         AND credential."isSingleton" = true
+       RETURNING credential."id"
+     ),
+     sessions_revoked AS (
+       UPDATE "super_admin_sessions"
+       SET "revokedAt" = now(), "updatedAt" = now()
+       WHERE "revokedAt" IS NULL
+         AND EXISTS (SELECT 1 FROM password_changed)
+       RETURNING "id"
+     )
+     , audit_written AS (
+       INSERT INTO "platform_audit_logs"
+         ("id", "actorId", "actorType", "action", "entityType", "entityId", "ipHash", "before", "after", "createdAt")
+       SELECT uuid_generate_v4(), NULL, 'public', 'super_admin.password_recovered',
+         'super_admin', password_changed."id", NULL, NULL,
+         jsonb_build_object('sessionsRevoked', true), now()
+       FROM password_changed
+       RETURNING "id"
+     )
+     SELECT password_changed."id"
+     FROM password_changed
+     CROSS JOIN (SELECT COUNT(*) FROM sessions_revoked) AS revoked
+     CROSS JOIN (SELECT COUNT(*) FROM audit_written) AS audited`,
+    [tokenHash, passwordHash],
+  );
+
+  const credentialId = updated[0]?.id;
+  if (!credentialId) return false;
+
+  return true;
 }
 
 /** Issue cryptographically signed access token for Super Admin. */

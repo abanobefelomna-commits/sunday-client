@@ -3,7 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { requestPasswordReset, resetPassword } from "../lib/api";
+import { ApiError, getEmailDeliveryStatus, requestPasswordReset, resetPassword } from "../lib/api";
 import {
   PASSWORD_MIN_LENGTH,
   passwordPolicyIssue,
@@ -13,8 +13,6 @@ import { useI18n, type AppMessageKey } from "../lib/app-i18n";
 import { useChurchContext } from "../components/auth/ChurchContextBar";
 import { withChurchParam } from "../lib/church-context";
 
-const PASSWORD_RESET_PAUSED = process.env.NEXT_PUBLIC_PASSWORD_RESET_ENABLED !== "true";
-
 function ResetPasswordForm() {
   const searchParams = useSearchParams();
   const [email, setEmail] = useState(searchParams.get("email") || "");
@@ -23,11 +21,26 @@ function ResetPasswordForm() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
+  const [emailDeliveryAvailable, setEmailDeliveryAvailable] = useState(false);
+  const [checkingEmailDelivery, setCheckingEmailDelivery] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
   const [timer, setTimer] = useState(60);
   const { t } = useI18n();
   const church = useChurchContext();
+
+  useEffect(() => {
+    let active = true;
+    void getEmailDeliveryStatus().then((available) => {
+      if (active) {
+        setEmailDeliveryAvailable(available);
+        setCheckingEmailDelivery(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (timer <= 0) return;
@@ -37,7 +50,7 @@ function ResetPasswordForm() {
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (PASSWORD_RESET_PAUSED) {
+    if (!emailDeliveryAvailable) {
       setError(t("forgot.temporarilyUnavailable"));
       return;
     }
@@ -69,14 +82,20 @@ function ResetPasswordForm() {
       });
       setSuccess(true);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t("reset.changeFailed"));
+      setError(
+        err instanceof ApiError && err.code === "EMAIL_DELIVERY_UNAVAILABLE"
+          ? t("forgot.temporarilyUnavailable")
+          : err instanceof Error
+            ? err.message
+            : t("reset.changeFailed"),
+      );
     } finally {
       setLoading(false);
     }
   };
 
   const handleResend = async () => {
-    if (timer > 0 || resending || !email.trim()) return;
+    if (!emailDeliveryAvailable || timer > 0 || resending || !email.trim()) return;
 
     setResending(true);
     setError(null);
@@ -85,7 +104,13 @@ function ResetPasswordForm() {
       await requestPasswordReset(email.trim().toLowerCase(), church.slug ?? undefined);
       setTimer(60);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t("reset.resendFailed"));
+      setError(
+        err instanceof ApiError && err.code === "EMAIL_DELIVERY_UNAVAILABLE"
+          ? t("forgot.temporarilyUnavailable")
+          : err instanceof Error
+            ? err.message
+            : t("reset.resendFailed"),
+      );
     } finally {
       setResending(false);
     }
@@ -99,9 +124,19 @@ function ResetPasswordForm() {
       <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 mb-2">
         {t("reset.title")}
       </h1>
-      <p className="hint mb-6 text-slate-500">{t("reset.subtitle")}</p>
+      <p className="hint mb-6 text-slate-500">
+        {checkingEmailDelivery
+          ? t("common.loading")
+          : emailDeliveryAvailable
+            ? t("reset.subtitle")
+            : t("forgot.temporarilyUnavailable")}
+      </p>
 
-      {PASSWORD_RESET_PAUSED ? (
+      {checkingEmailDelivery ? (
+        <div className="p-4 rounded-xl text-sm text-slate-500" role="status">
+          {t("common.loading")}
+        </div>
+      ) : !emailDeliveryAvailable ? (
         <div
           className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-200 text-sm font-medium text-center"
           role="status"

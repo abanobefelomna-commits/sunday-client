@@ -1,26 +1,39 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { requestPasswordReset } from "../lib/api";
+import { ApiError, getEmailDeliveryStatus, requestPasswordReset } from "../lib/api";
 import { useI18n } from "../lib/app-i18n";
 import { useChurchContext } from "../components/auth/ChurchContextBar";
 import { withChurchParam } from "../lib/church-context";
 
-const PASSWORD_RESET_PAUSED = process.env.NEXT_PUBLIC_PASSWORD_RESET_ENABLED !== "true";
-
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
+  const [emailDeliveryAvailable, setEmailDeliveryAvailable] = useState(false);
+  const [checkingEmailDelivery, setCheckingEmailDelivery] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
   const { t } = useI18n();
   const church = useChurchContext();
 
+  useEffect(() => {
+    let active = true;
+    void getEmailDeliveryStatus().then((available) => {
+      if (active) {
+        setEmailDeliveryAvailable(available);
+        setCheckingEmailDelivery(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (PASSWORD_RESET_PAUSED) {
+    if (!emailDeliveryAvailable) {
       setError(t("forgot.temporarilyUnavailable"));
       return;
     }
@@ -43,7 +56,13 @@ export default function ForgotPasswordPage() {
         ),
       );
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t("forgot.failed"));
+      setError(
+        err instanceof ApiError && err.code === "EMAIL_DELIVERY_UNAVAILABLE"
+          ? t("forgot.temporarilyUnavailable")
+          : err instanceof Error
+            ? err.message
+            : t("forgot.failed"),
+      );
     } finally {
       setLoading(false);
     }
@@ -65,10 +84,18 @@ export default function ForgotPasswordPage() {
           {t("forgot.title")}
         </h1>
         <p className="hint mb-6 text-slate-500">
-          {PASSWORD_RESET_PAUSED ? t("forgot.temporarilyUnavailable") : t("forgot.subtitle")}
+          {checkingEmailDelivery
+            ? t("common.loading")
+            : emailDeliveryAvailable
+              ? t("forgot.subtitle")
+              : t("forgot.temporarilyUnavailable")}
         </p>
 
-        {PASSWORD_RESET_PAUSED ? (
+        {checkingEmailDelivery ? (
+          <div className="p-4 rounded-xl text-sm text-slate-500" role="status">
+            {t("common.loading")}
+          </div>
+        ) : !emailDeliveryAvailable ? (
           <div
             className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-800 dark:text-amber-200 text-sm font-medium text-center"
             role="status"

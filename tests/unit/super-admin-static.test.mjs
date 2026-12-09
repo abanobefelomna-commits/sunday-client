@@ -12,10 +12,10 @@ const routeFiles = readdirSync(resolve(process.cwd(), 'app/api/super-admin'), {
   .map((entry) => resolve(entry.parentPath, entry.name));
 
 test('every privileged Super Admin route uses the dedicated guard', () => {
-  // `setup`, `login`, `status`, and `logout` are intentionally unauthenticated.
+  // `setup`, `login`, `status`, `logout`, and token-protected `recover` are public.
   // `provision` uses a timing-safe bearer-token guard (PROVISIONING_CRON_SECRET)
   // instead of a session, so it can be called by Vercel Cron without a cookie.
-  const publicRoutes = new Set(['setup', 'login', 'status', 'logout', 'provision']);
+  const publicRoutes = new Set(['setup', 'login', 'status', 'logout', 'provision', 'recover']);
   assert.ok(routeFiles.length >= 8, 'expected all Super Admin route handlers');
 
   for (const file of routeFiles) {
@@ -113,6 +113,43 @@ test('platform migration stores only creation-code hashes and is additive', () =
   assert.match(sql, /ADD COLUMN IF NOT EXISTS "creatorEmail"/);
   assert.doesNotMatch(sql, /DROP\s+(TABLE|COLUMN|CONSTRAINT|INDEX)/i);
   assert.doesNotMatch(sql, /TRUNCATE/i);
+});
+
+test('Super Admin recovery is bound to the existing singleton and a single-use token', () => {
+  const auth = read('src/server/super-admin/auth.ts');
+  const route = read('app/api/super-admin/recover/route.ts');
+  const migration = read('db/platform/012_super_admin_recovery_tokens.sql');
+  const issuer = read('scripts/create-super-admin-recovery.mjs');
+  const page = read('app/super-admin/setup/setup-form.tsx');
+
+  assert.match(auth, /argon2\.hash\(newPassword, \{ type: argon2\.argon2id \}\)/);
+  assert.match(auth, /UPDATE "super_admin_recovery_tokens"[\s\S]*"consumedAt" = now\(\)/);
+  assert.match(auth, /credential\."isSingleton" = true/);
+  assert.match(auth, /UPDATE "super_admin_sessions"[\s\S]*"revokedAt" = now\(\)/);
+  assert.match(route, /requireSameOrigin\(req\)/);
+  assert.match(route, /checkSuperAdminAttemptLimit\('recovery', ip\)/);
+  assert.match(route, /resetSuperAdminPassword\(body\.token, body\.newPassword\)/);
+  assert.doesNotMatch(route, /body\.(?:id|accountId|role|email)/);
+  assert.match(migration, /"credentialId" uuid PRIMARY KEY/);
+  assert.match(migration, /"tokenHash" varchar\(64\) NOT NULL UNIQUE/);
+  assert.match(migration, /"expiresAt" timestamptz NOT NULL/);
+  assert.match(migration, /'recovery'/);
+  assert.match(issuer, /randomBytes\(32\)/);
+  assert.match(issuer, /createHash\('sha256'\)/);
+  assert.match(issuer, /SUPER_ADMIN_RECOVERY_TARGET_DATABASE/);
+  assert.match(issuer, /SUPER_ADMIN_RECOVERY_ENVIRONMENT/);
+  assert.match(issuer, /ISSUE_PRODUCTION_SUPER_ADMIN_RECOVERY_LINK/);
+  assert.match(issuer, /--confirm-authorized-database-recovery/);
+  assert.match(issuer, /recoveryUrl\.hash = token/);
+  assert.match(issuer, /recoveryUrl\.toString\(\)/);
+  assert.doesNotMatch(issuer, /(?:loadEnv|dotenv|readFileSync)\s*\(/);
+  assert.doesNotMatch(issuer, /['"]\.env(?:\.local)?['"]/);
+  assert.match(page, /setToken\(fragment\)/);
+  assert.match(page, /window\.location\.hash/);
+  assert.match(page, /window\.history\.replaceState/);
+  assert.match(page, /Passwords do not match/);
+  assert.match(read('app/super-admin/setup/page.tsx'), /robots: \{ index: false, follow: false \}/);
+  assert.match(read('next.config.ts'), /X-Robots-Tag", value: "noindex, nofollow"/);
 });
 
 test('church registration consumes the code atomically and records the creator', () => {

@@ -13,11 +13,13 @@ test('Resend receives a server-authenticated verification email with a safe HTML
   const previous = {
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL,
+    EMAIL_DELIVERY_ENABLED: process.env.EMAIL_DELIVERY_ENABLED,
   };
   const originalFetch = globalThis.fetch;
   let request;
   process.env.RESEND_API_KEY = 'unit-test-resend-key';
   process.env.RESEND_FROM_EMAIL = 'Sunday School <onboarding@resend.dev>';
+  process.env.EMAIL_DELIVERY_ENABLED = 'true';
   globalThis.fetch = async (input, init) => {
     request = {
       url: String(input),
@@ -58,6 +60,7 @@ test('Resend errors fail closed and missing configuration never makes a request'
   const previous = {
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     RESEND_FROM_EMAIL: process.env.RESEND_FROM_EMAIL,
+    EMAIL_DELIVERY_ENABLED: process.env.EMAIL_DELIVERY_ENABLED,
   };
   const originalFetch = globalThis.fetch;
   const originalError = console.error;
@@ -81,6 +84,11 @@ test('Resend errors fail closed and missing configuration never makes a request'
   try {
     process.env.RESEND_API_KEY = 'unit-test-resend-key';
     process.env.RESEND_FROM_EMAIL = 'onboarding@resend.dev';
+    delete process.env.EMAIL_DELIVERY_ENABLED;
+    assert.equal(await sendOtpEmail('member@example.test', '123456'), false);
+    assert.equal(requestCount, 0);
+
+    process.env.EMAIL_DELIVERY_ENABLED = 'true';
     assert.equal(await sendOtpEmail('member@example.test', '123456'), false);
     assert.equal(requestCount, 1);
     assert.doesNotMatch(loggedErrors.join('\n'), /private provider response|unit-test-resend-key/);

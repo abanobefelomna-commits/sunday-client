@@ -9,9 +9,8 @@ export function isEmailDeliveryConfigured(): boolean {
 }
 
 /**
- * Email delivery via Resend is temporarily paused until an official domain is
- * configured. Setting `EMAIL_DELIVERY_ENABLED=true` re-enables verification
- * emails and password-reset OTPs without changing any auth code.
+ * Email delivery stays disabled until the owner configures a verified sender
+ * domain and explicitly enables delivery in the runtime environment.
  */
 export function isEmailDeliveryActive(): boolean {
   return process.env.EMAIL_DELIVERY_ENABLED === 'true' && isEmailDeliveryConfigured();
@@ -40,8 +39,8 @@ export async function sendOtpEmail(
   const from = process.env.RESEND_FROM_EMAIL?.trim();
   const ttlMinutes = Number(process.env.OTP_TTL_MINUTES || 10);
 
-  if (!apiKey || !from) {
-    console.warn('[EmailService] Resend is not fully configured; no email was sent.');
+  if (!isEmailDeliveryActive() || !apiKey || !from) {
+    console.warn('[EmailService] Email delivery is disabled or not fully configured; no email was sent.');
     return false;
   }
 

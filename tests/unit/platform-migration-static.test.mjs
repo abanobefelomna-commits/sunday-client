@@ -15,6 +15,7 @@ test('platform migration runner never falls back to the tenant database', () => 
   assert.match(source, /--check/);
   assert.match(source, /sql\.transaction/);
   assert.match(source, /REQUIRED_PLATFORM_TABLES/);
+  assert.doesNotMatch(source, /loadEnv\s*\(|dotenv\/config|readFileSync\([^)]*\.env/);
   assert.doesNotMatch(source, /DROP\s+(TABLE|DATABASE|SCHEMA)/i);
   assert.doesNotMatch(source, /TRUNCATE/i);
   assert.doesNotMatch(source, /createParentIfNotExists/i);
@@ -25,7 +26,29 @@ test('platform migration runner is idempotent through recorded history', () => {
 
   assert.match(source, /platform_migrations/);
   assert.match(source, /ON CONFLICT \("name"\) DO UPDATE/);
+  assert.match(source, /const migrationName = \(file\) => file\.replace\(\/\\\.sql\$\/i, ''\)/);
+  assert.match(source, /const isApplied = \(file\) => applied\.has\(file\) \|\| applied\.has\(migrationName\(file\)\)/);
+  assert.doesNotMatch(source, /process\.argv\.includes\('\-\-force'\)/);
   assert.match(source, /Skipping already applied platform/);
+});
+
+test('existing tenant migration runner verifies identity and history before migration 020', () => {
+  const source = read('scripts/migrate-tenant.mjs');
+  const migration = read('db/tenant/020_class_leader_approval.sql');
+  const bundle = read('src/server/tenant/schema.generated.ts');
+
+  assert.match(source, /TENANT_DATABASE_URL/);
+  assert.doesNotMatch(source, /loadEnv\s*\(|dotenv\/config|readFileSync\([^)]*\.env/);
+  assert.match(source, /--church-id/);
+  assert.match(source, /--slug/);
+  assert.match(source, /version >= 3 && version <= 19/);
+  assert.match(source, /020_class_leader_approval/);
+  assert.match(source, /--backup-reference/);
+  assert.match(source, /--confirm-tenant-migration/);
+  assert.match(source, /sql\.transaction/);
+  assert.doesNotMatch(source, /DROP\s+(TABLE|DATABASE|SCHEMA)|TRUNCATE|DELETE\s+FROM/i);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS "class_leadership_requests"/);
+  assert.match(bundle, /"name": "020_class_leader_approval\.sql"/);
 });
 
 test('platform preflight is read-only', () => {
@@ -40,6 +63,11 @@ test('platform preflight is read-only', () => {
   assert.match(source, /tenant_identity/);
   assert.match(source, /fingerprintConnectionUrl/);
   assert.match(source, /--deep/);
+  assert.doesNotMatch(source, /loadEnv\s*\(|dotenv\/config|readFileSync\([^)]*\.env/);
+  assert.match(source, /EMAIL_DELIVERY_ENABLED/);
+  assert.match(source, /Outbound email delivery remains disabled/);
+  assert.match(source, /020_class_leader_approval/);
+  assert.match(source, /migration history through 019 is incomplete/);
 });
 
 test('the platform schema inventory covers the registry tables', () => {

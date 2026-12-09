@@ -2,29 +2,21 @@ import { NextResponse } from 'next/server';
 import { query, queryOne } from '@/src/server/db';
 import { platformQueryOne } from '@/src/server/platform/db';
 import {
-  accessCookie,
   hashPassword,
-  issueRefreshToken,
   normalizeEmail,
-  refreshCookie,
-  sessionCookie,
-  signAccessToken,
   validatePasswordStrength,
 } from '@/src/server/auth';
 import {
   badRequest,
   conflict,
-  getAccessContext,
   serverError,
 } from '@/src/server/middleware';
 import { syncServantFromUser } from '@/src/server/servants';
-import { claimPendingClassLeadership } from '@/src/server/class-leader';
 import { ensureDefaultClasses } from '@/src/server/classes';
 import { applyTenantCookie, withResolvedTenant } from '@/src/server/tenant/route';
 import { hostIdentifiesTenant } from '@/src/server/tenant/resolve';
 import {
   issueEmailVerificationCode,
-  isEmailVerificationRequired,
   requestOrigin,
 } from '@/src/server/email-verification';
 import {
@@ -468,67 +460,20 @@ export async function POST(req: Request) {
       consumedRolePurpose = null;
       consumedJoinCodeId = null;
 
-      if (isEmailVerificationRequired()) {
-        const sent = await issueEmailVerificationCode(user.id, user.email, {
-          churchSlug: tenant.slug,
-          origin: requestOrigin(req),
-        });
-        const res = NextResponse.json({
-          requiresEmailVerification: true,
-          email: user.email,
-          verificationEmailSent: sent,
-          message: sent
-            ? 'تم إنشاء الحساب. افتح رسالة البريد لتأكيد الحساب.'
-            : 'تم حفظ الحساب، لكن تعذر إرسال رسالة التحقق الآن. يمكنك طلب إرسالها مرة أخرى.',
-          church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
-        });
-        return applyTenantCookie(res, tenant.slug);
-      }
-
-      try {
-        await claimPendingClassLeadership(user.id);
-      } catch (claimError) {
-        console.warn('[register] leadership claim skipped:', claimError);
-      }
-
-      const payload = {
-        sub: user.id,
-        role: user.role,
-        name: user.name,
-        email: user.email,
-        tid: tenant.churchId,
-      };
-      const access = await getAccessContext(payload);
-      const accessToken = await signAccessToken(payload);
-      const refreshToken = await issueRefreshToken(user.id);
-
+      const sent = await issueEmailVerificationCode(user.id, user.email, {
+        churchSlug: tenant.slug,
+        origin: requestOrigin(req),
+      });
       const res = NextResponse.json({
-        requiresEmailVerification: false,
+        requiresEmailVerification: true,
         email: user.email,
-        message: 'تم إنشاء الحساب وتسجيل الدخول بنجاح.',
-        user: {
-          ...user,
-          servantRole: access.servantRole,
-          servantId: access.servantId,
-          classIds: access.classIds,
-          ledClassIds: access.ledClassIds ?? [],
-          permissions: access.permissions,
-        },
+        verificationEmailSent: sent,
+        ...(sent ? {} : { code: 'EMAIL_DELIVERY_UNAVAILABLE' }),
+        message: sent
+          ? 'تم إنشاء الحساب. افتح رسالة البريد لتأكيد الحساب.'
+          : 'Your account was created but remains unverified. Email delivery is unavailable until the official sender domain is configured, so you cannot sign in until verification is completed.',
         church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
       });
-
-      const [accessName, accessValue, accessOptions] = accessCookie(accessToken);
-      res.cookies.set(accessName, accessValue, accessOptions);
-
-      const [refreshName, refreshVal, refreshOpts] = refreshCookie(
-        refreshToken.token,
-        refreshToken.expiresAt,
-      );
-      res.cookies.set(refreshName, refreshVal, refreshOpts);
-
-      const [sessionName, sessionValue, sessionOptions] = sessionCookie(refreshToken.expiresAt);
-      res.cookies.set(sessionName, sessionValue, sessionOptions);
-
       return applyTenantCookie(res, tenant.slug);
     } catch (error: unknown) {
       await releaseReservedCodes();

@@ -501,6 +501,7 @@ const AUTH_NO_REFRESH_ENDPOINTS = new Set([
   '/api/auth/reset-password',
   '/api/auth/verify-email',
   '/api/auth/church-code',
+  '/api/auth/email-delivery-status',
 ]);
 
 async function request<T>(
@@ -581,6 +582,19 @@ async function request<T>(
 }
 
 // ======================== AUTH ========================
+
+/** Read the runtime email availability flag without exposing provider settings. */
+export async function getEmailDeliveryStatus(): Promise<boolean> {
+  try {
+    const result = await request<{ available?: boolean }>(
+      '/api/auth/email-delivery-status',
+      { cache: 'no-store' },
+    );
+    return result.available === true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * A correct password is only the first factor. The server replies with this

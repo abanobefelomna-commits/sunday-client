@@ -199,16 +199,16 @@ export default function RegisterPage() {
         churchSlug: churchSlug || requestedChurchSlug || church.slug || undefined,
       });
 
-      // When email verification is active, route to the verification page.
+      // Registration never creates a session before mailbox verification.
       if (result.requiresEmailVerification) {
         if (result.verificationEmailSent) {
           toast.success(t("register.verificationSent"));
         } else {
-          toast.error(result.message);
+          toast.error(t("register.emailDeliveryUnavailable"));
         }
         router.push(
           withChurchParam(
-            `/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}`,
+            `/verify-email?email=${encodeURIComponent(email.trim().toLowerCase())}${result.verificationEmailSent ? "" : "&delivery=unavailable"}`,
             result.church?.slug || church.slug || churchSlug || requestedChurchSlug || null,
           ),
         );
