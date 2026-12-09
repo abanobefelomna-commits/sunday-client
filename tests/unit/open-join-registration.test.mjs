@@ -26,11 +26,17 @@ test('class-leader registration requests stay pending until manager approval', (
   assert.match(route, /if \(!leadershipRequest\) \{\s+throw new Error/);
   assert.match(
     route,
+    /INSERT INTO "class_leadership_requests"[\s\S]*?RETURNING "id"/,
+  );
+  assert.match(route, /grades\[0\] === 'general'/);
+  assert.match(
+    route,
     /class leadership request creation failed:[\s\S]*?await rollbackRegistration\(\);[\s\S]*?await releaseReservedCodes\(\);[\s\S]*?return serverError\('تعذر تسجيل طلب قيادة الفصل/,
   );
   assert.doesNotMatch(route, /claimPendingClassLeadership/);
   const approval = readFileSync(new URL('../../app/api/class-leader-requests/route.ts', import.meta.url), 'utf8');
   assert.match(approval, /u\."emailVerified" = true/);
+  assert.match(approval, /c\."grade"::text <> 'general'/);
   assert.match(approval, /action === 'approve'/);
 });
 

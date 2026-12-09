@@ -33,10 +33,10 @@ async function precacheShell() {
   if (!offlineResponse.ok) {
     throw new Error("Unable to install the offline shell.");
   }
+  const html = IS_PRODUCTION ? await offlineResponse.clone().text() : "";
   await cache.put(OFFLINE_URL, offlineResponse);
 
   if (IS_PRODUCTION) {
-    const html = await offlineResponse.clone().text();
     const paths = [...html.matchAll(/(?:src|href)=["']([^"']*\/_next\/static\/[^"']+)["']/g)]
       .map((match) => match[1])
       .map((rawPath) => new URL(rawPath, self.location.origin))

@@ -293,7 +293,17 @@ export function getStoredUser(): AuthUser | null {
   localStorage.removeItem('ss_token');
   try {
     const raw = localStorage.getItem('ss_user');
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthUser & {
+      user?: AuthUser;
+      church?: ChurchIdentity;
+    };
+    if (parsed.user && typeof parsed.user === 'object') {
+      return parsed.church
+        ? { ...parsed.user, church: parsed.church }
+        : parsed.user;
+    }
+    return parsed;
   } catch {
     return null;
   }

@@ -2,11 +2,13 @@ import { expect, test, type BrowserContext } from "@playwright/test";
 import {
   ANALYTICS,
   BASE_URL,
+  CHURCH,
   LOCALE_COOKIE,
   REFRESHED_TOKEN,
   SESSION_COOKIE,
   STORAGE_KEY,
   TOKEN,
+  USER,
   installApiMocks,
   sampleMotion,
   seedLocalAuth,
@@ -138,6 +140,7 @@ test.describe("auth-aware routing", () => {
 
   test("authenticated visitors skip the landing, login, and register pages", async ({ page, context }) => {
     await seedSession(context);
+    await context.addCookies([{ name: LOCALE_COOKIE, value: "ar", url: BASE_URL }]);
 
     for (const path of ["/", "/login", "/register"]) {
       await page.goto(path);
@@ -203,7 +206,10 @@ test.describe("auth-aware routing", () => {
   });
 
   test("a single refresh rotates the access token and retries the request", async ({ page, context }) => {
+    await page.unroute("**/api/**");
     let analyticsCalls = 0;
+    let refreshCalls = 0;
+    const refreshedUser = { ...USER, name: "Mina Samy (Refreshed)" };
     await page.route("**/api/analytics/overview*", async (route) => {
       analyticsCalls += 1;
       if (analyticsCalls === 1) {
@@ -220,6 +226,14 @@ test.describe("auth-aware routing", () => {
         body: JSON.stringify(ANALYTICS),
       });
     });
+    await page.route("**/api/auth/refresh", async (route) => {
+      refreshCalls += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ user: refreshedUser, church: CHURCH }),
+      });
+    });
 
     await seedSession(context);
     await context.addCookies([{ name: LOCALE_COOKIE, value: "en", url: BASE_URL }]);
@@ -228,10 +242,12 @@ test.describe("auth-aware routing", () => {
     await page.goto("/dashboard");
     await expect(page.getByText("Your ministry space")).toBeVisible();
 
-    await expect
-      .poll(() => page.evaluate(() => window.localStorage.getItem("ss_token")))
-      .toBe(REFRESHED_TOKEN);
+    await expect.poll(() => refreshCalls).toBe(1);
     expect(analyticsCalls).toBeGreaterThanOrEqual(2);
+    await expect
+      .poll(() => page.evaluate(() => window.localStorage.getItem("ss_user")))
+      .toContain(refreshedUser.name);
+    expect(await page.evaluate(() => window.localStorage.getItem("ss_token"))).toBeNull();
     await expect(page).toHaveURL(/\/dashboard$/);
 
     // Sanity check: the harness really started with the original token.

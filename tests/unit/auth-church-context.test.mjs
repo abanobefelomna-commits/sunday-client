@@ -85,3 +85,12 @@ test('tenant error codes are translated instead of leaking English text', () => 
   assert.match(api, /TENANT_MISMATCH:/);
   assert.match(api, /PLATFORM_UNAVAILABLE:/);
 });
+
+test('stored identity cache normalizes login refresh envelopes', () => {
+  const api = read('app/lib/api.ts');
+  const start = api.indexOf('export function getStoredUser');
+  assert.ok(start > -1, 'getStoredUser must exist');
+  const body = api.slice(start, api.indexOf('export function setStoredUser', start));
+  assert.match(body, /parsed\.user && typeof parsed\.user === 'object'/);
+  assert.match(body, /church: parsed\.church/);
+});

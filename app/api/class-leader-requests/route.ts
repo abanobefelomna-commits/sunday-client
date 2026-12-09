@@ -109,7 +109,7 @@ async function POSTHandler(req: Request) {
            JOIN "servants" s ON s."id" = r."servantId"
            JOIN "users" u ON u."id" = r."userId"
            WHERE r."id" = $1 AND r."status" = 'pending'
-             AND c."churchId" = $2 AND c."deletedAt" IS NULL
+             AND c."churchId" = $2 AND c."deletedAt" IS NULL AND c."isActive" = true AND c."grade"::text <> 'general'
              AND u."role" = 'servant' AND u."isActive" = true AND u."emailVerified" = true
              AND s."role" NOT IN ('مسؤول', 'أب كاهن')
            FOR UPDATE OF r, c, s
@@ -189,11 +189,12 @@ async function POSTHandler(req: Request) {
          JOIN "classes" c ON c."id" = sc."classesId"
          LEFT JOIN "users" u ON u."id" = s."userId"
          WHERE s."id" = $1 AND c."id" = $2 AND c."churchId" = $3
-           AND c."deletedAt" IS NULL
+           AND c."deletedAt" IS NULL AND c."isActive" = true
+           AND ($4 <> 'promote' OR c."grade"::text <> 'general')
            AND (u."role" IS NULL OR u."role" = 'servant')
            AND s."role" NOT IN ('مسؤول', 'أب كاهن')
          LIMIT 1`,
-        [body.servantId, body.classId, churchId],
+        [body.servantId, body.classId, churchId, action],
       );
       if (!target) return notFound('الخادم أو الفصل غير موجود');
 

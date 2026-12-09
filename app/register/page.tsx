@@ -371,6 +371,7 @@ export default function RegisterPage() {
                   type="button"
                   onClick={() => {
                     setRequestingClassLeadership(true);
+                    if (grade === "general") setGrade("first");
                     setError(null);
                   }}
                   className="text-xs font-semibold text-indigo-600 underline dark:text-indigo-300"
@@ -442,7 +443,9 @@ export default function RegisterPage() {
                     disabled={loading}
                     className="h-12 rounded-xl border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60"
                   >
-                    {GRADE_OPTIONS.map((option) => (
+                    {GRADE_OPTIONS.filter(
+                      (option) => !requestingClassLeadership || option.value !== "general",
+                    ).map((option) => (
                       <option key={option.value} value={option.value}>
                         {t(option.key)}
                       </option>

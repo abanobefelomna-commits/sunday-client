@@ -232,14 +232,14 @@ export async function POST(req: Request) {
         }
         classLeaderTarget = invitedClass;
       } else if (pendingClassLeaderRequest) {
-        if (!Array.isArray(grades) || grades.length !== 1) {
+        if (!Array.isArray(grades) || grades.length !== 1 || typeof grades[0] !== 'string' || !VALID_GRADES.includes(grades[0]) || grades[0] === 'general') {
           return badRequest('اختر فصلًا واحدًا لقيادته');
         }
         await ensureDefaultClasses();
         const candidates = await query<{ id: string; name: string; grade: string }>(
           `SELECT "id", "name", "grade"::text AS "grade"
            FROM "classes"
-           WHERE "churchId" = $2 AND "grade"::text = $1 AND "deletedAt" IS NULL
+           WHERE "churchId" = $2 AND "grade"::text = $1 AND "deletedAt" IS NULL AND "isActive" = true
            ORDER BY "createdAt" ASC, "id" ASC
            LIMIT 2`,
           [grades[0], tenant.churchId],
@@ -432,7 +432,8 @@ export async function POST(req: Request) {
             `INSERT INTO "class_leadership_requests"
                ("id", "userId", "servantId", "classId", "status", "requestedAt")
              VALUES (uuid_generate_v4(), $1, $2, $3, 'pending', now())
-             ON CONFLICT ("userId", "classId") WHERE "status" = 'pending' DO NOTHING`,
+             ON CONFLICT ("userId", "classId") WHERE "status" = 'pending' DO NOTHING
+             RETURNING "id"`,
             [user.id, servantRecord.id, classLeaderTarget.id],
           );
           if (!leadershipRequest) {

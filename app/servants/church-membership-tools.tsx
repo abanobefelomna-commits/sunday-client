@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Check, Copy, KeyRound, RefreshCw, Trash2, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { useI18n } from "../lib/app-i18n";
+import { invalidateDataCache } from "../lib/data-cache";
 
 interface MembershipCode {
   code: string | null;
@@ -140,7 +141,7 @@ export default function ChurchMembershipTools() {
 
   async function revokeCode() {
     if (!window.confirm(isArabic
-      ? "Ø³ÙŠØªÙˆÙ‚Ù Ø§Ù„ÙƒÙˆØ¯ Ø¹Ù† Ø§Ù„Ø¹Ù…Ù„ ÙÙŠ ØªØ³Ø¬ÙŠÙ„Ø§Øª Ø¬Ø¯ÙŠØ¯Ø©. Ù„Ù† ÙŠØªØ£Ø«Ø± Ø§Ù„Ø£Ø¹Ø¶Ø§Ø¡ Ø§Ù„Ø­Ø§Ù„ÙŠÙˆÙ†. Ù‡Ù„ ØªØ±ÙŠØ¯ Ø§Ù„Ù…ØªØ§Ø¨Ø¹Ø©ØŸ"
+      ? "سيتوقف الكود عن العمل في تسجيلات جديدة. لن يتأثر الأعضاء الحاليون. هل تريد المتابعة؟"
       : "Revoke this code? It will stop new registrations, and existing members will remain unchanged.")) return;
     setBusy(true);
     try {
@@ -148,7 +149,7 @@ export default function ChurchMembershipTools() {
       const result = await response.json() as { message?: string };
       if (!response.ok) throw new Error(result.message || "Unable to revoke the code.");
       setCode(null);
-      toast.success(isArabic ? "ØªÙ… Ø¥Ø¨Ø·Ø§Ù„ Ø§Ù„ÙƒÙˆØ¯." : "Membership code revoked.");
+      toast.success(isArabic ? "تم إبطال الكود." : "Membership code revoked.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to revoke the code.");
     } finally {
@@ -282,6 +283,9 @@ export default function ChurchMembershipTools() {
       const result = await response.json() as { message?: string };
       if (!response.ok) throw new Error(result.message || "Unable to update the request.");
       await loadRequests();
+      if (action === "approve") {
+        void invalidateDataCache({ types: ["servants", "classes"], tags: ["servants", "classes"] });
+      }
       toast.success(action === "approve"
         ? (isArabic ? "تم اعتماد الطلب." : "Request approved.")
         : (isArabic ? "تم رفض الطلب." : "Request rejected."));
@@ -311,7 +315,7 @@ export default function ChurchMembershipTools() {
             : "This shared code works until it expires or is rotated. Rotation does not affect current members."}
         </p>
         <label htmlFor="membership-code-expiry" className="mb-3 flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-          {isArabic ? "ØµÙ„Ø§Ø­ÙŠØ© Ø§Ù„ÙƒÙˆØ¯ (Ø³Ø§Ø¹Ø§Øª)" : "Code expiry (hours)"}
+          {isArabic ? "صلاحية الكود (ساعات)" : "Code expiry (hours)"}
           <input
             id="membership-code-expiry"
             type="number"
@@ -346,7 +350,7 @@ export default function ChurchMembershipTools() {
         {code?.code ? (
           <button type="button" className="btn ghost sm mt-3 text-red-600 dark:text-red-400" onClick={() => void revokeCode()} disabled={busy}>
             <Trash2 className="h-4 w-4" aria-hidden="true" />
-            {isArabic ? "Ø¥Ø¨Ø·Ø§Ù„ Ø§Ù„ÙƒÙˆØ¯" : "Revoke code"}
+            {isArabic ? "إبطال الكود" : "Revoke code"}
           </button>
         ) : null}
       </article>

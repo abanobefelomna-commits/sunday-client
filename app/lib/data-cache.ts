@@ -256,8 +256,9 @@ async function persistEntry(
   if (!row) return;
   try {
     await withIdbTimeout(putCachedQueryEntry(row));
-  } catch {
+  } catch (error) {
     // The API result remains usable if browser storage is unavailable or full.
+    console.warn("[data-cache] IndexedDB snapshot write failed", error);
   }
 }
 

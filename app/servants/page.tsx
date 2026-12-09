@@ -653,7 +653,7 @@ export default function ServantsPage() {
                         <Pencil className="h-4 w-4" aria-hidden="true" />
                       </button>
                     )}
-                    {isAdminOrPriest && s.id !== currentUser?.servantId && s.classes?.length ? (
+                    {isAdminOrPriest && s.id !== currentUser?.servantId && !["مسؤول", "أب كاهن"].includes(s.role) && s.classes?.length ? (
                       <details className="relative">
                         <summary
                           className="ib cursor-pointer list-none text-lg font-black"
@@ -673,17 +673,19 @@ export default function ServantsPage() {
                                 <p className="px-3 py-1 text-[11px] font-bold text-slate-500 dark:text-slate-400">
                                   {memberClass.name} — {isClassLeader ? "قائد فصل" : "خادم"}
                                 </p>
-                                <button
-                                  type="button"
-                                  className="block w-full rounded-lg px-3 py-2 text-start text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                                  onClick={(event) => {
-                                    const menu = event.currentTarget.closest("details");
-                                    if (menu instanceof HTMLDetailsElement) menu.open = false;
-                                    openMemberAction(s, memberClass, isClassLeader ? "demote" : "promote");
-                                  }}
-                                >
-                                  {isClassLeader ? "إلغاء صفة قائد الفصل" : "ترقية إلى قائد فصل"}
-                                </button>
+                                {memberClass.grade !== "general" ? (
+                                  <button
+                                    type="button"
+                                    className="block w-full rounded-lg px-3 py-2 text-start text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                                    onClick={(event) => {
+                                      const menu = event.currentTarget.closest("details");
+                                      if (menu instanceof HTMLDetailsElement) menu.open = false;
+                                      openMemberAction(s, memberClass, isClassLeader ? "demote" : "promote");
+                                    }}
+                                  >
+                                    {isClassLeader ? "إلغاء صفة قائد الفصل" : "ترقية إلى قائد فصل"}
+                                  </button>
+                                ) : null}
                                 {!isClassLeader ? (
                                   <button
                                     type="button"
