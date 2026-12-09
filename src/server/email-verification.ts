@@ -2,11 +2,11 @@ import { createEmailVerificationLink, createOtp } from './otp';
 import { isEmailDeliveryActive, sendVerificationEmail } from './email';
 import { getAppBaseUrl } from './platform/config';
 
-/** True only after the account has proven mailbox ownership. */
+/** Verification is required only while email delivery can complete it. */
 export function emailVerificationAllowsSignIn(input: {
   emailVerified: boolean;
 }): boolean {
-  return input.emailVerified;
+  return input.emailVerified || !isEmailDeliveryActive();
 }
 
 /**

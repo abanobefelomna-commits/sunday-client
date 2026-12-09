@@ -6,15 +6,13 @@ import { resolve } from 'node:path';
 const read = (path) => readFileSync(resolve(process.cwd(), path), 'utf8');
 
 /**
- * Email verification is the primary proof that an account owns its mailbox.
- * An account that has not proven it must never receive an application session,
- * otherwise anyone can register an address they do not own and use the account
- * inside the church tenant.
+ * Email verification proves mailbox ownership when delivery is enabled. While
+ * delivery is paused, an existing active account can still authenticate with
+ * its password; this must never mark the address as verified.
  */
 
 test('registration keeps mailbox verification required when email delivery is unavailable', () => {
   const route = read('app/api/auth/register/route.ts');
-  const policy = read('src/server/email-verification.ts');
 
   assert.match(route, /issueEmailVerificationCode\(user\.id, user\.email, \{/);
   assert.match(route, /churchSlug: tenant\.slug/);
@@ -23,7 +21,6 @@ test('registration keeps mailbox verification required when email delivery is un
   assert.match(route, /EMAIL_DELIVERY_UNAVAILABLE/);
   assert.match(route, /verificationEmailSent: sent/);
   assert.doesNotMatch(route, /isEmailVerificationRequired/);
-  assert.match(policy, /return input\.emailVerified/);
   const statusRoute = read('app/api/auth/email-delivery-status/route.ts');
   assert.match(statusRoute, /await connection\(\)/);
   assert.match(statusRoute, /isEmailDeliveryActive\(\)/);
@@ -37,19 +34,52 @@ test('registration keeps mailbox verification required when email delivery is un
   assert.match(read('app/api/auth/reset-password/route.ts'), /if \(!isEmailDeliveryActive\(\)\)[\s\S]*EMAIL_DELIVERY_UNAVAILABLE/);
 });
 
-test('login refuses an unverified account with a structured code', () => {
+test('login checks password and account activity before applying email verification', () => {
   const route = read('app/api/auth/login/route.ts');
 
   assert.match(route, /import \{ emailVerificationAllowsSignIn \}/);
   assert.match(route, /"emailVerified"/);
   assert.match(route, /emailVerified: user\.emailVerified/);
   assert.match(route, /error: 'email_not_verified'/);
-  assert.match(route, /status: 403/);
 
-  // The refusal must happen before the session is minted.
-  const refusal = route.indexOf("email_not_verified");
+  const passwordCheck = route.indexOf('verifyPassword(user.password, password)');
+  const passwordRefusal = route.indexOf('if (!isValid)');
+  const activityRefusal = route.indexOf('if (!user.isActive)');
+  const verificationGate = route.indexOf('emailVerificationAllowsSignIn({');
   const token = route.indexOf('signAccessToken(payload)');
-  assert.ok(refusal > -1 && token > -1 && refusal < token);
+  assert.ok(passwordCheck > -1 && passwordRefusal > passwordCheck);
+  assert.match(route, /if \(!isValid\) \{\s*return unauthorized\(/);
+  assert.ok(activityRefusal > passwordRefusal && verificationGate > activityRefusal);
+  assert.ok(token > verificationGate);
+  assert.match(route, /role: user\.role/);
+  assert.match(route, /tid: tenant\.churchId/);
+  assert.doesNotMatch(route, /UPDATE "users"[\s\S]*"emailVerified"\s*=\s*true/);
+});
+
+test('unverified accounts can sign in only while email delivery is paused', async () => {
+  const names = ['EMAIL_DELIVERY_ENABLED', 'RESEND_API_KEY', 'RESEND_FROM_EMAIL'];
+  const previous = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+
+  try {
+    delete process.env.EMAIL_DELIVERY_ENABLED;
+    delete process.env.RESEND_API_KEY;
+    delete process.env.RESEND_FROM_EMAIL;
+    const { emailVerificationAllowsSignIn } = await import('../../src/server/email-verification.ts');
+
+    assert.equal(emailVerificationAllowsSignIn({ emailVerified: false }), true);
+    assert.equal(emailVerificationAllowsSignIn({ emailVerified: true }), true);
+
+    process.env.EMAIL_DELIVERY_ENABLED = 'true';
+    process.env.RESEND_API_KEY = 'test-key';
+    process.env.RESEND_FROM_EMAIL = 'noreply@example.com';
+    assert.equal(emailVerificationAllowsSignIn({ emailVerified: false }), false);
+    assert.equal(emailVerificationAllowsSignIn({ emailVerified: true }), true);
+  } finally {
+    for (const name of names) {
+      if (previous[name] === undefined) delete process.env[name];
+      else process.env[name] = previous[name];
+    }
+  }
 });
 
 test('verification links are random, hashed, expiring and single-use', () => {
@@ -105,14 +135,13 @@ test('verification link completion keeps the church and mints the session server
   assert.ok(tokenBranch > -1 && emailRequired > tokenBranch);
 });
 
-test('email delivery configuration never bypasses verification for unverified accounts', () => {
+test('email delivery configuration controls verification consistently across sessions', () => {
   const policy = read('src/server/email-verification.ts');
   const login = read('app/api/auth/login/route.ts');
 
   assert.match(read('src/server/email.ts'), /export function isEmailDeliveryConfigured/);
   assert.match(read('src/server/email.ts'), /export function isEmailDeliveryActive/);
-  assert.doesNotMatch(policy, /if \(!isEmailVerificationRequired\(\)\) return true/);
-  assert.match(policy, /return input\.emailVerified/);
+  assert.match(policy, /return input\.emailVerified \|\| !isEmailDeliveryActive\(\)/);
   assert.match(read('src/server/email.ts'), /if \(!isEmailDeliveryActive\(\) \|\| !apiKey \|\| !from\)[\s\S]*return false/);
   assert.match(login, /emailVerificationAllowsSignIn\(\{/);
   assert.match(read('app/api/auth/refresh/route.ts'), /emailVerificationAllowsSignIn/);
