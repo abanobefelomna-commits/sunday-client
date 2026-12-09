@@ -22,8 +22,8 @@ export async function POST(req: Request) {
   if (!isEmailDeliveryActive()) {
     return NextResponse.json(
       {
-        code: 'PASSWORD_RESET_DISABLED',
-        message: 'خدمة استعادة كلمة المرور غير متاحة مؤقتًا.',
+        code: 'EMAIL_DELIVERY_UNAVAILABLE',
+        message: 'Password reset by email is unavailable until the official sender domain is configured.',
       },
       { status: 503, headers: { 'Cache-Control': 'no-store' } },
     );
@@ -72,11 +72,14 @@ export async function POST(req: Request) {
         }
       }
     } catch (error) {
-      console.warn('[ForgotPassword] Process error:', error);
+      console.warn(
+        '[ForgotPassword] Process error:',
+        error instanceof Error ? error.name : 'UnknownError',
+      );
     }
 
     return jsonResponse({
-      message: 'إذا كان الحساب مسجلًا، فسيصلك كود استعادة كلمة المرور على بريده الإلكتروني.',
+      message: 'إذا كان الحساب مسجلًا، فسيُرسل الرمز عند توفر خدمة البريد الإلكتروني.',
     });
   });
 }

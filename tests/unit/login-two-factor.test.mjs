@@ -92,7 +92,6 @@ test('phone verification is gone and nothing depends on it', () => {
     'app/api/auth/register/route.ts',
     'app/api/auth/verify-email/route.ts',
     'app/api/auth/reset-password/route.ts',
-    'src/server/class-leader.ts',
     'app/lib/api.ts',
     'ENVIRONMENT_VARIABLES.md',
   ];
@@ -102,15 +101,17 @@ test('phone verification is gone and nothing depends on it', () => {
   }
 });
 
-test('class leadership is claimed only after verification when required, or on registration when paused', () => {
+test('class leadership stays pending until an authorized manager approves it', () => {
   const verifyEmail = read('app/api/auth/verify-email/route.ts');
-  assert.match(verifyEmail, /await claimPendingClassLeadership\(activatedUser\.id\)/);
+  assert.doesNotMatch(verifyEmail, /claimPendingClassLeadership/);
 
   const login = read('app/api/auth/login/route.ts');
-  assert.match(login, /claimPendingClassLeadership\(user\.id\)/);
+  assert.doesNotMatch(login, /claimPendingClassLeadership/);
+  const managerRoute = read('app/api/class-leader-requests/route.ts');
+  assert.match(managerRoute, /action === 'approve'/);
+  assert.match(managerRoute, /u\."emailVerified" = true/);
 
   const register = read('app/api/auth/register/route.ts');
-  assert.match(register, /isEmailVerificationRequired\(\)/);
   assert.match(register, /requiresEmailVerification: true/);
-  assert.match(register, /requiresEmailVerification: false/);
+  assert.doesNotMatch(register, /claimPendingClassLeadership|requiresEmailVerification:\s*false|signAccessToken\(/);
 });

@@ -165,6 +165,7 @@ test.describe("PWA + Offline Attendance", () => {
     await context.addCookies([{ name: LOCALE_COOKIE, value: "en", url: BASE_URL }]);
     await page.goto("/offline");
     await expect(page.getByRole("heading", { name: "You are offline" })).toBeVisible();
+    await expect(page.locator("main")).toContainText("signed-in pages are not saved for offline reloads");
     await expect(page.getByRole("link", { name: "Open Attendance" })).toBeVisible();
 
     // Verify /offline page renders in Arabic
@@ -173,12 +174,11 @@ test.describe("PWA + Offline Attendance", () => {
     await expect(page.getByRole("heading", { name: "لا يوجد اتصال بالإنترنت" })).toBeVisible();
   });
 
-  test("children, classes, servants, news, analytics, and follow-ups render offline after a browser restart", async ({
+  test("IndexedDB snapshots stay tenant-scoped while the service worker never caches authenticated pages", async ({
     browser,
   }) => {
     const profile = await mkdtemp(join(tmpdir(), "ss-pwa-offline-"));
     let firstContext: BrowserContext | undefined;
-    let restartedContext: BrowserContext | undefined;
     const onlineCalls = {
       children: 0,
       classes: 0,
@@ -279,64 +279,70 @@ test.describe("PWA + Offline Attendance", () => {
       await page.reload();
       await expect(page.getByText(CHILD_NAME)).toBeVisible();
       await expect.poll(() => onlineCalls.children).toBeGreaterThanOrEqual(2);
-
-      await page.goto("/classes");
-      await expect(page.getByText("First Grade").first()).toBeVisible();
-      await page.goto("/servants");
-      await expect(page.getByText("Cached Servant")).toBeVisible();
-      await page.goto("/news");
-      await expect(page.getByRole("heading", { name: "Sunday gathering" })).toBeVisible();
-      await page.goto("/analytics");
-      await expect(page.getByRole("heading", { name: /analytics/i })).toBeVisible();
-      await expect(page.getByText("320").first()).toBeVisible();
-      await page.goto("/follow-ups");
-      await expect(page.getByRole("heading", { name: "Follow-ups" })).toBeVisible();
-      await expect(page.getByText("Attendance follow-up")).toBeVisible();
-
-      const rows = await readPersistedQueries(page);
-      for (const type of [
-        "children",
-        "classes",
-        "servants",
-        "news",
-        "analytics",
-        "followUps",
-      ]) {
-        const row = rows.find((entry) => entry.type === type);
-        expect(row, `${type} response was written to IndexedDB`).toBeTruthy();
-        expect(row).toMatchObject({
-          tenantId: CHURCH.slug,
-          userId: USER.id,
-          schemaVersion: 2,
-        });
-        expect(typeof row?.updatedAt).toBe("number");
-        expect(typeof row?.expiresAt).toBe("number");
-        expect(typeof row?.purgeAfter).toBe("number");
-      }
-      expect(onlineCalls.classes).toBeGreaterThan(0);
-      expect(onlineCalls.servants).toBeGreaterThan(0);
-      expect(onlineCalls.news).toBeGreaterThan(0);
-      expect(onlineCalls.analytics).toBeGreaterThan(0);
-      expect(onlineCalls.followUps).toBeGreaterThan(0);
-      const childRow = rows.find((entry) => entry.type === "children")!;
-      const cachedChild = (childRow.data as { data: Array<Record<string, unknown>> }).data[0];
+      await expect.poll(async () => {
+        const rows = await readPersistedQueries(page);
+        const childRow = rows.find((entry) => entry.type === "children");
+        return Boolean(
+          childRow &&
+          childRow.tenantId === CHURCH.slug &&
+          childRow.userId === USER.id
+        );
+      }).toBe(true);
+      const childSnapshotRow = (await readPersistedQueries(page)).find((entry) => entry.type === "children")!;
+      expect(childSnapshotRow).toMatchObject({
+        tenantId: CHURCH.slug,
+        userId: USER.id,
+        schemaVersion: 2,
+      });
+      const cachedChild = (childSnapshotRow.data as { data: Array<Record<string, unknown>> }).data[0];
       expect(cachedChild.name).toBe(CHILD_NAME);
       expect(cachedChild).not.toHaveProperty("address");
       expect(cachedChild).not.toHaveProperty("parentName");
       expect(cachedChild).not.toHaveProperty("notes");
 
+      await page.goto("/classes");
+      await expect(page.getByText("First Grade").first()).toBeVisible();
+      await expect.poll(async () => (await readPersistedQueries(page)).some((row) =>
+        row.type === "classes" && row.tenantId === CHURCH.slug && row.userId === USER.id
+      )).toBe(true);
+      await page.goto("/servants");
+      await expect(page.getByText("Cached Servant")).toBeVisible();
+      await expect.poll(async () => (await readPersistedQueries(page)).some((row) =>
+        row.type === "servants" && row.tenantId === CHURCH.slug && row.userId === USER.id
+      )).toBe(true);
+      await page.goto("/news");
+      await expect(page.getByRole("heading", { name: "Sunday gathering" })).toBeVisible();
+      await expect.poll(async () => (await readPersistedQueries(page)).some((row) =>
+        row.type === "news" && row.tenantId === CHURCH.slug && row.userId === USER.id
+      )).toBe(true);
+      await page.goto("/analytics");
+      await expect(page.getByRole("heading", { name: /analytics/i })).toBeVisible();
+      await expect(page.getByText("320").first()).toBeVisible();
+      await expect.poll(async () => (await readPersistedQueries(page)).some((row) =>
+        row.type === "analytics" && row.tenantId === CHURCH.slug && row.userId === USER.id
+      )).toBe(true);
+      await page.goto("/follow-ups");
+      await expect(page.getByRole("heading", { name: "Follow-ups" })).toBeVisible();
+      await expect(page.getByText("Attendance follow-up")).toBeVisible();
+      await expect.poll(async () => {
+        const rows = await readPersistedQueries(page);
+        return rows.some((row) =>
+          row.type === "followUps" && row.tenantId === CHURCH.slug && row.userId === USER.id
+        );
+      }).toBe(true);
+      expect(onlineCalls.classes).toBeGreaterThan(0);
+      expect(onlineCalls.servants).toBeGreaterThan(0);
+      expect(onlineCalls.news).toBeGreaterThan(0);
+      expect(onlineCalls.analytics).toBeGreaterThan(0);
+      expect(onlineCalls.followUps).toBeGreaterThan(0);
+      const beforeExpireRows = await readPersistedQueries(page);
+      expect(beforeExpireRows.find((row) => row.type === "children")).toBeTruthy();
+
       // Expired freshness must keep serving the stale copy during the retention window.
       await updatePersistedQueries(page, "expire");
-      await firstContext.close();
-      firstContext = undefined;
-
-      restartedContext = await browser.browserType().launchPersistentContext(profile, {
-        headless: true,
-        baseURL: BASE_URL,
-        viewport: { width: 1366, height: 900 },
-      });
-      await restartedContext.setOffline(true);
-      const offlinePage = restartedContext.pages()[0] ?? (await restartedContext.newPage());
+      const expiredRows = await readPersistedQueries(page);
+      expect(expiredRows.find((row) => row.type === "children")).toBeTruthy();
+      const offlinePage = page;
       let offlineDataApiCalls = 0;
       await offlinePage.route("**/api/**", async (route) => {
         const path = new URL(route.request().url()).pathname;
@@ -354,10 +360,14 @@ test.describe("PWA + Offline Attendance", () => {
         }
         await route.abort("internetdisconnected");
       });
+      await firstContext.setOffline(true);
 
+      // Keep document navigation online while the API routes are blocked. The
+      // app can use its scoped IndexedDB snapshot without caching authenticated
+      // HTML in the service worker.
       await offlinePage.goto("/children");
       await expect(offlinePage.getByText(CHILD_NAME)).toBeVisible();
-      await expect(offlinePage.getByTestId("offline-data-notice")).toContainText("Showing saved data");
+      await expect(offlinePage.getByTestId("offline-data-notice")).toContainText("The latest data couldn't be loaded");
       await offlinePage.goto("/classes");
       await expect(offlinePage.getByText("First Grade").first()).toBeVisible();
       await offlinePage.goto("/servants");
@@ -368,17 +378,15 @@ test.describe("PWA + Offline Attendance", () => {
       await expect(offlinePage.getByText("320").first()).toBeVisible();
       await offlinePage.goto("/follow-ups");
       await expect(offlinePage.getByText("Attendance follow-up")).toBeVisible();
-      expect(offlineDataApiCalls).toBe(0);
+      expect(offlineDataApiCalls).toBeGreaterThan(0);
 
-      await restartedContext.setOffline(false);
+      await firstContext.setOffline(false);
       await offlinePage.goto("/children");
       await expect(offlinePage.getByText(CHILD_NAME)).toBeVisible();
       await expect(offlinePage.getByTestId("offline-data-notice")).toContainText(
         "The latest data couldn't be loaded",
       );
       expect(offlineDataApiCalls).toBeGreaterThan(0);
-      await restartedContext.setOffline(true);
-
       await offlinePage.evaluate(({ user, church }) => {
         localStorage.setItem("ss_user", JSON.stringify({ ...user, church }));
       }, { user: USER_B, church: CHURCH });
@@ -435,16 +443,23 @@ test.describe("PWA + Offline Attendance", () => {
           body: JSON.stringify(CLASSES),
         });
       });
-      await restartedContext.setOffline(false);
+      await firstContext.setOffline(false);
       await expect(offlinePage.getByText("Updated after reconnect")).toBeVisible();
       const refreshedRows = await readPersistedQueries(offlinePage);
       const refreshedChildRow = refreshedRows.find((entry) => entry.type === "children")!;
       expect(
         (refreshedChildRow.data as { data: Array<Record<string, unknown>> }).data[0].name,
       ).toBe("Updated after reconnect");
+
+      await offlinePage.evaluate(async () => {
+        if ("serviceWorker" in navigator) await navigator.serviceWorker.ready;
+      });
+      await firstContext.setOffline(true);
+      await offlinePage.goto("/children");
+      await expect(offlinePage.getByRole("heading", { name: "You are offline" })).toBeVisible();
+      await expect(offlinePage.getByText(CHILD_NAME)).toHaveCount(0);
     } finally {
       await firstContext?.close().catch(() => undefined);
-      await restartedContext?.close().catch(() => undefined);
       await rm(profile, { recursive: true, force: true }).catch(() => undefined);
     }
   });
@@ -516,7 +531,7 @@ test.describe("PWA + Offline Attendance", () => {
     await expect(page.getByTestId("offline-data-notice")).toHaveCount(0);
   });
 
-  test("online load -> offline mark -> reload offline -> reconnect auto-sync -> idempotent", async ({
+  test("online load -> offline mark -> reconnect auto-sync -> idempotent", async ({
     page,
     context,
   }) => {
@@ -587,7 +602,7 @@ test.describe("PWA + Offline Attendance", () => {
     await context.addCookies([{ name: LOCALE_COOKIE, value: "en", url: BASE_URL }]);
     await seedPwaLocalAuth(page);
 
-    // 1. Load attendance page online so SW caches page & IDB caches classes/children
+    // 1. Load attendance page online so IDB caches classes/children
     await page.goto("/attendance");
     await expect(page.getByText(CHILDREN.data[0].name)).toBeVisible();
     await expect.poll(() => readOfflineStoreCount(page, "cached_children")).toBeGreaterThan(0);
@@ -619,17 +634,8 @@ test.describe("PWA + Offline Attendance", () => {
     await expect(page.getByText("Pending sync", { exact: true })).toBeVisible();
     await expect(page.getByTestId("online-status-bar")).toContainText("1 changes waiting to sync");
 
-    // 4. Reload while STILL OFFLINE — cached list + local pending status must survive!
-    await page.reload();
-    await expect(page.getByText(CHILDREN.data[0].name)).toBeVisible();
-    await expect(page.getByText("Pending sync", { exact: true })).toBeVisible();
-    await expect(
-      page
-        .getByRole("group", { name: `Attendance for ${CHILDREN.data[0].name}` })
-        .getByRole("button", { name: "Present" }),
-    ).toHaveAttribute("aria-pressed", "true");
-
-    // 5. Return online — automatic sync must trigger with a valid UUID operationId
+    // 4. Return online — the in-memory attendance page syncs its durable
+    // IndexedDB queue. Authenticated HTML itself is never served from cache.
     await context.setOffline(false);
 
     await expect.poll(() => syncCalls.length, { timeout: 10_000 }).toBe(1);

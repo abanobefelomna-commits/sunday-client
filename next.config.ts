@@ -54,6 +54,14 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        source: "/:path*",
+        headers: [
+          ...securityHeaders,
+          { key: "Cache-Control", value: "private, no-store, max-age=0, must-revalidate" },
+          { key: "Pragma", value: "no-cache" },
+        ],
+      },
+      {
         source: "/sw.js",
         headers: [
           ...securityHeaders,
@@ -62,8 +70,23 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/:path*",
-        headers: securityHeaders,
+        source: "/super-admin/setup",
+        headers: [
+          { key: "Cache-Control", value: "no-store, max-age=0" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      {
+        // Content-hashed build output is immutable. This rule is declared after
+        // the catch-all so it overrides the private/no-store default for these
+        // files only; documents, RSC payloads, and API responses stay uncached.
+        source: "/_next/static/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
+        source: "/icons/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400" }],
       },
     ];
   },

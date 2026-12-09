@@ -2,8 +2,11 @@ import { NextResponse } from 'next/server';
 import { requireSuperAdmin, applySuperAdminRefreshCookies } from '@/src/server/super-admin/guard';
 import {
   type ChurchCodePurpose,
+  ActiveChurchCodeExistsError,
+  ChurchCodeIssueConflictError,
   ChurchCodeMigrationRequiredError,
   issueChurchInvitationCode,
+  issueChurchJoinCode,
   revokeChurchJoinCode,
   rotateChurchJoinCode,
 } from '@/src/server/super-admin/church-join-codes';
@@ -47,7 +50,7 @@ export async function PATCH(req: Request, context: RouteContext) {
       { status: 400, headers: { 'Cache-Control': 'no-store' } },
     );
   }
-  const body = payload as { action?: unknown; purpose?: unknown; expiresInHours?: unknown; maxUses?: unknown };
+  const body = payload as { action?: unknown; purpose?: unknown; expiresInHours?: unknown };
   if ((body.action !== 'rotate' && body.action !== 'issue') || (body.purpose !== undefined && !isChurchCodePurpose(body.purpose))) {
     return NextResponse.json(
       { message: 'الإجراء غير صالح', code: 'INVALID_ACTION' },
@@ -56,8 +59,9 @@ export async function PATCH(req: Request, context: RouteContext) {
   }
   const action = body.action;
   const purpose = isChurchCodePurpose(body.purpose) ? body.purpose : 'join';
-
-  const expiresInHours = body.expiresInHours === undefined ? 24 : Number(body.expiresInHours);
+  const expiresInHours = body.expiresInHours === undefined
+    ? purpose === 'join' ? 720 : 24
+    : Number(body.expiresInHours);
   if (!Number.isFinite(expiresInHours) || expiresInHours < 1 || expiresInHours > 8760) {
     return NextResponse.json(
       { message: 'مدة الصلاحية يجب أن تكون بين ساعة واحدة وسنة', code: 'INVALID_EXPIRY' },
@@ -65,24 +69,19 @@ export async function PATCH(req: Request, context: RouteContext) {
     );
   }
 
-  const maxUses = purpose === 'join' ? (body.maxUses === undefined ? 100 : Number(body.maxUses)) : 1;
-  if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 10_000) {
-    return NextResponse.json(
-      { message: 'عدد مرات الاستخدام يجب أن يكون بين 1 و10000', code: 'INVALID_MAX_USES' },
-      { status: 400, headers: { 'Cache-Control': 'no-store' } },
-    );
-  }
-
   try {
     const code = action === 'issue'
-      ? await issueChurchInvitationCode(churchId, getRequestIp(req), purpose, {
-          expiresInHours,
-          maxUses,
-          createdBy: auth.user?.sub ?? null,
-        })
+      ? purpose === 'join'
+        ? await issueChurchJoinCode(churchId, {
+            expiresInHours,
+            createdBy: auth.user?.sub ?? null,
+          })
+        : await issueChurchInvitationCode(churchId, getRequestIp(req), purpose, {
+            expiresInHours,
+            createdBy: auth.user?.sub ?? null,
+          })
       : await rotateChurchJoinCode(churchId, getRequestIp(req), purpose, {
           expiresInHours,
-          maxUses,
           createdBy: auth.user?.sub ?? null,
         });
     if (!code) {
@@ -99,9 +98,26 @@ export async function PATCH(req: Request, context: RouteContext) {
   } catch (error: unknown) {
     console.error('Rotate church code failed:', error instanceof Error ? error.name : 'UnknownError');
     if (error instanceof ChurchCodeMigrationRequiredError) {
+      const migrationName = error.migration === '008'
+        ? 'Migration 008 (expiry, use limits, and redemption audit)'
+        : error.migration === '009'
+          ? 'Migration 009 (multiple role invitations)'
+          : 'Migration 011 (reusable church membership codes)';
       return NextResponse.json(
-        { message: 'تحديث قاعدة بيانات المنصة مطلوب لتفعيل مدة الصلاحية وحد الاستخدام (Migration 008).', code: error.code },
+        { message: `Required platform schema is missing: ${migrationName}. Code visibility remains available.`, code: error.code, migration: error.migration },
         { status: 503, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+    if (error instanceof ActiveChurchCodeExistsError) {
+      return NextResponse.json(
+        { message: 'An active membership code already exists for this church.', code: error.code },
+        { status: 409, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+    if (error instanceof ChurchCodeIssueConflictError) {
+      return NextResponse.json(
+        { message: 'An active code of this role already exists. No existing code was changed.', code: error.code },
+        { status: 409, headers: { 'Cache-Control': 'no-store' } },
       );
     }
     return NextResponse.json(
@@ -149,6 +165,12 @@ export async function DELETE(req: Request, context: RouteContext) {
     );
   } catch (error: unknown) {
     console.error('Revoke church join code failed:', error instanceof Error ? error.name : 'UnknownError');
+    if (error instanceof ChurchCodeMigrationRequiredError) {
+      return NextResponse.json(
+        { message: 'Migration 008 is required before revoking church codes.', code: error.code, migration: error.migration },
+        { status: 503, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
     return NextResponse.json(
       { message: 'تعذر إلغاء الرمز', code: 'REVOKE_CHURCH_CODE_FAILED' },
       { status: 500, headers: { 'Cache-Control': 'no-store' } },

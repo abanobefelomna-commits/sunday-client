@@ -33,8 +33,8 @@ export default function RegisterChurchFlow() {
       city: String(form.get("city") || "").trim() || undefined,
       publishInDirectory: form.get("publishInDirectory") === "on",
       contactName: adminName,
-      contactEmail: adminEmail,
-      contactPhone: adminPhone,
+      contactEmail: String(form.get("contactEmail") || "").trim() || null,
+      contactPhone: String(form.get("contactPhone") || "").trim() || null,
       adminName,
       adminEmail,
       adminPhone,
@@ -86,6 +86,12 @@ export default function RegisterChurchFlow() {
       <label className={"pf-field"}>{flow.city}
         <input name="city" autoComplete="address-level2" maxLength={120} />
         <small>{flow.cityHint}</small>
+      </label>
+      <label className={"pf-field"}>{flow.churchEmail}
+        <input name="contactEmail" type="email" autoComplete="off" maxLength={320} />
+      </label>
+      <label className={"pf-field"}>{flow.churchPhone}
+        <input name="contactPhone" type="tel" autoComplete="off" maxLength={30} />
       </label>
       <label className={"pf-checkField"}>
         <input type="checkbox" name="publishInDirectory" />

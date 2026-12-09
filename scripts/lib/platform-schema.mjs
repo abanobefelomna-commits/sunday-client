@@ -25,6 +25,8 @@ export const REQUIRED_PLATFORM_TABLES = [
   'subscriptions',
   'super_admin_auth_attempts',
   'super_admin_credentials',
+  'super_admin_notifications',
+  'super_admin_recovery_tokens',
   'super_admin_sessions',
   'tenant_connections',
   'user_memberships',
@@ -63,10 +65,11 @@ export const REQUIRED_PLATFORM_COLUMNS = {  churches: [
     'databaseName',
     'databaseHost',
   ],
-  church_codes: ['id', 'churchId', 'code', 'purpose', 'revoked', 'expiresAt', 'createdAt', 'updatedAt'],
-  church_creation_codes: ['id', 'codeHash', 'codePrefix', 'status', 'createdAt'],
+  church_codes: ['id', 'churchId', 'code', 'purpose', 'revoked', 'expiresAt', 'classId', 'className', 'createdAt', 'updatedAt'],
+  church_creation_codes: ['id', 'codeHash', 'encryptedCode', 'codePrefix', 'status', 'createdAt'],
   super_admin_auth_attempts: ['id', 'ipHash', 'action', 'success', 'createdAt'],
   super_admin_credentials: ['id', 'isSingleton', 'passwordHash', 'setupCompletedAt'],
+  super_admin_recovery_tokens: ['credentialId', 'tokenHash', 'createdAt', 'expiresAt', 'consumedAt'],
   super_admin_sessions: ['id', 'sessionTokenHash', 'refreshTokenHash', 'expiresAt'],
   platform_settings: ['key', 'value'],
   platform_migrations: ['name', 'appliedAt'],
@@ -79,6 +82,7 @@ export const REQUIRED_PLATFORM_COLUMNS = {  churches: [
  */
 export const REQUIRED_TENANT_COLUMNS = {
   tenant_identity: ['churchId', 'slug'],
+  tenant_migrations: ['name'],
   classes: ['id', 'churchId', 'name', 'nameKey', 'grade', 'isActive', 'sortOrder', 'leadServantId', 'deletedAt'],
   users: ['id', 'role', 'servantRole'],
   children: ['id', 'classId'],
@@ -86,4 +90,5 @@ export const REQUIRED_TENANT_COLUMNS = {
   servant_attendance: ['id', 'servantId', 'classId', 'date', 'status'],
   class_promotions: ['id', 'childId', 'fromClassId', 'toClassId', 'academicYear'],
   notifications: ['id', 'userId'],
+  class_leadership_requests: ['id', 'userId', 'servantId', 'classId', 'status', 'requestedAt', 'reviewedAt', 'reviewedBy', 'decisionNote'],
 };

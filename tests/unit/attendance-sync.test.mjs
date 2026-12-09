@@ -168,6 +168,8 @@ test('offline-db and sw.js isolate users and never cache APIs or auth routes', (
 
   const swSrc = readFileSync(resolve(process.cwd(), 'public/sw.js'), 'utf8');
   assert.match(swSrc, /url\.pathname\.startsWith\("\/api\/"\)/);
-  assert.match(swSrc, /NO_CACHE_PAGE_PREFIXES/);
+  // Documents, RSC payloads, and API routes are never served from a cache.
+  assert.match(swSrc, /request\.headers\.has\("RSC"\)/);
+  assert.match(swSrc, /fetch\(request, \{ cache: "no-store" \}\)/);
   assert.match(swSrc, /CLEAR_DATA/);
 });

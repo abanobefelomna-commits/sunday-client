@@ -211,5 +211,19 @@ test("the service worker keeps push listeners while bypassing API/auth caches", 
   assert.match(swSrc, /addEventListener\("notificationclick"/);
   assert.match(swSrc, /showNotification/);
   assert.match(swSrc, /url\.pathname\.startsWith\("\/api\/"\)/);
-  assert.match(swSrc, /NO_CACHE_PAGE_PREFIXES/);
+  // Authenticated documents and RSC payloads are never served from a page cache.
+  assert.match(swSrc, /cache: "no-store"/);
+  assert.match(swSrc, /request\.headers\.has\("RSC"\)/);
+  assert.doesNotMatch(swSrc, /const PAGES_CACHE/);
+
+  // Regression: offlineResponse must be cloned before cache.put() consumes its body.
+  const cloneIdx = swSrc.indexOf("offlineResponse.clone().text()");
+  const putIdx = swSrc.indexOf("cache.put(OFFLINE_URL, offlineResponse)");
+  assert.ok(cloneIdx !== -1 && putIdx !== -1 && cloneIdx < putIdx, "offlineResponse must clone before cache.put");
+
+  // Regression: /sw.js headers must follow /:path* so no-cache is not overwritten.
+  const nextConfig = readFileSync(resolve(process.cwd(), "next.config.ts"), "utf8");
+  const catchAllIdx = nextConfig.indexOf('source: "/:path*"');
+  const swRuleIdx = nextConfig.indexOf('source: "/sw.js"');
+  assert.ok(catchAllIdx !== -1 && swRuleIdx !== -1 && swRuleIdx > catchAllIdx, "/sw.js header rule must override /:path*");
 });

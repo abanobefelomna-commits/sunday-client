@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  ApiError,
   resendVerificationEmail,
   verifyEmail,
   verifyEmailWithToken,
@@ -33,6 +34,7 @@ function VerifyEmailForm() {
 
   const token = searchParams.get("token") || "";
   const churchParam = searchParams.get("church");
+  const deliveryUnavailable = searchParams.get("delivery") === "unavailable";
 
   useEffect(() => {
     if (timer <= 0) return;
@@ -131,7 +133,13 @@ function VerifyEmailForm() {
       setLinkState("idle");
       toast.success(t("verify.resendSuccess"));
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : t("verify.resendFailed"));
+      setError(
+        err instanceof ApiError && err.code === "EMAIL_DELIVERY_UNAVAILABLE"
+          ? t("verify.emailDeliveryUnavailable")
+          : err instanceof Error
+            ? err.message
+            : t("verify.resendFailed"),
+      );
     } finally {
       setResending(false);
     }
@@ -146,6 +154,15 @@ function VerifyEmailForm() {
         {t("verify.title")}
       </h1>
       <p className="hint mb-6 text-slate-500">{t("verify.subtitle")}</p>
+
+      {deliveryUnavailable && !success && (
+        <p
+          className="msg mb-4 rounded-xl border border-amber-200 bg-amber-50 p-4 text-start text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-100"
+          role="status"
+        >
+          {t("verify.emailDeliveryUnavailable")}
+        </p>
+      )}
 
       {linkState === "verifying" ? (
         <p className="msg mt-3 text-slate-500">{t("common.loading")}</p>

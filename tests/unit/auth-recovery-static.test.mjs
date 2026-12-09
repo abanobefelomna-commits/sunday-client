@@ -57,7 +57,7 @@ test('forgot-password sends the code to the account email and stays enumeration-
   assert.match(route, /sendOtpEmail\(user\.email, code\)/);
   assert.match(route, /"isActive" = true LIMIT 1/);
   // Same message whether or not the account exists.
-  assert.match(route, /إذا كان الحساب مسجلًا، فسيصلك كود استعادة كلمة المرور/);
+  assert.match(route, /إذا كان الحساب مسجلًا، فسيُرسل الرمز عند توفر خدمة البريد الإلكتروني/);
 });
 
 test('the recovery screens carry the church from request to reset', () => {

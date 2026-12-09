@@ -12,15 +12,29 @@ const read = (path) => readFileSync(resolve(process.cwd(), path), 'utf8');
  * inside the church tenant.
  */
 
-test('registration pauses email verification while keeping Resend integration intact', () => {
+test('registration keeps mailbox verification required when email delivery is unavailable', () => {
   const route = read('app/api/auth/register/route.ts');
+  const policy = read('src/server/email-verification.ts');
 
-  assert.match(route, /isEmailVerificationRequired\(\)/);
   assert.match(route, /issueEmailVerificationCode\(user\.id, user\.email, \{/);
   assert.match(route, /churchSlug: tenant\.slug/);
   assert.match(route, /requiresEmailVerification: true/);
-  assert.match(route, /requiresEmailVerification: false/);
-  assert.doesNotMatch(route, /EMAIL_DELIVERY_UNAVAILABLE/);
+  assert.doesNotMatch(route, /requiresEmailVerification:\s*false|signAccessToken|issueRefreshToken|accessCookie/);
+  assert.match(route, /EMAIL_DELIVERY_UNAVAILABLE/);
+  assert.match(route, /verificationEmailSent: sent/);
+  assert.doesNotMatch(route, /isEmailVerificationRequired/);
+  assert.match(policy, /return input\.emailVerified/);
+  const statusRoute = read('app/api/auth/email-delivery-status/route.ts');
+  assert.match(statusRoute, /await connection\(\)/);
+  assert.match(statusRoute, /isEmailDeliveryActive\(\)/);
+  assert.match(statusRoute, /Cache-Control': 'no-store'/);
+  assert.doesNotMatch(statusRoute, /RESEND_API_KEY|RESEND_FROM_EMAIL|sendOtpEmail/);
+  assert.match(read('app/lib/api.ts'), /getEmailDeliveryStatus/);
+  assert.doesNotMatch(read('app/forgot-password/page.tsx'), /NEXT_PUBLIC_PASSWORD_RESET_ENABLED/);
+  assert.doesNotMatch(read('app/reset-password/page.tsx'), /NEXT_PUBLIC_PASSWORD_RESET_ENABLED/);
+  assert.match(read('app/api/auth/verify-email/route.ts'), /if \(!isEmailDeliveryActive\(\)\)[\s\S]*EMAIL_DELIVERY_UNAVAILABLE/);
+  assert.match(read('app/api/auth/forgot-password/route.ts'), /if \(!isEmailDeliveryActive\(\)\)[\s\S]*EMAIL_DELIVERY_UNAVAILABLE/);
+  assert.match(read('app/api/auth/reset-password/route.ts'), /if \(!isEmailDeliveryActive\(\)\)[\s\S]*EMAIL_DELIVERY_UNAVAILABLE/);
 });
 
 test('login refuses an unverified account with a structured code', () => {
@@ -91,14 +105,15 @@ test('verification link completion keeps the church and mints the session server
   assert.ok(tokenBranch > -1 && emailRequired > tokenBranch);
 });
 
-test('email verification gate pauses while Resend is disabled and re-enables cleanly', () => {
+test('email delivery configuration never bypasses verification for unverified accounts', () => {
   const policy = read('src/server/email-verification.ts');
   const login = read('app/api/auth/login/route.ts');
 
   assert.match(read('src/server/email.ts'), /export function isEmailDeliveryConfigured/);
   assert.match(read('src/server/email.ts'), /export function isEmailDeliveryActive/);
-  assert.match(policy, /if \(!isEmailVerificationRequired\(\)\) return true/);
+  assert.doesNotMatch(policy, /if \(!isEmailVerificationRequired\(\)\) return true/);
   assert.match(policy, /return input\.emailVerified/);
+  assert.match(read('src/server/email.ts'), /if \(!isEmailDeliveryActive\(\) \|\| !apiKey \|\| !from\)[\s\S]*return false/);
   assert.match(login, /emailVerificationAllowsSignIn\(\{/);
   assert.match(read('app/api/auth/refresh/route.ts'), /emailVerificationAllowsSignIn/);
   assert.match(read('src/server/middleware.ts'), /emailVerificationAllowsSignIn/);

@@ -6,6 +6,7 @@ import { grantPreviewEntitlements, grantLifetimeFree, invalidateEntitlementCache
 import { attachTenantDatabase } from './provisioning.ts';
 import { recordPlatformAudit } from './audit.ts';
 import { hashIp, randomToken, sha256Hex } from './crypto.ts';
+import { notifySuperAdminMembershipCodeGenerated } from './super-admin-notifications.ts';
 
 export interface ChurchRegistrationInput {
   churchName: string;
@@ -14,8 +15,8 @@ export interface ChurchRegistrationInput {
   country?: string;
   city?: string;
   contactName: string;
-  contactEmail: string;
-  contactPhone?: string;
+  contactEmail?: string | null;
+  contactPhone?: string | null;
   adminName: string;
   adminEmail: string;
   adminPhone: string;
@@ -107,6 +108,34 @@ function validPhone(phone: string): boolean {
   return /^[0-9+\-()\s]{6,30}$/.test(phone);
 }
 
+export function normalizeChurchContactDetails(
+  contactEmail: unknown,
+  contactPhone: unknown,
+): { contactEmail: string | null; contactPhone: string | null } {
+  if (contactEmail !== undefined && contactEmail !== null && typeof contactEmail !== 'string') {
+    throw new RegistrationError('بريد التواصل غير صالح.');
+  }
+  if (contactPhone !== undefined && contactPhone !== null && typeof contactPhone !== 'string') {
+    throw new RegistrationError('رقم هاتف التواصل غير صالح.');
+  }
+
+  const normalizedEmail = typeof contactEmail === 'string'
+    ? normalizeEmail(contactEmail)
+    : '';
+  const normalizedPhone = typeof contactPhone === 'string'
+    ? contactPhone.trim()
+    : '';
+  const email = normalizedEmail || null;
+  const phone = normalizedPhone || null;
+
+  if (email && !validEmail(email)) throw new RegistrationError('بريد التواصل غير صالح.');
+  if (phone && !validPhone(phone)) {
+    throw new RegistrationError('رقم هاتف التواصل غير صالح.');
+  }
+
+  return { contactEmail: email, contactPhone: phone };
+}
+
 export async function registerChurch(input: ChurchRegistrationInput): Promise<RegisteredChurch> {
   const platform = await getPlatformConfig();
   if (!platform.registrationEnabled) {
@@ -115,7 +144,10 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
 
   const churchName = input.churchName?.trim();
   const contactName = input.contactName?.trim();
-  const contactEmail = normalizeEmail(input.contactEmail || '');
+  const { contactEmail, contactPhone } = normalizeChurchContactDetails(
+    input.contactEmail,
+    input.contactPhone,
+  );
   const adminName = input.adminName?.trim();
   const adminEmail = normalizeEmail(input.adminEmail || '');
   const adminPhone = input.adminPhone?.trim();
@@ -125,10 +157,6 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
     throw new RegistrationError('اسم الكنيسة مطلوب (٢ إلى ٢٠٠ حرف).');
   }
   if (!contactName || contactName.length > 160) throw new RegistrationError('اسم مسؤول التواصل مطلوب.');
-  if (!validEmail(contactEmail)) throw new RegistrationError('بريد التواصل غير صالح.');
-  if (input.contactPhone && !validPhone(input.contactPhone)) {
-    throw new RegistrationError('رقم هاتف التواصل غير صالح.');
-  }
   if (!adminName || adminName.length > 160) throw new RegistrationError('اسم أمين الخدمة مطلوب.');
   if (!validEmail(adminEmail)) throw new RegistrationError('بريد أمين الخدمة غير صالح.');
   if (!validPhone(adminPhone)) throw new RegistrationError('رقم هاتف أمين الخدمة غير صالح.');
@@ -213,7 +241,7 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
   ).then((row) => Boolean(row?.present)).catch(() => false);
   const codeUsageColumns = codeUsageSchema ? ', "maxUses", "usedCount", "createdBy"' : '';
   const codeUsageValues = codeUsageSchema
-    ? `, CASE code_values."purpose" WHEN 'join' THEN 100 ELSE 1 END, 0, 'public'`
+    ? `, CASE code_values."purpose" WHEN 'join' THEN NULL ELSE 1 END, 0, 'public'`
     : '';
 
   let created: { id: string; creationCodeId: string }[];
@@ -258,7 +286,10 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
          INSERT INTO "church_codes"
            ("id", "churchId", "code", "purpose", "revoked", "expiresAt"${codeUsageColumns}, "createdAt", "updatedAt")
          SELECT uuid_generate_v4(), new_church."id", code_values."code", code_values."purpose", false,
-                now() + interval '24 hours'${codeUsageValues}, now(), now()
+                now() + CASE code_values."purpose"
+                  WHEN 'join' THEN interval '30 days'
+                  ELSE interval '24 hours'
+                END${codeUsageValues}, now(), now()
          FROM new_church
          CROSS JOIN (VALUES ($19::text, 'join'), ($21::text, 'admin'), ($22::text, 'priest'))
            AS code_values("code", "purpose")
@@ -276,7 +307,7 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
         city,
         contactName,
         contactEmail,
-        input.contactPhone?.trim() || null,
+        contactPhone,
         JSON.stringify({ timezone: input.timezone || 'Africa/Cairo' }),
         hashIp(input.ip ?? null),
         adminName,
@@ -326,11 +357,16 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
   for (const purpose of ['join', 'admin', 'priest'] as const) {
     await recordPlatformAudit({
       actorType: 'system',
-      action: `church_${purpose}_code.created`,
-      entityType: 'church_code',
-      entityId: null,
+      action: purpose === 'join' ? 'church_membership_code.generated' : `church_${purpose}_code.created`,
+      entityType: purpose === 'join' ? 'church' : 'church_code',
+      entityId: churchId,
       ip: input.ip ?? null,
-      after: { churchId, purpose, expiresInHours: 24 },
+      after: {
+        churchId,
+        purpose,
+        expiresInHours: purpose === 'join' ? 720 : 24,
+        reusable: purpose === 'join',
+      },
     });
   }
 
@@ -342,6 +378,29 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
     ip: input.ip ?? null,
     after: { slug, city, preview: (await getPreviewStatus()).mode },
   });
+
+  // Best-effort Super Admin notification. It carries the church name and code
+  // id only; the reusable code itself is never transported in the payload.
+  try {
+    const membershipCode = await platformQueryOne<{ id: string }>(
+      `SELECT "id" FROM "church_codes"
+       WHERE "churchId" = $1 AND "purpose" = 'join'
+       ORDER BY "createdAt" DESC LIMIT 1`,
+      [churchId],
+    );
+    if (membershipCode?.id) {
+      await notifySuperAdminMembershipCodeGenerated({
+        churchId,
+        churchName,
+        codeId: membershipCode.id,
+      });
+    }
+  } catch (notificationError) {
+    console.error(
+      '[churches] super admin membership notification failed:',
+      notificationError instanceof Error ? notificationError.name : 'UnknownError',
+    );
+  }
 
   return { churchId, slug, name: churchName, jobId, provisioningToken };
 }
@@ -549,8 +608,8 @@ export async function registerExistingChurch(input: {
   slug: string;
   name: string;
   contactName: string;
-  contactEmail: string;
-  contactPhone?: string;
+  contactEmail?: string | null;
+  contactPhone?: string | null;
   city?: string;
   primaryDomain?: string;
   connectionString: string;
@@ -578,6 +637,10 @@ export async function registerExistingChurch(input: {
       [churchId, input.name, normalizeChurchName(input.name), input.city || null, input.primaryDomain || null],
     );
   } else {
+    const { contactEmail, contactPhone } = normalizeChurchContactDetails(
+      input.contactEmail,
+      input.contactPhone,
+    );
     churchId = randomUUID();
     await platformQuery(
       `INSERT INTO "churches"
@@ -593,8 +656,8 @@ export async function registerExistingChurch(input: {
         normalizeChurchName(input.name),
         input.city || null,
         input.contactName,
-        normalizeEmail(input.contactEmail),
-        input.contactPhone || null,
+        contactEmail,
+        contactPhone,
         input.verificationReference ? 'verified' : 'unverified',
         input.primaryDomain || null,
       ],

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireSuperAdmin, applySuperAdminRefreshCookies } from '@/src/server/super-admin/guard';
 import {
+  churchCodeSchemaReadiness,
   churchCodeUsageMigrationApplied,
   listChurchJoinCodes,
 } from '@/src/server/super-admin/church-join-codes';
@@ -10,12 +11,16 @@ export async function GET(req: Request) {
   if (errorResponse) return errorResponse;
 
   try {
-    const [data, migrationApplied] = await Promise.all([
+    const [data, migrationApplied, readiness] = await Promise.all([
       listChurchJoinCodes(),
       churchCodeUsageMigrationApplied(),
+      churchCodeSchemaReadiness(),
     ]);
     return applySuperAdminRefreshCookies(
-      NextResponse.json({ data, migrationApplied }, { headers: { 'Cache-Control': 'no-store' } }),
+      NextResponse.json(
+        { data, migrationApplied, readiness },
+        { headers: { 'Cache-Control': 'no-store, private, max-age=0', Pragma: 'no-cache' } },
+      ),
       auth.newTokens,
     );
   } catch (error: unknown) {

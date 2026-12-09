@@ -2,8 +2,15 @@ import { query, queryOne } from './db';
 import type { AccessContext } from './middleware';
 import { canReadClass, canWriteClass, readScopeClassIds } from './middleware';
 import { recordAudit } from './audit';
-import { createNotification, notifyFollowUpStakeholders } from './notifications';
-import { evaluateStudentRules, type RuleConfig } from './care-rules';
+import { notifyFollowUpStakeholders } from './notifications';
+import {
+  evaluateStudentRules,
+  type AttendanceEvent,
+  type AttendanceStatus,
+  type RuleConfig,
+  type VisitationEvent,
+  type VisitationStatus,
+} from './care-rules';
 import {
   isIsoDate,
   isUuid,
@@ -24,9 +31,55 @@ export interface FollowUpFilters {
   search?: string | null;
 }
 
+interface FollowUpRecord {
+  id: string;
+  childId: string;
+  classId: string | null;
+  servantId: string | null;
+  ruleId: string | null;
+  visitationId: string | null;
+  status: string;
+  priority: string;
+  source: string;
+  reason: string;
+  dueDate: string | null;
+  resolvedAt: Date | null;
+  resolutionNotes: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface FollowUpRow extends FollowUpRecord {
+  childName: string;
+  childClassId?: string | null;
+  className?: string | null;
+  servantName?: string | null;
+  activityCount?: number;
+  lastActivityAt?: Date | null;
+}
+
+interface FollowUpActivityRow {
+  id: string;
+  followUpId: string;
+  childId: string;
+  type: string;
+  title: string;
+  notes: string | null;
+  createdBy: string | null;
+  occurredAt: Date;
+  createdAt: Date;
+}
+
+interface FollowUpRuleRow extends RuleConfig {
+  id: string;
+  description: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 const ACTIVE_STATUSES = ['open', 'in_progress'];
 
-function mapCase(row: any, today = todayIso()) {
+function mapCase(row: FollowUpRow, today = todayIso()) {
   return {
     id: row.id,
     childId: row.childId,
@@ -85,7 +138,7 @@ export async function listFollowUps(
     filters.activeOnly ? true : null,
   ];
 
-  const rows = await query<any>(
+  const rows = await query<FollowUpRow>(
     `SELECT f."id", f."childId", f."classId", f."servantId", f."ruleId", f."visitationId",
             f."status", f."priority", f."source", f."reason", f."dueDate"::text AS "dueDate",
             f."resolvedAt", f."resolutionNotes", f."createdAt", f."updatedAt",
@@ -169,7 +222,7 @@ function emptySummary() {
 }
 
 export async function getFollowUpDetail(id: string, access: AccessContext) {
-  const row = await queryOne<any>(
+  const row = await queryOne<FollowUpRow & { childClassId: string | null }>(
     `SELECT f."id", f."childId", f."classId", f."servantId", f."ruleId", f."visitationId",
             f."status", f."priority", f."source", f."reason", f."dueDate"::text AS "dueDate",
             f."resolvedAt", f."resolutionNotes", f."createdAt", f."updatedAt",
@@ -259,7 +312,7 @@ export async function createFollowUp(
   }
 
   const priority = oneOf(input.priority, FOLLOW_UP_PRIORITIES) ?? 'medium';
-  const created = await queryOne<any>(
+  const created = await queryOne<FollowUpRecord>(
     `INSERT INTO "follow_ups"
        ("id", "childId", "classId", "servantId", "ruleId", "status", "priority", "source",
         "reason", "dueDate", "createdBy", "createdAt", "updatedAt")
@@ -317,7 +370,7 @@ export async function updateFollowUp(
     resolutionNotes?: string | null;
   },
 ) {
-  const existing = await queryOne<any>(
+  const existing = await queryOne<FollowUpRecord & { childName: string; childClassId: string | null }>(
     `SELECT f.*, c."name" AS "childName", c."classId" AS "childClassId"
      FROM "follow_ups" f
      JOIN "children" c ON c."id" = f."childId"
@@ -352,7 +405,7 @@ export async function updateFollowUp(
   }
 
   const resolved = status === 'resolved' || status === 'dismissed';
-  const updated = await queryOne<any>(
+  const updated = await queryOne<FollowUpRecord>(
     `UPDATE "follow_ups"
      SET "status" = COALESCE($1, "status"),
          "priority" = COALESCE($2, "priority"),
@@ -423,7 +476,7 @@ export async function addFollowUpActivity(
   id: string,
   input: { type: string; title: string; notes?: string | null },
 ) {
-  const existing = await queryOne<any>(
+  const existing = await queryOne<FollowUpRecord & { childClassId: string | null }>(
     `SELECT f.*, c."classId" AS "childClassId" FROM "follow_ups" f
      JOIN "children" c ON c."id" = f."childId" WHERE f."id" = $1 LIMIT 1`,
     [id],
@@ -436,7 +489,7 @@ export async function addFollowUpActivity(
   const title = optionalText(input.title, 180);
   if (!title) return { error: 'title_required' as const };
 
-  const activity = await queryOne<any>(
+  const activity = await queryOne<FollowUpActivityRow>(
     `INSERT INTO "follow_up_activities"
        ("id", "followUpId", "childId", "type", "title", "notes", "createdBy", "occurredAt", "createdAt")
      VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, now(), now())
@@ -460,7 +513,7 @@ export async function addFollowUpActivity(
 }
 
 export async function listFollowUpRules() {
-  return query<any>(
+  return query<FollowUpRuleRow>(
     `SELECT "id", "code", "name", "description", "ruleType", "threshold", "windowDays",
             "priority", "isActive", "createdAt", "updatedAt"
      FROM "follow_up_rules" ORDER BY "createdAt" ASC`,
@@ -473,7 +526,7 @@ export async function updateFollowUpRule(
   input: { threshold?: number; windowDays?: number; isActive?: boolean; priority?: string },
 ) {
   if (!access.privileged) return { error: 'forbidden' as const };
-  const existing = await queryOne<any>(`SELECT * FROM "follow_up_rules" WHERE "id" = $1 LIMIT 1`, [id]);
+  const existing = await queryOne<FollowUpRuleRow>(`SELECT * FROM "follow_up_rules" WHERE "id" = $1 LIMIT 1`, [id]);
   if (!existing) return { error: 'not_found' as const };
 
   const threshold = input.threshold === undefined ? null : Number(input.threshold);
@@ -487,7 +540,7 @@ export async function updateFollowUpRule(
   const priority = input.priority === undefined ? null : oneOf(input.priority, FOLLOW_UP_PRIORITIES);
   if (input.priority !== undefined && !priority) return { error: 'invalid_priority' as const };
 
-  const updated = await queryOne<any>(
+  const updated = await queryOne<FollowUpRuleRow>(
     `UPDATE "follow_up_rules"
      SET "threshold" = COALESCE($1, "threshold"),
          "windowDays" = COALESCE($2, "windowDays"),
@@ -603,16 +656,16 @@ export async function evaluateFollowUps(
     }
   }
 
-  const attendanceByChild = new Map<string, { date: string; status: any }[]>();
+  const attendanceByChild = new Map<string, AttendanceEvent[]>();
   for (const row of attendance) {
     const list = attendanceByChild.get(row.childId) ?? [];
-    list.push({ date: row.date, status: row.status });
+    list.push({ date: row.date, status: row.status as AttendanceStatus });
     attendanceByChild.set(row.childId, list);
   }
-  const visitsByChild = new Map<string, { date: string; status: any; followUpDate: string | null }[]>();
+  const visitsByChild = new Map<string, VisitationEvent[]>();
   for (const row of visitations) {
     const list = visitsByChild.get(row.childId) ?? [];
-    list.push({ date: row.date, status: row.status, followUpDate: row.followUpDate });
+    list.push({ date: row.date, status: row.status as VisitationStatus, followUpDate: row.followUpDate });
     visitsByChild.set(row.childId, list);
   }
   const openByChild = new Map<string, (typeof openCases)[number]>();
@@ -648,8 +701,8 @@ export async function evaluateFollowUps(
       {
         childId: student.id,
         enrolledAt: new Date(student.createdAt).toISOString().slice(0, 10),
-        attendance: (attendanceByChild.get(student.id) ?? []) as any,
-        visitations: (visitsByChild.get(student.id) ?? []) as any,
+        attendance: attendanceByChild.get(student.id) ?? [],
+        visitations: visitsByChild.get(student.id) ?? [],
         openFollowUp: open
           ? {
               id: open.id,
@@ -699,7 +752,7 @@ export async function evaluateFollowUps(
       if (filters.dryRun) continue;
 
       const servantId = student.assignedServantId || (student.classId ? leadByClass.get(student.classId) ?? null : null);
-      const inserted = await queryOne<any>(
+      const inserted = await queryOne<FollowUpRecord>(
         `INSERT INTO "follow_ups"
            ("id", "childId", "classId", "servantId", "ruleId", "status", "priority", "source",
             "reason", "dedupeKey", "dueDate", "createdBy", "createdAt", "updatedAt")

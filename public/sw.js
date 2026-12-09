@@ -1,24 +1,18 @@
-/* Sunday School service worker — v3
+/* Sunday for Coptic Orthodox Churches service worker.
  *
- * Caching policy:
- *  • Static build assets (_next/static, icons, fonts, images)
- *    → Cache-first (content-hashed; safe to serve stale)
- *  • Page navigations (excluding auth routes)
- *    → Network-first with offline fallback to /offline
- *  • API requests & auth routes (/api/*, /login, /logout, /register, /verify-*)
- *    → NEVER cached. All reads and mutations go directly to the server.
- *  • Service-worker script itself (/sw.js) & manifest
- *    → Never intercepted
- *
- * On logout the page sends CLEAR_DATA (optionally with a MessageChannel port),
- * which wipes all caches and re-precaches the shell offline fallback.
+ * Only immutable, content-hashed production chunks and the public offline
+ * shell are cached. Documents, RSC payloads, APIs, and user or tenant data are
+ * always fetched from the network.
  */
 
-const VERSION = "v4";
-const SHELL_CACHE = `ss-shell-${VERSION}`;
-const PAGES_CACHE = `ss-pages-${VERSION}`;
-const ASSETS_CACHE = `ss-assets-${VERSION}`;
-const ALL_CACHES = [SHELL_CACHE, PAGES_CACHE, ASSETS_CACHE];
+const scriptUrl = new URL(self.location.href);
+const rawBuildId = scriptUrl.searchParams.get("build") || "legacy";
+const BUILD_ID = rawBuildId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 80) || "legacy";
+const IS_PRODUCTION = scriptUrl.searchParams.get("mode") === "production";
+const CACHE_VERSION = `${BUILD_ID}-${IS_PRODUCTION ? "prod" : "dev"}`;
+const SHELL_CACHE = `ss-shell-${CACHE_VERSION}`;
+const ASSETS_CACHE = `ss-assets-${CACHE_VERSION}`;
+const APP_CACHE_PREFIXES = ["ss-shell-", "ss-assets-", "ss-pages-"];
 
 const OFFLINE_URL = "/offline";
 const PRECACHE = [
@@ -29,44 +23,50 @@ const PRECACHE = [
   "/icons/favicon-32.png",
 ];
 
-const NO_CACHE_PAGE_PREFIXES = [
-  "/login",
-  "/logout",
-  "/register",
-  "/forgot-password",
-  "/reset-password",
-  "/verify-email",
-  "/verify-otp",
-  "/super-admin",
-];
-
-function shouldCacheNavigation(pathname) {
-  return !NO_CACHE_PAGE_PREFIXES.some(
-    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
-  );
+function isAppCache(name) {
+  return APP_CACHE_PREFIXES.some((prefix) => name.startsWith(prefix));
 }
 
 async function precacheShell() {
   const cache = await caches.open(SHELL_CACHE);
-  await Promise.all(
-    PRECACHE.map(async (url) => {
+  const offlineResponse = await fetch(OFFLINE_URL, { cache: "reload" });
+  if (!offlineResponse.ok) {
+    throw new Error("Unable to install the offline shell.");
+  }
+  const html = IS_PRODUCTION ? await offlineResponse.clone().text() : "";
+  await cache.put(OFFLINE_URL, offlineResponse);
+
+  if (IS_PRODUCTION) {
+    const paths = [...html.matchAll(/(?:src|href)=["']([^"']*\/_next\/static\/[^"']+)["']/g)]
+      .map((match) => match[1])
+      .map((rawPath) => new URL(rawPath, self.location.origin))
+      .filter((asset) => asset.origin === self.location.origin && asset.pathname.startsWith("/_next/static/"));
+    const assets = await caches.open(ASSETS_CACHE);
+    await Promise.all(paths.map(async (asset) => {
       try {
-        const res = await fetch(url, { cache: "reload" });
-        if (res.ok) await cache.put(url, res);
+        const response = await fetch(asset, { cache: "reload" });
+        if (response.ok) await assets.put(asset, response);
       } catch {
-        // Individual precache failure should not prevent SW activation
+        // Missing optional preloads do not prevent the app from installing.
+      }
+    }));
+  }
+
+  await Promise.all(
+    PRECACHE.filter((url) => url !== OFFLINE_URL).map(async (url) => {
+      try {
+        const response = await fetch(url, { cache: "reload" });
+        if (response.ok) await cache.put(url, response);
+      } catch {
+        // App icons are optional for offline navigation.
       }
     }),
   );
 }
 
-// ── Install ──────────────────────────────────────────────────────────────────
-
 self.addEventListener("install", (event) => {
   event.waitUntil(precacheShell().then(() => self.skipWaiting()));
 });
-
-// ── Activate ─────────────────────────────────────────────────────────────────
 
 self.addEventListener("activate", (event) => {
   event.waitUntil(
@@ -74,14 +74,14 @@ self.addEventListener("activate", (event) => {
       .keys()
       .then((keys) =>
         Promise.all(
-          keys.filter((key) => !ALL_CACHES.includes(key)).map((key) => caches.delete(key)),
+          keys
+            .filter((key) => isAppCache(key) && key !== SHELL_CACHE && key !== ASSETS_CACHE)
+            .map((key) => caches.delete(key)),
         ),
       )
       .then(() => self.clients.claim()),
   );
 });
-
-// ── Messages ──────────────────────────────────────────────────────────────────
 
 self.addEventListener("message", (event) => {
   const type = event.data && event.data.type;
@@ -95,93 +95,78 @@ self.addEventListener("message", (event) => {
     event.waitUntil(
       caches
         .keys()
-        .then((keys) => Promise.all(keys.map((key) => caches.delete(key))))
+        .then((keys) =>
+          Promise.all(keys.filter(isAppCache).map((key) => caches.delete(key))),
+        )
         .then(() => precacheShell())
         .finally(() => {
-          if (event.ports && event.ports[0]) {
-            event.ports[0].postMessage({ ok: true });
-          }
+          if (event.ports && event.ports[0]) event.ports[0].postMessage({ ok: true });
         }),
     );
   }
 });
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function isStaticAsset(url) {
-  return (
-    url.pathname.startsWith("/_next/static/") ||
-    url.pathname.startsWith("/_next/image") ||
-    url.pathname.startsWith("/icons/") ||
-    url.pathname.startsWith("/images/") ||
-    /\.(?:png|jpe?g|webp|svg|ico|woff2?|ttf|otf|css|js)$/.test(url.pathname)
-  );
+async function notifyStaleAsset() {
+  const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+  for (const client of windows) client.postMessage({ type: "STALE_DEPLOYMENT_ASSET" });
 }
 
-// ── Fetch ─────────────────────────────────────────────────────────────────────
+async function fetchImmutableAsset(request) {
+  const cache = await caches.open(ASSETS_CACHE);
+  const cached = await cache.match(request);
+  if (cached) return cached;
+
+  const response = await fetch(request);
+  if (response.status === 404 || response.status === 410) {
+    await caches.delete(ASSETS_CACHE);
+    await notifyStaleAsset();
+    return response;
+  }
+  if (response.ok) await cache.put(request, response.clone());
+  return response;
+}
+
+async function fetchDocument(request) {
+  try {
+    // No service-worker or browser HTTP cache for documents, including
+    // authenticated HTML and the RSC data carried by navigations.
+    return await fetch(request, { cache: "no-store" });
+  } catch {
+    const shell = await caches.open(SHELL_CACHE);
+    return (await shell.match(OFFLINE_URL)) || Response.error();
+  }
+}
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;
-
-  // Only handle GET requests from our own origin
   if (request.method !== "GET") return;
+
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never intercept API calls, the manifest, or the SW itself
   if (
     url.pathname.startsWith("/api/") ||
     url.pathname === "/sw.js" ||
-    url.pathname === "/manifest.webmanifest"
+    url.pathname === "/manifest.webmanifest" ||
+    request.headers.has("RSC") ||
+    url.searchParams.has("_rsc")
   ) {
     return;
   }
 
-  // ── Static assets → cache-first ───────────────────────────────────────────
-  if (isStaticAsset(url)) {
-    event.respondWith(
-      caches.open(ASSETS_CACHE).then(async (cache) => {
-        const cached = await cache.match(request);
-        if (cached) return cached;
-        const response = await fetch(request);
-        if (response.ok) cache.put(request, response.clone());
-        return response;
-      }),
-    );
+  if (url.pathname.startsWith("/_next/static/")) {
+    if (IS_PRODUCTION) event.respondWith(fetchImmutableAsset(request));
     return;
   }
 
-  // ── Navigations → network-first with offline fallback ────────────────────
+  // Next route responses, image optimization, and dev/Turbopack modules are
+  // dynamic. Let the browser retrieve the current deployment every time.
+  if (url.pathname.startsWith("/_next/")) return;
+
   if (request.mode === "navigate") {
-    event.respondWith(
-      caches.open(PAGES_CACHE).then(async (cache) => {
-        try {
-          const response = await fetch(request);
-          // Cache successful, non-redirect, non-auth responses only.
-          // A redirect to /login must NOT be cached as the page content.
-          if (response.ok && !response.redirected && shouldCacheNavigation(url.pathname)) {
-            cache.put(request, response.clone());
-          }
-          return response;
-        } catch {
-          if (shouldCacheNavigation(url.pathname)) {
-            const cached = await cache.match(request);
-            if (cached) return cached;
-          }
-          const shellCache = await caches.open(SHELL_CACHE);
-          const offline = (await shellCache.match(OFFLINE_URL)) || (await caches.match(OFFLINE_URL));
-          return offline || Response.error();
-        }
-      }),
-    );
+    event.respondWith(fetchDocument(request));
   }
 });
-// ── Push ─────────────────────────────────────────────────────────────────────
-//
-// The payload is built on the server from fixed, generic copy: no child name,
-// phone number, or announcement body ever travels through the push service.
-// The service worker therefore renders only what it is given and never reads
-// page state (which does not exist while the app is closed).
 
 function safeNotificationLink(raw) {
   if (typeof raw !== "string") return "/notifications";
@@ -202,11 +187,8 @@ self.addEventListener("push", (event) => {
 
   const notification = payload.notification || {};
   const data = payload.data || {};
-  const title = typeof notification.title === "string" && notification.title ? notification.title : "إشعار جديد";
-  const body =
-    typeof notification.body === "string" && notification.body
-      ? notification.body
-      : "لديك تحديث جديد في التطبيق.";
+  const title = typeof notification.title === "string" && notification.title ? notification.title : "New notification";
+  const body = typeof notification.body === "string" && notification.body ? notification.body : "You have an update in the app.";
   const url = safeNotificationLink(data.url);
   const tag = typeof data.kind === "string" ? `ss-${data.kind.slice(0, 32)}` : "ss-push";
 
@@ -224,9 +206,7 @@ self.addEventListener("push", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = safeNotificationLink(
-    event.notification.data && event.notification.data.url,
-  );
+  const target = safeNotificationLink(event.notification.data && event.notification.data.url);
 
   event.waitUntil(
     self.clients

@@ -49,18 +49,19 @@ test('new church registration starts provisioning immediately and keeps the cron
   assert.match(read('app/api/super-admin/provision/route.ts'), /process\.env\.CRON_SECRET/);
 });
 
-test('register route defers class leadership when email verification is active', () => {
+test('register route defers class leadership until email verification completes', () => {
   const route = read('app/api/auth/register/route.ts');
 
   assert.match(route, /VALUES \(uuid_generate_v4\(\), \$1, \$2, false, true/);
   assert.match(route, /requiresEmailVerification: true/);
-  assert.match(route, /isEmailVerificationRequired/);
   assert.match(route, /issueEmailVerificationCode\(user\.id, user\.email/);
+  assert.match(route, /verificationEmailSent: sent/);
+  assert.doesNotMatch(route, /claimPendingClassLeadership|signAccessToken\(|issueRefreshToken\(/);
   // Guards registration may roll back a half-provisioned class-leader account.
   assert.match(route, /const rollbackRegistration = async \(\) => \{/);
   assert.doesNotMatch(route, /claimClassLeadership\(/);
-  assert.match(read('src/server/class-leader.ts'), /claimClassLeadership\(servant\.id, candidates\[0\]\.id\)/);
-  assert.match(read('app/api/auth/verify-email/route.ts'), /claimPendingClassLeadership\(activatedUser\.id\)/);
+  assert.doesNotMatch(read('app/api/auth/verify-email/route.ts'), /claimPendingClassLeadership/);
+  assert.match(read('app/api/class-leader-requests/route.ts'), /u\."emailVerified" = true/);
 });
 
 test('register route validates church code length before DB query', () => {
@@ -68,8 +69,9 @@ test('register route validates church code length before DB query', () => {
 
   // Length guard prevents oversized inputs from reaching the DB
   assert.match(route, /rawChurchCode\.length > 64/);
-  // Mismatch check: code must resolve to the same church as the explicit slug
-  assert.match(route, /explicitSlug !== codeRow\.slug/);
+  // Mismatch check: the resolved code must belong to the explicit church slug
+  assert.match(route, /explicitSlug !== resolvedCode\.churchSlug/);
+  assert.match(route, /resolvedCode\.churchId !== tenant\.churchId/);
 });
 
 test('provisioning never activates church without tenant identity verification', () => {

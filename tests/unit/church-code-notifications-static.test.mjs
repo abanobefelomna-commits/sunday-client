@@ -45,6 +45,10 @@ test('church-code helper targets privileged accounts and dedupes per code', () =
   assert.match(helper, /s\."role" IN \('مسؤول', 'أب كاهن'\)/);
   assert.match(helper, /u\."isActive" = true/);
   assert.match(helper, /church-code:\$\{/);
+  assert.match(helper, /codeId/);
+  assert.doesNotMatch(helper, /input\.code\.trim/);
+  assert.doesNotMatch(helper, /الرمز الحالي/);
+  assert.match(helper, /\/servants\?section=church-code/);
   assert.match(helper, /ON CONFLICT \("userId", "dedupeKey"\)/);
   assert.match(helper, /p\."churchCode" = false/);
 });
@@ -57,7 +61,8 @@ test('church codes are notified at provisioning and after rotation', () => {
   assert.match(provisioning, /notifyChurchCodeRecipients\(neon\(database\.connectionString\)/);
 
   assert.match(codeRoute, /notifyChurchCodeRecipients\(getDb\(\)/);
-  const rotateIndex = codeRoute.indexOf('platformTransaction([');
+  assert.match(codeRoute, /codeId: newCodeId/);
+  const rotateIndex = codeRoute.indexOf('platformTransaction<');
   const notifyRouteIndex = codeRoute.indexOf('notifyChurchCodeRecipients(');
   assert.ok(rotateIndex >= 0 && notifyRouteIndex > rotateIndex, 'rotation must notify after the new code is stored');
 });

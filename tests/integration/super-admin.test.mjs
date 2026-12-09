@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash, randomBytes } from 'node:crypto';
 import { neon } from '@neondatabase/serverless';
 import * as argon2 from 'argon2';
 import { databaseUrl, loadEnv } from '../helpers/env.mjs';
@@ -12,7 +13,7 @@ loadEnv();
  * they must NEVER run against a shared/production platform database.
  *
  * Provide a disposable database (same Neon project or any Postgres) and apply
- * platform migrations 001-005 to it, then point this variable at it:
+ * the platform migrations to it, then point this variable at it:
  *
  *   PLATFORM_DATABASE_URL=postgres://.../super_admin_test npm run db:migrate:platform
  *   SUPER_ADMIN_TEST_DATABASE_URL=postgres://.../super_admin_test npm run test:super-admin
@@ -62,9 +63,14 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
     setupSuperAdmin,
     authenticateSuperAdminPassword,
     issueSuperAdminSession,
+    isSuperAdminAccessSessionActive,
     refreshSuperAdminSession,
     revokeSuperAdminSession,
+    resetSuperAdminPassword,
     verifySuperAdminAccessToken,
+    checkSuperAdminAttemptLimit,
+    recordSuperAdminFailedAttempt,
+    clearSuperAdminFailedAttempts,
   } = await import('../../src/server/super-admin/auth.ts');
 
   const {
@@ -78,6 +84,7 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
 
   const { registerChurch } = await import('../../src/server/platform/churches.ts');
   const {
+    getChurchCodeForSuperAdmin,
     listChurchJoinCodes,
     revokeChurchJoinCode,
     rotateChurchJoinCode,
@@ -166,7 +173,102 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
     assert.equal(invalid, false, 'Must fail with wrong master password');
   });
 
-  await t.test('7. Super admin session issuance, token verification, and refresh work', async () => {
+  await t.test('7. Recovery tokens expire, are single-use, revoke sessions, and preserve the singleton', async () => {
+    const [before] = await platformQuery(
+      'SELECT "id" FROM "super_admin_credentials" WHERE "isSingleton" = true',
+    );
+    assert.ok(before?.id);
+
+    const createRecoveryToken = async () => {
+      const token = randomBytes(32).toString('base64url');
+      const tokenHash = createHash('sha256').update(token).digest('hex');
+      await platformQuery(
+        `INSERT INTO "super_admin_recovery_tokens"
+           ("credentialId", "tokenHash", "createdAt", "expiresAt", "consumedAt")
+         SELECT "id", $1, now(), now() + interval '20 minutes', NULL
+         FROM "super_admin_credentials" WHERE "isSingleton" = true
+         ON CONFLICT ("credentialId") DO UPDATE
+         SET "tokenHash" = EXCLUDED."tokenHash",
+             "createdAt" = EXCLUDED."createdAt",
+             "expiresAt" = EXCLUDED."expiresAt",
+             "consumedAt" = NULL`,
+        [tokenHash],
+      );
+      return token;
+    };
+
+    const expiredToken = await createRecoveryToken();
+    await platformQuery(
+      `UPDATE "super_admin_recovery_tokens" SET "expiresAt" = now() - interval '1 minute'`,
+    );
+    assert.equal(await resetSuperAdminPassword(expiredToken, 'NewSecurePassword2026!'), false);
+    const unknownToken = randomBytes(32).toString('base64url');
+    assert.equal(await resetSuperAdminPassword(unknownToken, 'NewSecurePassword2026!'), false);
+    assert.equal(await resetSuperAdminPassword(await createRecoveryToken(), 'weak'), false);
+
+    const otherCredentialId = '00000000-0000-4000-8000-000000000001';
+    const otherToken = randomBytes(32).toString('base64url');
+    await platformQuery(
+      `INSERT INTO "super_admin_credentials"
+         ("id", "isSingleton", "passwordHash", "setupCompletedAt", "createdAt", "updatedAt")
+       VALUES ($1, false, 'unused-test-hash', now(), now(), now())`,
+      [otherCredentialId],
+    );
+    await platformQuery(
+      `INSERT INTO "super_admin_recovery_tokens"
+         ("credentialId", "tokenHash", "createdAt", "expiresAt")
+       VALUES ($1, $2, now(), now() + interval '20 minutes')`,
+      [otherCredentialId, createHash('sha256').update(otherToken).digest('hex')],
+    );
+    assert.equal(
+      await resetSuperAdminPassword(otherToken, 'NewSecurePassword2026!'),
+      false,
+      'recovery tokens bound to a non-singleton credential must never be accepted',
+    );
+    await platformQuery(
+      'DELETE FROM "super_admin_credentials" WHERE "id" = $1',
+      [otherCredentialId],
+    );
+
+    const activeSession = await issueSuperAdminSession({ ip: '127.0.0.1' });
+    const recoveryToken = await createRecoveryToken();
+    const newPassword = 'RecoveredSecurePassword2026!';
+    const outcomes = await Promise.all([
+      resetSuperAdminPassword(recoveryToken, newPassword),
+      resetSuperAdminPassword(recoveryToken, newPassword),
+    ]);
+
+    assert.equal(outcomes.filter(Boolean).length, 1, 'only one concurrent consumer may succeed');
+    assert.equal(await resetSuperAdminPassword(recoveryToken, newPassword), false);
+    const [consumed] = await platformQuery(
+      `SELECT "tokenHash", "consumedAt" FROM "super_admin_recovery_tokens"
+       WHERE "credentialId" = $1`,
+      [before.id],
+    );
+    assert.notEqual(consumed.tokenHash, recoveryToken);
+    assert.ok(consumed.consumedAt);
+    assert.equal(await isSuperAdminAccessSessionActive(activeSession.accessToken), false);
+    assert.equal(await authenticateSuperAdminPassword(TEST_MASTER_PASSWORD), false);
+    assert.equal(await authenticateSuperAdminPassword(newPassword), true);
+
+    const [after] = await platformQuery(
+      'SELECT "id" FROM "super_admin_credentials" WHERE "isSingleton" = true',
+    );
+    assert.equal(after.id, before.id, 'recovery must preserve the existing Super Admin identity');
+
+    const rateLimitIp = '203.0.113.17';
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await recordSuperAdminFailedAttempt('recovery', rateLimitIp);
+    }
+    assert.equal(
+      (await checkSuperAdminAttemptLimit('recovery', rateLimitIp)).allowed,
+      false,
+      'recovery failures must be rate-limited across instances',
+    );
+    await clearSuperAdminFailedAttempts('recovery', rateLimitIp);
+  });
+
+  await t.test('8. Super Admin session issuance, token verification, and refresh work', async () => {
     const session = await issueSuperAdminSession({ ip: '127.0.0.1', userAgent: 'test-agent' });
     assert.ok(session.accessToken);
     assert.ok(session.refreshToken);
@@ -192,7 +294,7 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
     assert.equal(afterRevocation, null, 'Revoked refresh token must be rejected');
   });
 
-  await t.test('8. Church creation code generation stores secure hash and prefix', async () => {
+  await t.test('9. Church creation code generation stores secure hash and prefix', async () => {
     const created = await createChurchCreationCode({
       note: 'test-church-code-1',
       maxUses: 2,
@@ -217,7 +319,7 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
     assert.equal(rows[0].usedCount, 0);
   });
 
-  await t.test('9. Listing church creation codes never exposes raw code or hash', async () => {
+  await t.test('10. Listing church creation codes never exposes raw code or hash', async () => {
     const list = await listChurchCreationCodes();
     const found = list.find((c) => c.id === generatedCode.id);
     assert.ok(found);
@@ -226,7 +328,7 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
     assert.equal(Object.hasOwn(found, 'code'), false);
   });
 
-  await t.test('10. Church creation without creation code is rejected', async () => {
+  await t.test('11. Church creation without creation code is rejected', async () => {
     await assert.rejects(
       () =>
         registerChurch({
@@ -244,7 +346,7 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
     );
   });
 
-  await t.test('11. Church creation with invalid creation code is rejected', async () => {
+  await t.test('12. Church creation with invalid creation code is rejected', async () => {
     await assert.rejects(
       () =>
         registerChurch({
@@ -263,14 +365,15 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
     );
   });
 
-  await t.test('12. Church creation with valid code succeeds, consumes code, and associates creator', async () => {
+  await t.test('13. Church creation with valid code succeeds, consumes code, and associates creator', async () => {
     const slug = `test-church-${Date.now().toString().slice(-6)}`;
 
     const result = await registerChurch({
       churchName: `Test Saint Mary ${slug}`,
       slug,
       contactName: 'Father Bishoy',
-      contactEmail: `bishoy.${slug}@example.com`,
+      contactEmail: '',
+      contactPhone: '',
       adminName: 'Servant Mina',
       adminEmail: `mina.${slug}@example.com`,
       adminPhone: '+201099887766',
@@ -285,12 +388,15 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
 
     // Verify church record has creator info and code reference
     const [church] = await platformQuery(
-      `SELECT "id", "creationCodeId", "creatorName", "creatorEmail" FROM "churches" WHERE "id" = $1`,
+      `SELECT "id", "creationCodeId", "creatorName", "creatorEmail", "contactEmail", "contactPhone"
+       FROM "churches" WHERE "id" = $1`,
       [result.churchId],
     );
     assert.equal(church.creationCodeId, generatedCode.id);
     assert.equal(church.creatorName, 'Servant Mina');
     assert.equal(church.creatorEmail, `mina.${slug}@example.com`);
+    assert.equal(church.contactEmail, null);
+    assert.equal(church.contactPhone, null);
 
     await t.test('church join codes can be listed, rotated, and revoked without affecting creation codes', async () => {
       const [oldJoinCode] = await platformQuery(
@@ -305,13 +411,16 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
       assert.notEqual(replacement, oldJoinCode.code);
 
       const listed = await listChurchJoinCodes();
-      const churchCode = listed.find((row) => row.churchId === result.churchId);
-      assert.equal(churchCode?.code, replacement);
+      const churchCode = listed.find((row) => row.churchId === result.churchId && row.purpose === 'join' && row.status === 'active');
+      assert.ok(churchCode?.codeId);
+      assert.equal(churchCode?.codePrefix, replacement.slice(0, 5));
+      assert.equal(Object.hasOwn(churchCode ?? {}, 'code'), false, 'list endpoint must not return plaintext codes');
       assert.equal(churchCode?.churchName, `Test Saint Mary ${slug}`);
+      assert.equal((await getChurchCodeForSuperAdmin(churchCode.codeId))?.code, replacement);
 
       assert.equal(await revokeChurchJoinCode(result.churchId, '127.0.0.1'), true);
       const afterRevoke = await listChurchJoinCodes();
-      assert.equal(afterRevoke.find((row) => row.churchId === result.churchId)?.code, null);
+      assert.equal(afterRevoke.find((row) => row.churchId === result.churchId && row.purpose === 'join')?.status, 'revoked');
       assert.equal(await revokeChurchJoinCode(result.churchId), false);
     });
 
@@ -324,7 +433,7 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
     assert.equal(codeRow.status, 'active'); // maxUses was 2
   });
 
-  await t.test('13. Code reaches depleted status when maxUses is exhausted', async () => {
+  await t.test('14. Code reaches depleted status when maxUses is exhausted', async () => {
     const slug = `test-church2-${Date.now().toString().slice(-6)}`;
 
     // Use second and final usage of code
@@ -373,7 +482,7 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
     await platformQuery('DELETE FROM "churches" WHERE "slug" LIKE $1', ['test-church%']);
   });
 
-  await t.test('14. Rotating and revoking creation codes', async () => {
+  await t.test('15. Rotating and revoking creation codes', async () => {
     const singleCode = await createChurchCreationCode({
       note: 'test-code-to-rotate',
       maxUses: 1,

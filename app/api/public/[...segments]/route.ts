@@ -74,6 +74,42 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
         return NextResponse.json({ code: "INVALID_REQUEST" }, { status: 400 });
       }
 
+      // A code is resolved centrally so the server, not the client, decides
+      // which church and role it authorizes.
+      if (code) {
+        let resolved;
+        try {
+          const { resolveRegistrationCode } = await import("@/src/server/platform/registration-codes");
+          resolved = await resolveRegistrationCode(code);
+        } catch (error) {
+          console.error(
+            "[PublicChurchCodeLookup] code resolution failed:",
+            error instanceof Error ? error.name : "UnknownError",
+          );
+          return NextResponse.json(
+            { code: "PUBLIC_LOOKUP_UNAVAILABLE", message: "تعذر التحقق من الرمز الآن. حاول مرة أخرى لاحقًا." },
+            { status: 503, headers: { "Cache-Control": "no-store" } },
+          );
+        }
+        if (!resolved) {
+          return NextResponse.json(
+            { message: "رمز التسجيل غير صالح أو منتهي الصلاحية أو تم استخدامه" },
+            { status: 404, headers: { "Cache-Control": "no-store" } },
+          );
+        }
+        return NextResponse.json(
+          {
+            church: { slug: resolved.churchSlug, name: resolved.churchName },
+            registration: {
+              purpose: resolved.purpose,
+              role: resolved.role,
+              className: resolved.purpose === "class_leader" ? resolved.className : null,
+            },
+          },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
       const { platformQueryOne } = await import("@/src/server/platform/db");
       let church: {
         slug: string;
@@ -85,16 +121,9 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
         church = await platformQueryOne(
           `SELECT c."slug", c."name", c."city", c."verificationStatus"
            FROM "churches" c
-           LEFT JOIN "church_codes" cc
-             ON cc."churchId" = c."id"
-            AND cc."purpose" = 'join'
-            AND cc."revoked" = false
-            AND (cc."expiresAt" IS NULL OR cc."expiresAt" > now())
-           WHERE (($1::text <> '' AND upper(cc."code") = upper($1))
-                  OR ($2::text <> '' AND c."slug" = $2))
-             AND c."status" = 'active'
+           WHERE c."slug" = $1 AND c."status" = 'active'
            LIMIT 1`,
-          [code, slug],
+          [slug],
         );
       } catch (error) {
         console.error(
@@ -108,7 +137,7 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
       }
       if (!church) {
         return NextResponse.json(
-          { message: "رمز دعوة الكنيسة غير صالح أو منتهي الصلاحية" },
+          { message: "الكنيسة غير موجودة" },
           { status: 404, headers: { "Cache-Control": "no-store" } },
         );
       }
@@ -172,24 +201,16 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
       if (!provisioningToken) {
         return NextResponse.json({ code: "PROVISIONING_TOKEN_REQUIRED" }, { status: 401 });
       }
-      // The token hash binds this read to the caller that started the job, so a
-      // leaked or guessed job ID alone never reveals the church invitation code.
+      // The token hash binds provisioning status to the caller that started the job.
       const job = await platformQueryOne<{ status: string; currentStep: string }>(
         `SELECT "status", "currentStep" FROM "provisioning_jobs"
          WHERE "id" = $1 AND "provisioningTokenHash" = $2 LIMIT 1`,
         [jobId, sha256Hex(provisioningToken)],
       );
       if (!job) return NextResponse.json({ code: "NOT_FOUND" }, { status: 404 });
-      const church = await platformQueryOne<{ code: string }>(
-        `SELECT cc."code" FROM "church_codes" cc
-         JOIN "provisioning_jobs" pj ON pj."churchId" = cc."churchId"
-         WHERE pj."id" = $1 AND cc."purpose" = 'join' AND cc."revoked" = false LIMIT 1`,
-        [jobId],
-      );
       return NextResponse.json({
         status: job.status,
         progress: job.status === "succeeded" ? 100 : job.status === "running" ? 50 : 20,
-        churchCode: church?.code || undefined,
       });
     }
 

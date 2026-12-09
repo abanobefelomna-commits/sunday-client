@@ -13,6 +13,7 @@ const registerRoute = read('app/api/auth/register/route.ts');
 const verifyEmailRoute = read('app/api/auth/verify-email/route.ts');
 const resetPasswordRoute = read('app/api/auth/reset-password/route.ts');
 const classDetailRoute = read('app/api/classes/[id]/route.ts');
+const classLeadershipRoute = read('app/api/class-leader-requests/route.ts');
 const childrenDetailRoute = read('app/api/children/[id]/route.ts');
 const dashboardPage = read('app/dashboard/page.tsx');
 const servantsPage = read('app/servants/page.tsx');
@@ -42,7 +43,7 @@ test('servant APIs authorize every record by led class and blocked role changes'
   assert.match(servantsRoute, /access\.ledClassIds \?\? \[\]/);
   assert.match(servantsRoute, /canAssignServantRole\(access, roleCode\)/);
   assert.match(servantsRoute, /if \(!broadManager && !isClassLeaderAccess\(access\)\)/);
-  assert.match(servantsRoute, /claimClassLeadership/);
+  assert.match(servantsRoute, /reconcileServantLeadership/);
 
   assert.match(servantDetailRoute, /canManageServantRecord\(access, record\)/);
   assert.match(servantDetailRoute, /canAssignServantRole\(access, code\)/);
@@ -62,6 +63,17 @@ test('servant deletion removes the row and linked regular account from the datab
   assert.match(servantDetailRoute, /action: 'servant\.delete'/);
 });
 
+test('class assignment removal is manager-only, tenant-scoped, confirmed, and keeps history', () => {
+  assert.match(classLeadershipRoute, /action === 'remove-assignment'/);
+  assert.match(classLeadershipRoute, /c\."churchId" = \$3/);
+  assert.match(classLeadershipRoute, /DELETE FROM "servants_classes" sc/);
+  assert.match(classLeadershipRoute, /candidate\."isLeader" = false/);
+  assert.match(classLeadershipRoute, /class_member\.assignment_removed/);
+  assert.match(servantsPage, /openMemberAction\(s, memberClass, "remove-assignment"\)/);
+  assert.match(servantsPage, /Remove from this class/);
+  assert.match(servantsPage, /Attendance and follow-up history remain/);
+});
+
 test('child deletion is permanent and relies on cascading dependent rows', () => {
   assert.match(childrenDetailRoute, /DELETE FROM "children" WHERE "id" = \$1/);
   assert.doesNotMatch(childrenDetailRoute, /SET "deletedAt" = now\(\)/);
@@ -73,25 +85,28 @@ test('note deletion removes the row from the database', () => {
   assert.doesNotMatch(studentNotes, /UPDATE "student_notes" SET "deletedAt"/);
 });
 
-test('class-leader registration claims exactly one vacant class and rolls back on failure', () => {
-  assert.match(registerRoute, /servantRole === 'class_leader'/);
-  assert.match(registerRoute, /assignedGrades\.length !== 1/);
+test('class-leader registration requests require explicit intent and manager approval', () => {
+  assert.match(registerRoute, /requestClassLeadership/);
+  assert.match(registerRoute, /grades.length !== 1/);
   assert.match(registerRoute, /candidates\.length > 1/);
   assert.match(registerRoute, /classLeaderTarget/);
-  // The slot is claimed only once the mailbox is proven, never at registration.
+  assert.match(registerRoute, /INSERT INTO "class_leadership_requests"/);
+  assert.match(registerRoute, /pendingClassLeaderRequest/);
+  // Verification and login never assign leadership; only the manager approval route does.
   assert.doesNotMatch(registerRoute, /claimClassLeadership\(/);
-  assert.match(verifyEmailRoute, /claimPendingClassLeadership\(/);
-  assert.match(resetPasswordRoute, /claimPendingClassLeadership\(/);
+  assert.doesNotMatch(verifyEmailRoute, /claimPendingClassLeadership/);
+  assert.doesNotMatch(resetPasswordRoute, /claimPendingClassLeadership/);
+  assert.match(read('app/api/class-leader-requests/route.ts'), /action === 'approve'/);
   assert.match(registerRoute, /rollbackRegistration/);
   assert.match(verifyEmailRoute, /ledClassIds: access\.ledClassIds \?\? \[\]/);
 });
 
-test('class updates validate the leader, enforce one class per leader, and promote roles', () => {
-  assert.match(classDetailRoute, /otherLeadClassId/);
+test('class updates validate the leader and enforce one class per leader', () => {
+  assert.match(classDetailRoute, /alreadyPrimary/);
   assert.match(classDetailRoute, /قائد الفصل يجب أن يكون خادمًا معيّنًا لهذا الفصل/);
   assert.match(classDetailRoute, /لا يمكن تعيين مسؤول أو كاهن قائدًا لفصل/);
-  assert.match(classDetailRoute, /SET "role" = 'قائد فصل'/);
-  assert.match(classDetailRoute, /SET "role" = 'خادم'/);
+  assert.match(classDetailRoute, /INSERT INTO "class_leaders"/);
+  assert.match(classDetailRoute, /DELETE FROM "class_leaders"/);
 });
 
 test('migration 010 adds integrity constraints without deleting church data', () => {

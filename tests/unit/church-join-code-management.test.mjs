@@ -8,13 +8,20 @@ const read = (path) => readFileSync(resolve(process.cwd(), path), 'utf8');
 test('Super Admin join-code endpoints are guarded and write operations are same-origin protected', () => {
   const listRoute = read('app/api/super-admin/church-join-codes/route.ts');
   const churchRoute = read('app/api/super-admin/church-join-codes/[churchId]/route.ts');
+  const fullCodeRoute = read('app/api/super-admin/church-join-codes/code/[codeId]/route.ts');
 
   assert.match(listRoute, /requireSuperAdmin/);
   assert.match(listRoute, /Cache-Control.*no-store/);
+  assert.match(listRoute, /readiness/);
   assert.match(churchRoute, /requireSuperAdmin/);
   assert.equal((churchRoute.match(/requireSameOrigin\(req\)/g) || []).length, 2);
   assert.match(churchRoute, /UUID_PATTERN/);
   assert.match(churchRoute, /body\.action !== 'rotate'/);
+  assert.match(fullCodeRoute, /requireSuperAdmin/);
+  assert.equal((fullCodeRoute.match(/requireSameOrigin\(req\)/g) || []).length, 3);
+  assert.match(fullCodeRoute, /getChurchCodeForSuperAdmin\(codeId\)/);
+  assert.match(fullCodeRoute, /no-store, private/);
+  assert.doesNotMatch(fullCodeRoute, /searchParams\.get\(['"]churchId/);
 });
 
 test('join-code management reuses church_codes and never audits plaintext codes', () => {
@@ -30,6 +37,55 @@ test('join-code management reuses church_codes and never audits plaintext codes'
   assert.match(service, /"purpose" = \$2/);
   assert.doesNotMatch(service, /after:\s*\{[^}]*code\s*[,}]/);
   assert.match(service, /WHERE c\."status" <> 'archived'/);
+  const listing = service.slice(service.indexOf('export async function listChurchJoinCodes'), service.indexOf('export async function getChurchCodeForSuperAdmin'));
+  assert.match(listing, /left\(cc\."code", 5\)/);
+  assert.doesNotMatch(listing, /cc\."code" AS "code"/);
+  assert.match(service, /requireMigration\(readiness\.migration008Applied, '008'\)/);
+  assert.match(service, /cc\."maxUses"/);
+});
+
+test('dashboard reveals and copies each authorized full code and uses server statistics', () => {
+  const dashboard = read('app/super-admin/dashboard/page.tsx');
+  const statsService = read('src/server/super-admin/dashboard-stats.ts');
+  const statsRoute = read('app/api/super-admin/dashboard-stats/route.ts');
+
+  assert.match(dashboard, /fetch\("\/api\/super-admin\/dashboard-stats", \{ cache: "no-store" \}\)/);
+  assert.match(dashboard, /getFullChurchCode\(/);
+  assert.match(dashboard, /handleCopyChurchCode/);
+  assert.match(dashboard, /handleRevealChurchCode/);
+  assert.match(dashboard, /handleRotateJoinCode/);
+  assert.match(dashboard, /Legacy hash-only code/);
+  assert.match(dashboard, /handleRevealCreationCode/);
+  assert.match(dashboard, /getFullCreationCode/);
+  assert.match(dashboard, /activeByType\.classLeader/);
+  assert.match(dashboard, /church\.className/);
+  assert.doesNotMatch(dashboard, /localStorage|sessionStorage/);
+  assert.match(statsService, /listChurchCreationCodes\(\)/);
+  assert.match(statsService, /listChurchJoinCodes\(\)/);
+  assert.match(statsService, /status === 'active'/);
+  assert.match(statsService, /status === 'expired'/);
+  assert.match(statsRoute, /requireSuperAdmin/);
+  assert.match(statsRoute, /no-store, private/);
+});
+
+test('service worker does not cache authenticated documents or development chunks', () => {
+  const worker = read('public/sw.js');
+  const layout = read('app/layout.tsx');
+  const header = read('app/components/AppHeader.tsx');
+  const dashboard = read('app/dashboard/page.tsx');
+
+  assert.match(worker, /cache: "no-store"/);
+  assert.match(worker, /request\.headers\.has\("RSC"\)/);
+  assert.match(worker, /url\.searchParams\.has\("_rsc"\)/);
+  assert.match(worker, /url\.pathname\.startsWith\("\/_next\/static\/"\)/);
+  assert.match(worker, /if \(IS_PRODUCTION\)/);
+  assert.match(worker, /key !== SHELL_CACHE && key !== ASSETS_CACHE/);
+  assert.match(worker, /STALE_DEPLOYMENT_ASSET/);
+  assert.doesNotMatch(worker, /const PAGES_CACHE/);
+  assert.match(layout, /buildId=\{pwaBuildId\}/);
+  assert.match(layout, /VERCEL_DEPLOYMENT_ID/);
+  assert.doesNotMatch(header, /SeasonalTheme/);
+  assert.doesNotMatch(dashboard, /SeasonalTheme/);
 });
 
 test('dashboard distinguishes church join codes from church creation codes', () => {
@@ -41,34 +97,43 @@ test('dashboard distinguishes church join codes from church creation codes', () 
   assert.match(dashboard, /رمز تسجيل للأب الكاهن/);
   assert.match(dashboard, /\/api\/super-admin\/church-join-codes/);
   assert.match(dashboard, /church\.purpose/);
-  assert.match(dashboard, /لن يؤثر ذلك على الحسابات الحالية/);
+  assert.match(dashboard, /لن يؤثر على الحسابات الحالية/);
 });
 
-test('join and role codes are checked centrally and privileged roles have no grade assignment', () => {
+test('registration roles are derived from one centrally resolved code', () => {
+  const resolver = read('src/server/platform/registration-codes.ts');
   const registration = read('app/api/auth/register/route.ts');
   const codeLookup = read('app/api/auth/church-code/route.ts');
   const publicProxy = read('app/api/public/[...segments]/route.ts');
   const joinFlow = read('app/join/join-church-flow.tsx');
   const registerPage = read('app/register/page.tsx');
 
-  assert.match(codeLookup, /cc\."revoked" = false/);
-  assert.match(codeLookup, /cc\."purpose" = 'join'/);
-  assert.match(codeLookup, /c\."status" = 'active'/);
-  assert.match(publicProxy, /c\."slug" = \$2/);
-  assert.match(registration, /explicitSlug !== codeRow\.slug/);
-  assert.match(registration, /VALUES \(uuid_generate_v4\(\), \$1, \$2, false, true, \$3, \$4, \$5, \$6, \$7::users_grades_enum\[\]/);
-  assert.match(registration, /accountRole = 'admin'/);
-  assert.match(registration, /accountRole = 'priest'/);
-  assert.match(registration, /isPrivileged \|\| openJoin \? \[\]/);
-  assert.match(registration, /"purpose" = \$2/);
+  assert.match(resolver, /REGISTRATION_ROLE_BY_PURPOSE/);
+  assert.match(resolver, /join: 'servant'/);
+  assert.match(resolver, /class_leader: 'class_leader'/);
+  assert.match(resolver, /admin: 'admin'/);
+  assert.match(resolver, /priest: 'priest'/);
+  assert.match(resolver, /cc\."revoked" = false/);
+  assert.match(resolver, /c\."status" = 'active'/);
+  assert.match(codeLookup, /resolveRegistrationCode/);
+  assert.match(codeLookup, /no-store/);
+  assert.match(publicProxy, /resolveRegistrationCode/);
+  assert.match(registration, /resolvedCode\?\.purpose/);
+  assert.match(registration, /authorizedRole/);
+  assert.match(registration, /resolvedCode\.churchId !== tenant\.churchId/);
+  assert.match(registration, /consumeChurchRoleCode/);
+  assert.match(registration, /consumeChurchJoinCode/);
   assert.doesNotMatch(registration, /body\.role(?:\s|=)/);
   assert.match(joinFlow, /\/register\?church=/);
   assert.match(joinFlow, /sessionStorage\.setItem\("churchJoinCode"/);
   assert.match(joinFlow, /router\.push\(`\/register\?church=/);
-  assert.doesNotMatch(joinFlow, /join-requests/);
   assert.doesNotMatch(joinFlow, /register\?church=[^`]*code=/);
   assert.match(registerPage, /sessionStorage\.removeItem\("churchJoinCode"\)/);
-  assert.match(registerPage, /churchSlug: churchSlug \|\| requestedChurchSlug/);
+  assert.doesNotMatch(registerPage, /roleCode/);
+  assert.doesNotMatch(registerPage, /setServantRole/);
+  assert.match(registerPage, /requestClassLeadership: requestingClassLeadership \|\| undefined/);
+  assert.doesNotMatch(registerPage, /servantRole:/);
+  assert.match(registerPage, /registration\.role/);
   // While verification is paused the server mints a session and the page
   // enters the app; when verification is active it still routes to the
   // verification screen first.
@@ -80,5 +145,59 @@ test('join and role codes are checked centrally and privileged roles have no gra
     verificationBranch > -1 && dashboardRedirect > verificationBranch,
     'the dashboard redirect must stay after the verification branch',
   );
+});
+
+test('class leader invitations are single-use, class-scoped, and manager-only', () => {
+  const service = read('src/server/platform/class-leader-invitations.ts');
+  const readiness = read('src/server/platform/registration-codes.ts');
+  const route = read('app/api/class-leader-invitations/route.ts');
+  const migration = read('db/platform/013_class_leader_invitation_codes.sql');
+
+  assert.match(service, /'class_leader'/);
+  assert.match(service, /"classId"/);
+  assert.match(service, /"className"/);
+  assert.match(service, /maxUses/);
+  assert.match(service, /"revoked" = true/);
+  assert.match(service, /actorType: 'system'/);
+  assert.doesNotMatch(service, /console\.(log|info|warn)\([^)]*code/i);
+  assert.match(route, /requireSameOrigin/);
+  assert.match(route, /canManageMembership/);
+  assert.match(route, /revokeClassLeaderInvitation/);
+  assert.match(route, /getClassLeaderInvitationCode/);
+  assert.match(route, /codeId/);
+  assert.match(route, /no-store, private/);
+  assert.match(readiness, /classScopeCheck/);
+  assert.match(migration, /class_leader/);
+});
+
+test('recoverable church-creation codes retain a hash and use authenticated encryption', () => {
+  const migration = read('db/platform/015_recoverable_church_creation_codes.sql');
+  const crypto = read('src/server/super-admin/code-crypto.ts');
+  const service = read('src/server/super-admin/codes.ts');
+  const route = read('app/api/super-admin/codes/[id]/route.ts');
+
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS "encryptedCode"/);
+  assert.match(migration, /legacy rows remain NULL/i);
+  assert.match(crypto, /createCipheriv\('aes-256-gcm'/);
+  assert.match(crypto, /setAAD/);
+  assert.match(crypto, /hkdfSync/);
+  assert.match(service, /"codeHash", "encryptedCode"/);
+  assert.match(service, /safeEqual\(hashCreationCode\(code\), row\.codeHash\)/);
+  assert.match(route, /requireSuperAdmin/);
+  assert.match(route, /no-store, private/);
+  assert.doesNotMatch(route, /console\.error\([^\n]*code\s*[,)]/i);
+});
+
+test('super admin code notifications never carry the code itself', () => {
+  const service = read('src/server/platform/super-admin-notifications.ts');
+  const route = read('app/api/super-admin/notifications/route.ts');
+  const dashboard = read('app/super-admin/dashboard/page.tsx');
+
+  assert.match(service, /notifySuperAdminMembershipCodeGenerated/);
+  assert.match(service, /ON CONFLICT \("dedupeKey"\) DO NOTHING/);
+  assert.doesNotMatch(service, /input\.code\b|code:\s*input/);
+  assert.match(route, /requireSuperAdmin/);
+  assert.match(route, /no-store, private/);
+  assert.match(dashboard, /\/api\/super-admin\/notifications/);
 });
 

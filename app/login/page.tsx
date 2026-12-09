@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  ApiError,
   clearStoredAuthAsync,
   getStoredUser,
   isTwoFactorChallenge,
@@ -72,7 +73,12 @@ function LoginForm() {
       toast.success(t("login.welcome", { name }));
       window.location.href = nextDestination(searchParams.get("next"));
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : t("login.failed");
+      const msg =
+        err instanceof ApiError && err.data.code === "EMAIL_DELIVERY_UNAVAILABLE"
+          ? t("login.emailVerificationUnavailable")
+          : err instanceof Error
+            ? err.message
+            : t("login.failed");
       setError(msg);
       toast.error(msg);
       setLoading(false);

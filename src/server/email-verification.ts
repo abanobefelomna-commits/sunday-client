@@ -2,20 +2,10 @@ import { createEmailVerificationLink, createOtp } from './otp';
 import { isEmailDeliveryActive, sendVerificationEmail } from './email';
 import { getAppBaseUrl } from './platform/config';
 
-/**
- * Email verification is temporarily paused while Resend delivery is disabled.
- * When `EMAIL_DELIVERY_ENABLED=true` is set, every new session once again
- * requires a verified mailbox.
- */
-export function isEmailVerificationRequired(): boolean {
-  return isEmailDeliveryActive();
-}
-
-/** True when email verification is paused, or after the account has proven mailbox ownership. */
+/** True only after the account has proven mailbox ownership. */
 export function emailVerificationAllowsSignIn(input: {
   emailVerified: boolean;
 }): boolean {
-  if (!isEmailVerificationRequired()) return true;
   return input.emailVerified;
 }
 

@@ -21,7 +21,7 @@ import {
   requireSameOrigin,
 } from '@/src/server/security';
 import { emailVerificationAllowsSignIn } from '@/src/server/email-verification';
-import { claimPendingClassLeadership } from '@/src/server/class-leader';
+import { isEmailDeliveryActive } from '@/src/server/email';
 import {
   isLoginTwoFactorRequired,
   issueLoginCode,
@@ -155,11 +155,14 @@ export async function POST(req: Request) {
           emailVerified: user.emailVerified,
         })
       ) {
+        const emailDeliveryActive = isEmailDeliveryActive();
         return NextResponse.json(
           {
             error: 'email_not_verified',
-            message:
-              'أكّد بريدك الإلكتروني أولًا، ثم اطلب رمزًا جديدًا من صفحة التأكيد إذا لم يصلك.',
+            code: emailDeliveryActive ? 'EMAIL_NOT_VERIFIED' : 'EMAIL_DELIVERY_UNAVAILABLE',
+            message: emailDeliveryActive
+              ? 'أكّد بريدك الإلكتروني أولًا، ثم اطلب رمزًا جديدًا من صفحة التأكيد إذا لم يصلك.'
+              : 'This account remains unverified. Email delivery is unavailable until the official sender domain is configured.',
             email: user.email,
           },
           { status: 403 },
@@ -199,16 +202,9 @@ export async function POST(req: Request) {
         }
       }
 
-      // The pending class leadership is completed only after the account has
-      // passed the verified-mailbox gate; the helper only fills an empty slot
-      // in the account's own church.
-      try {
-        await claimPendingClassLeadership(user.id);
-      } catch (claimError) {
-        console.warn('[login] leadership claim skipped:', claimError);
-      }
-
       const { password: _pw, isActive: _active, ...safeUser } = user;
+      void _pw;
+      void _active;
 
       const payload = {
         sub: user.id,

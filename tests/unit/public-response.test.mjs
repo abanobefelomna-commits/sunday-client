@@ -56,7 +56,30 @@ test('provisioning status strips upstream error details and clamps progress', ()
 
 test('church code lookup and join request reject unsafe public response shapes', () => {
   assert.equal(sanitizePublicSuccess('POST', 'church-code/lookup', { church: { slug: 'st-mary', name: 'St Mary', churchCode: 'secret' } })?.church?.churchCode, undefined);
-  assert.equal(sanitizePublicSuccess('POST', 'join-requests', { status: 'approved', membershipId: 'private' }), null);
+
+  const lookup = sanitizePublicSuccess('POST', 'church-code/lookup', {
+    church: { slug: 'st-mary', name: 'St Mary', verificationStatus: 'verified' },
+    registration: { purpose: 'class_leader', role: 'class_leader', className: 'Grade 3', code: 'secret' },
+    code: 'secret',
+  });
+  assert.deepEqual(lookup, {
+    church: {
+      slug: 'st-mary',
+      name: 'St Mary',
+      city: null,
+      publicDescription: null,
+      verificationStatus: 'verified',
+    },
+    registration: { purpose: 'class_leader', role: 'class_leader', className: 'Grade 3' },
+  });
+  assert.equal(JSON.stringify(lookup).includes('secret'), false);
+
+  const forged = sanitizePublicSuccess('POST', 'church-code/lookup', {
+    church: { slug: 'st-mary', name: 'St Mary' },
+    registration: { purpose: 'join', role: 'admin' },
+  });
+  assert.deepEqual(forged?.registration, undefined);
+  assert.deepEqual(sanitizePublicSuccess('POST', 'join-requests', { status: 'approved', membershipId: 'private' }), null);
   assert.deepEqual(sanitizePublicSuccess('POST', 'join-requests', { status: 'pending', membershipId: 'private' }), { status: 'pending' });
 });
 

@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { platformQuery, platformQueryOne } from '../platform/db.ts';
-import { sha256Hex } from '../platform/crypto.ts';
+import { safeEqual, sha256Hex } from '../platform/crypto.ts';
 import { recordPlatformAudit } from '../platform/audit.ts';
+import { decryptChurchCreationCode, encryptChurchCreationCode } from './code-crypto.ts';
 
 export interface CreationCodeRecord {
   id: string;
@@ -15,6 +16,8 @@ export interface CreationCodeRecord {
   lastUsedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+  churchNames: string[];
+  hasRecoverableCode: boolean;
 }
 
 export interface GeneratedCreationCode {
@@ -27,6 +30,17 @@ export interface GeneratedCreationCode {
 }
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+async function recordAuditBestEffort(input: Parameters<typeof recordPlatformAudit>[0]): Promise<void> {
+  try {
+    await recordPlatformAudit(input);
+  } catch (error: unknown) {
+    console.error(
+      '[church-creation-code] audit write failed:',
+      error instanceof Error ? error.name : 'UnknownError',
+    );
+  }
+}
 
 /** Generate a 130-bit church creation code. The raw code is shown only once. */
 export function generateRawCreationCode(): string {
@@ -48,8 +62,8 @@ export function hashCreationCode(code: string): string {
 
 /**
  * Generate a new church creation code.
- * The raw code is returned ONLY ONCE upon creation so the Super Admin can copy it.
- * The database stores only the SHA-256 hash and a non-sensitive prefix.
+ * The code keeps its SHA-256 verification hash and an authenticated encrypted
+ * copy for authorized Super Admin retrieval.
  */
 export async function createChurchCreationCode(options: {
   note?: string | null;
@@ -61,6 +75,7 @@ export async function createChurchCreationCode(options: {
 }): Promise<GeneratedCreationCode> {
   const rawCode = generateRawCreationCode();
   const codeHash = hashCreationCode(rawCode);
+  const encryptedCode = encryptChurchCreationCode(rawCode);
   const codePrefix = rawCode.slice(0, 7); // e.g. "CC-7X9K"
   const maxUses = Math.max(1, Math.min(100, Number(options.maxUses || 1)));
   const note = options.note ? options.note.trim().slice(0, 255) : null;
@@ -79,14 +94,14 @@ export async function createChurchCreationCode(options: {
 
   const inserted = await platformQueryOne<{ expiresAt: Date }>(
     `INSERT INTO "church_creation_codes"
-       ("id", "codeHash", "codePrefix", "note", "maxUses", "usedCount", "status", "expiresAt", "createdBy", "createdAt", "updatedAt")
-     VALUES ($1, $2, $3, $4, $5, 0, 'active', now() + ($6 || ' hours')::interval, COALESCE($7, 'super_admin'), now(), now())
+       ("id", "codeHash", "encryptedCode", "codePrefix", "note", "maxUses", "usedCount", "status", "expiresAt", "createdBy", "createdAt", "updatedAt")
+     VALUES ($1, $2, $3, $4, $5, $6, 0, 'active', now() + ($7 || ' hours')::interval, COALESCE($8, 'super_admin'), now(), now())
      RETURNING "expiresAt"`,
-    [id, codeHash, codePrefix, note, maxUses, String(expiresInHours), options.createdBy ?? null],
+    [id, codeHash, encryptedCode, codePrefix, note, maxUses, String(expiresInHours), options.createdBy ?? null],
   );
   if (!inserted) throw new Error('CREATION_CODE_INSERT_FAILED');
 
-  await recordPlatformAudit({
+  await recordAuditBestEffort({
     actorId: options.createdBy ?? null,
     actorType: 'platform_admin',
     action: 'church_creation_code.created',
@@ -108,7 +123,7 @@ export async function createChurchCreationCode(options: {
 
 /**
  * List existing creation codes.
- * NEVER returns the codeHash or the full plaintext code.
+ * NEVER returns the verification hash, ciphertext, or full plaintext code.
  */
 export async function listChurchCreationCodes(): Promise<CreationCodeRecord[]> {
   const expired = await platformQuery<{ id: string; codePrefix: string }>(
@@ -128,12 +143,46 @@ export async function listChurchCreationCodes(): Promise<CreationCodeRecord[]> {
   }
 
   const rows = await platformQuery<CreationCodeRecord>(
-    `SELECT "id", "codePrefix", "note", "maxUses", "usedCount", "status", "expiresAt", "revokedAt", "lastUsedAt", "createdAt", "updatedAt"
-     FROM "church_creation_codes"
-     ORDER BY "createdAt" DESC`,
+    `SELECT cc."id", cc."codePrefix", cc."note", cc."maxUses", cc."usedCount", cc."status",
+            cc."expiresAt", cc."revokedAt", cc."lastUsedAt", cc."createdAt", cc."updatedAt",
+            (cc."encryptedCode" IS NOT NULL) AS "hasRecoverableCode",
+            COALESCE((
+              SELECT array_agg(c."name" ORDER BY c."createdAt", c."id")
+              FROM "churches" c
+              WHERE c."creationCodeId" = cc."id" AND c."status" <> 'archived'
+            ), ARRAY[]::text[]) AS "churchNames"
+     FROM "church_creation_codes" cc
+     ORDER BY cc."createdAt" DESC`,
   );
 
   return rows.map((row) => row.status === 'depleted' ? { ...row, status: 'used' } : row);
+}
+
+/** Return one currently valid code to the authenticated Super Admin only. */
+export async function getChurchCreationCodeForSuperAdmin(codeId: string): Promise<{
+  id: string;
+  code: string;
+} | null> {
+  const row = await platformQueryOne<{
+    id: string;
+    codeHash: string;
+    encryptedCode: string | null;
+  }>(
+    `SELECT "id", "codeHash", "encryptedCode"
+     FROM "church_creation_codes"
+     WHERE "id" = $1 AND "status" = 'active' AND "revokedAt" IS NULL
+       AND ("expiresAt" IS NULL OR "expiresAt" > now())
+       AND "usedCount" < "maxUses"
+     LIMIT 1`,
+    [codeId],
+  );
+  if (!row?.encryptedCode) return null;
+
+  const code = decryptChurchCreationCode(row.encryptedCode);
+  if (!safeEqual(hashCreationCode(code), row.codeHash)) {
+    throw new Error('Church creation code ciphertext does not match its verification hash.');
+  }
+  return { id: row.id, code };
 }
 
 /**
@@ -168,38 +217,65 @@ export async function revokeChurchCreationCode(codeId: string, ip?: string | nul
 export async function rotateChurchCreationCode(
   codeId: string,
   ip?: string | null,
+  createdBy?: string | null,
 ): Promise<GeneratedCreationCode | null> {
-  const oldCode = await platformQueryOne<CreationCodeRecord>(
-    `SELECT * FROM "church_creation_codes" WHERE "id" = $1 LIMIT 1`,
-    [codeId],
+  const rawCode = generateRawCreationCode();
+  const encryptedCode = encryptChurchCreationCode(rawCode);
+  const rotated = await platformQueryOne<{
+    id: string;
+    expiresAt: Date | null;
+    note: string | null;
+    maxUses: number;
+    oldCodePrefix: string;
+  }>(
+    `WITH target AS (
+       SELECT "id", "note", "maxUses", "usedCount", "expiresAt", "createdBy", "codePrefix"
+       FROM "church_creation_codes"
+       WHERE "id" = $1 AND "status" = 'active' AND "revokedAt" IS NULL
+         AND ("expiresAt" IS NULL OR "expiresAt" > now())
+         AND "usedCount" < "maxUses"
+       FOR UPDATE
+     ), revoked AS (
+       UPDATE "church_creation_codes" current
+       SET "status" = 'revoked', "revokedAt" = now(), "updatedAt" = now()
+       FROM target
+       WHERE current."id" = target."id" AND current."status" = 'active'
+       RETURNING target."note", target."maxUses", target."usedCount", target."expiresAt",
+                 target."createdBy", target."codePrefix" AS "oldCodePrefix"
+     ), inserted AS (
+       INSERT INTO "church_creation_codes"
+         ("id", "codeHash", "encryptedCode", "codePrefix", "note", "maxUses", "usedCount", "status", "expiresAt", "createdBy", "createdAt", "updatedAt")
+       SELECT $2, $3, $4, $5, revoked."note", revoked."maxUses", revoked."usedCount", 'active',
+              revoked."expiresAt", COALESCE($6, revoked."createdBy"), now(), now()
+       FROM revoked
+       RETURNING "id", "expiresAt"
+     )
+     SELECT inserted."id", inserted."expiresAt", revoked."note", revoked."maxUses", revoked."oldCodePrefix"
+     FROM inserted CROSS JOIN revoked`,
+    [codeId, randomUUID(), hashCreationCode(rawCode), encryptedCode, rawCode.slice(0, 7), createdBy ?? null],
   );
 
-  if (!oldCode) return null;
+  if (!rotated) return null;
 
-  // Revoke old code
-  await revokeChurchCreationCode(codeId, ip);
-
-  // Create new code with same attributes
-  const newCode = await createChurchCreationCode({
-    note: oldCode.note,
-    maxUses: oldCode.maxUses,
-    expiresInHours: oldCode.expiresAt
-      ? Math.max(1, Math.ceil((new Date(oldCode.expiresAt).getTime() - Date.now()) / (60 * 60 * 1000)))
-      : 30 * 24,
-    ip,
-  });
-
-  await recordPlatformAudit({
+  await recordAuditBestEffort({
+    actorId: createdBy ?? null,
     actorType: 'platform_admin',
     action: 'church_creation_code.rotated',
     entityType: 'church_creation_code',
-    entityId: newCode.id,
+    entityId: rotated.id,
     ip: ip ?? null,
-    before: { oldCodeId: codeId, oldPrefix: oldCode.codePrefix },
-    after: { newCodeId: newCode.id, newPrefix: newCode.codePrefix },
+    before: { oldCodeId: codeId, oldPrefix: rotated.oldCodePrefix },
+    after: { newCodeId: rotated.id, newPrefix: rawCode.slice(0, 7) },
   });
 
-  return newCode;
+  return {
+    id: rotated.id,
+    code: rawCode,
+    codePrefix: rawCode.slice(0, 7),
+    expiresAt: rotated.expiresAt,
+    maxUses: rotated.maxUses,
+    note: rotated.note,
+  };
 }
 
 /**

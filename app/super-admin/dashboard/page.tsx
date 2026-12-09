@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { useI18n } from "@/app/lib/app-i18n";
 import {
   Shield,
   KeyRound,
@@ -15,6 +16,7 @@ import {
   Sparkles,
   Users,
   Search,
+  Bell,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -29,6 +31,8 @@ interface CreationCode {
   revokedAt: string | null;
   lastUsedAt: string | null;
   createdAt: string;
+  churchNames: string[];
+  hasRecoverableCode: boolean;
 }
 
 interface ChurchItem {
@@ -46,11 +50,14 @@ interface ChurchItem {
 }
 
 interface ChurchJoinCode {
+  codeId: string | null;
   churchId: string;
   churchName: string;
   churchSlug: string;
   churchStatus: string;
-  purpose: "join" | "admin" | "priest";
+  purpose: "join" | "admin" | "priest" | "class_leader";
+  classId: string | null;
+  className: string | null;
   codePrefix: string | null;
   status: "active" | "used" | "expired" | "revoked" | "missing";
   expiresAt: string | null;
@@ -59,22 +66,127 @@ interface ChurchJoinCode {
   isExpired: boolean;
   maxUses: number | null;
   usedCount: number;
-  activeCount?: number;
 }
 
-function churchCodePurposeLabel(purpose: ChurchJoinCode["purpose"]): string {
+interface MembershipCodeEvent {
+  churchId: string;
+  churchName: string;
+  churchSlug: string;
+  createdAt: string;
+}
+
+interface SuperAdminNotification {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string | null;
+  readAt: string | null;
+  createdAt: string;
+}
+
+interface ChurchCodeReadiness {
+  usageFieldsPresent: boolean;
+  redemptionAuditPresent: boolean;
+  expiryIndexPresent: boolean;
+  reusableMembershipCodes: boolean;
+  migration008Applied: boolean;
+  migration009Applied: boolean;
+  migration011Applied: boolean;
+  classLeaderCodesPresent: boolean;
+  migration013Applied: boolean;
+}
+
+interface DashboardStats {
+  activeCodes: number;
+  totalChurches: number;
+  exhaustedCodes: number | null;
+  expiredCodes: number;
+  revokedCodes: number | null;
+  activeByType: {
+    churchCreation: number;
+    membership: number;
+    administrator: number;
+    priest: number;
+    classLeader: number;
+  };
+  schema: ChurchCodeReadiness;
+}
+
+function churchCodePurposeLabel(purpose: ChurchJoinCode["purpose"], locale: string): string {
+  if (purpose === "class_leader") return locale === "en" ? "Class Leader invitation" : "دعوة قائد فصل";
+  if (locale === "en") {
+    if (purpose === "admin") return "Administrator invitation";
+    if (purpose === "priest") return "Priest invitation";
+    return "Church membership / Servant invitation";
+  }
   if (purpose === "admin") return "رمز تسجيل للمسؤول";
   if (purpose === "priest") return "رمز تسجيل للأب الكاهن";
-  return "رمز دعوة الخدام";
+  return "رمز عضوية الكنيسة / دعوة الخدام";
+}
+
+function formatDate(value: string | null, locale: string): string {
+  if (!value) return locale === "en" ? "No expiry" : "بدون انتهاء";
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return "—";
+  return parsed.toLocaleString(locale === "en" ? "en-US" : "ar-EG");
+}
+
+function remainingTime(value: string | null, locale: string): string {
+  if (!value) return locale === "en" ? "No expiry" : "بدون انتهاء";
+  const milliseconds = new Date(value).getTime() - Date.now();
+  if (!Number.isFinite(milliseconds) || milliseconds <= 0) {
+    return locale === "en" ? "Expired" : "منتهي الصلاحية";
+  }
+  const hours = Math.ceil(milliseconds / 3_600_000);
+  if (hours < 24) return locale === "en" ? `${hours}h remaining` : `متبقي ${hours} ساعة`;
+  const days = Math.ceil(hours / 24);
+  return locale === "en" ? `${days}d remaining` : `متبقي ${days} يوم`;
+}
+
+function managedCodeStatusLabel(status: ChurchJoinCode["status"], locale: string): string {
+  if (locale === "en") {
+    return {
+      active: "Active",
+      used: "Exhausted",
+      expired: "Expired",
+      revoked: "Revoked",
+      missing: "Not issued",
+    }[status];
+  }
+  return {
+    active: "نشط",
+    used: "مستنفد",
+    expired: "منتهي الصلاحية",
+    revoked: "ملغي",
+    missing: "لم يصدر",
+  }[status];
+}
+
+function managedCodeStatusClass(status: ChurchJoinCode["status"]): string {
+  if (status === "active") return "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300";
+  if (status === "expired") return "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300";
+  if (status === "revoked") return "border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300";
+  return "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300";
 }
 
 export default function SuperAdminDashboardPage() {
   const router = useRouter();
+  const { locale, direction, number } = useI18n();
   const [loading, setLoading] = useState(true);
   const [codes, setCodes] = useState<CreationCode[]>([]);
   const [churches, setChurches] = useState<ChurchItem[]>([]);
   const [churchJoinCodes, setChurchJoinCodes] = useState<ChurchJoinCode[]>([]);
-  const [joinCodesMigrationApplied, setJoinCodesMigrationApplied] = useState(false);
+  const [codeReadiness, setCodeReadiness] = useState<ChurchCodeReadiness | null>(null);
+  const [dashboardStats, setDashboardStats] = useState<DashboardStats | null>(null);
+  const [revealedChurchCodes, setRevealedChurchCodes] = useState<Record<string, string>>({});
+  const [revealingChurchCodeId, setRevealingChurchCodeId] = useState<string | null>(null);
+  const [revealedCreationCodes, setRevealedCreationCodes] = useState<Record<string, string>>({});
+  const [revealingCreationCodeId, setRevealingCreationCodeId] = useState<string | null>(null);
+  const [membershipCodeEvents, setMembershipCodeEvents] = useState<MembershipCodeEvent[]>([]);
+  const [notifications, setNotifications] = useState<SuperAdminNotification[]>([]);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [markingNotifications, setMarkingNotifications] = useState(false);
   const [activeTab, setActiveTab] = useState<"codes" | "churches" | "join-codes">("codes");
 
   // Create Code Modal / State
@@ -94,6 +206,7 @@ export default function SuperAdminDashboardPage() {
     churchName: string;
     purpose: ChurchJoinCode["purpose"];
     code: string;
+    replacedPrevious: boolean;
   } | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -103,11 +216,14 @@ export default function SuperAdminDashboardPage() {
 
   async function loadData() {
     try {
-      const [authRes, codesRes, churchesRes, joinCodesRes] = await Promise.all([
+      const [authRes, codesRes, churchesRes, joinCodesRes, eventsRes, statsRes, notificationsRes] = await Promise.all([
         fetch("/api/super-admin/me"),
-        fetch("/api/super-admin/codes"),
+        fetch("/api/super-admin/codes", { cache: "no-store" }),
         fetch("/api/super-admin/churches"),
-        fetch("/api/super-admin/church-join-codes"),
+        fetch("/api/super-admin/church-join-codes", { cache: "no-store" }),
+        fetch("/api/super-admin/membership-code-events"),
+        fetch("/api/super-admin/dashboard-stats", { cache: "no-store" }),
+        fetch("/api/super-admin/notifications", { cache: "no-store" }),
       ]);
 
       if (!authRes.ok) {
@@ -117,7 +233,12 @@ export default function SuperAdminDashboardPage() {
 
       if (codesRes.ok) {
         const codesData = await codesRes.json();
-        setCodes(codesData.data || []);
+        const nextCodes = (codesData.data || []) as CreationCode[];
+        setCodes(nextCodes);
+        const activeCreationIds = new Set(nextCodes.filter((code) => code.status === "active").map((code) => code.id));
+        setRevealedCreationCodes((current) => Object.fromEntries(
+          Object.entries(current).filter(([id]) => activeCreationIds.has(id)),
+        ));
       }
 
       if (churchesRes.ok) {
@@ -127,10 +248,38 @@ export default function SuperAdminDashboardPage() {
 
       if (joinCodesRes.ok) {
         const joinCodesData = await joinCodesRes.json();
-        setChurchJoinCodes(joinCodesData.data || []);
-        setJoinCodesMigrationApplied(Boolean(joinCodesData.migrationApplied));
+        const nextJoinCodes = (joinCodesData.data || []) as ChurchJoinCode[];
+        setChurchJoinCodes(nextJoinCodes);
+        const activeChurchCodeIds = new Set(
+          nextJoinCodes.filter((code) => code.status === "active" && code.codeId).map((code) => code.codeId!),
+        );
+        setRevealedChurchCodes((current) => Object.fromEntries(
+          Object.entries(current).filter(([id]) => activeChurchCodeIds.has(id)),
+        ));
+        setCodeReadiness(joinCodesData.readiness ?? null);
       } else {
         throw new Error("تعذر تحميل رموز الكنائس");
+      }
+      if (eventsRes.ok) {
+        const eventsData = await eventsRes.json() as { data?: MembershipCodeEvent[] };
+        setMembershipCodeEvents(eventsData.data ?? []);
+      }
+      if (statsRes.ok) {
+        const statsData = await statsRes.json() as { data?: DashboardStats };
+        setDashboardStats(statsData.data ?? null);
+      } else {
+        setDashboardStats(null);
+      }
+      if (notificationsRes.ok) {
+        const notificationsData = await notificationsRes.json() as {
+          data?: SuperAdminNotification[];
+          unread?: number;
+        };
+        setNotifications(notificationsData.data ?? []);
+        setUnreadNotifications(notificationsData.unread ?? 0);
+      } else {
+        setNotifications([]);
+        setUnreadNotifications(0);
       }
     } catch (err) {
       console.error("Dashboard data load error:", err);
@@ -148,8 +297,29 @@ export default function SuperAdminDashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function handleLogout() {
+  async function handleMarkNotificationsRead(id?: string) {
+    setMarkingNotifications(true);
     try {
+      const res = await fetch("/api/super-admin/notifications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(id ? { id } : {}),
+      });
+      if (!res.ok) throw new Error("تعذر تحديث التنبيهات");
+      setNotifications((current) =>
+        id
+          ? current.map((item) => (item.id === id ? { ...item, readAt: item.readAt || new Date().toISOString() } : item))
+          : current.map((item) => ({ ...item, readAt: item.readAt || new Date().toISOString() })),
+      );
+      setUnreadNotifications(id ? Math.max(0, unreadNotifications - 1) : 0);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "تعذر تحديث التنبيهات");
+    } finally {
+      setMarkingNotifications(false);
+    }
+  }
+
+  async function handleLogout() {    try {
       await fetch("/api/super-admin/logout", { method: "POST" });
       toast.success("تم تسجيل الخروج بنجاح");
       router.replace("/super-admin/access");
@@ -210,6 +380,11 @@ export default function SuperAdminDashboardPage() {
       if (!res.ok) throw new Error(data.message || "فشل إلغاء الرمز");
 
       toast.success("تم إلغاء الرمز بنجاح.");
+      setRevealedCreationCodes((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
       loadData();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "تعذر إلغاء الرمز";
@@ -241,6 +416,11 @@ export default function SuperAdminDashboardPage() {
         prefix: data.codePrefix,
         note: data.note,
       });
+      setRevealedCreationCodes((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
 
       toast.success("تم تدوير الرمز بنجاح!");
       loadData();
@@ -250,8 +430,52 @@ export default function SuperAdminDashboardPage() {
     }
   }
 
+  async function getFullCreationCode(codeId: string): Promise<string> {
+    const res = await fetch(`/api/super-admin/codes/${codeId}`, { cache: "no-store" });
+    const data = await res.json() as { data?: { code?: unknown }; message?: string };
+    if (!res.ok || typeof data.data?.code !== "string") {
+      throw new Error(data.message || (locale === "en"
+        ? "This code is hash-only or no longer valid. Rotate it to issue a recoverable replacement."
+        : "هذا الرمز محفوظ كبصمة فقط أو لم يعد صالحاً. دوّره لإصدار بديل يمكن استعادته."));
+    }
+    return data.data.code;
+  }
+
+  async function handleRevealCreationCode(code: CreationCode) {
+    if (code.status !== "active") return;
+    if (revealedCreationCodes[code.id]) {
+      setRevealedCreationCodes((current) => {
+        const next = { ...current };
+        delete next[code.id];
+        return next;
+      });
+      return;
+    }
+
+    setRevealingCreationCodeId(code.id);
+    try {
+      const fullCode = await getFullCreationCode(code.id);
+      setRevealedCreationCodes((current) => ({ ...current, [code.id]: fullCode }));
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "تعذر عرض الرمز");
+    } finally {
+      setRevealingCreationCodeId(null);
+    }
+  }
+
+  async function handleCopyCreationCode(code: CreationCode) {
+    if (code.status !== "active") return;
+    try {
+      const fullCode = revealedCreationCodes[code.id] || await getFullCreationCode(code.id);
+      setRevealedCreationCodes((current) => ({ ...current, [code.id]: fullCode }));
+      await copyToClipboard(fullCode);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "تعذر نسخ الرمز");
+    }
+  }
+
   async function handleIssueJoinCode(church: ChurchJoinCode) {
-    const purposeLabel = churchCodePurposeLabel(church.purpose);
+    const purposeLabel = churchCodePurposeLabel(church.purpose, locale);
     try {
       const res = await fetch(`/api/super-admin/church-join-codes/${church.churchId}`, {
         method: "PATCH",
@@ -259,8 +483,7 @@ export default function SuperAdminDashboardPage() {
         body: JSON.stringify({
           action: "issue",
           purpose: church.purpose,
-          expiresInHours: 24,
-          maxUses: church.purpose === "join" ? 100 : 1,
+          expiresInHours: church.purpose === "join" ? 720 : 24,
         }),
       });
       const data = await res.json() as { code?: unknown; message?: string };
@@ -268,56 +491,86 @@ export default function SuperAdminDashboardPage() {
         throw new Error(data.message || "تعذر إصدار الرمز");
       }
 
-      setRevealedJoinCode({ churchName: church.churchName, purpose: church.purpose, code: data.code });
-      toast.success(`تم إصدار ${purposeLabel} إضافي (صالح 24 ساعة) لكنيسة ${church.churchName}`);
+      setRevealedJoinCode({ churchName: church.churchName, purpose: church.purpose, code: data.code, replacedPrevious: false });
+      toast.success(
+        locale === "en"
+          ? `${purposeLabel} issued for ${church.churchName}. Copy it now.`
+          : `تم إصدار ${purposeLabel} لكنيسة ${church.churchName}. انسخه الآن.`,
+      );
       await loadData();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "تعذر إصدار الرمز");
     }
   }
 
+  async function getFullChurchCode(codeId: string): Promise<string> {
+    const res = await fetch(`/api/super-admin/church-join-codes/code/${codeId}`, {
+      cache: "no-store",
+    });
+    const data = await res.json() as { data?: { code?: unknown }; message?: string };
+    if (!res.ok || typeof data.data?.code !== "string") {
+      throw new Error(data.message || (locale === "en" ? "This code is no longer active." : "هذا الرمز لم يعد فعالاً."));
+    }
+    return data.data.code;
+  }
+
+  async function handleRevealChurchCode(church: ChurchJoinCode) {
+    if (!church.codeId) return;
+    if (revealedChurchCodes[church.codeId]) {
+      setRevealedChurchCodes((current) => {
+        const next = { ...current };
+        delete next[church.codeId!];
+        return next;
+      });
+      return;
+    }
+
+    setRevealingChurchCodeId(church.codeId);
+    try {
+      const code = await getFullChurchCode(church.codeId);
+      setRevealedChurchCodes((current) => ({ ...current, [church.codeId!]: code }));
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "تعذر عرض الرمز");
+    } finally {
+      setRevealingChurchCodeId(null);
+    }
+  }
+
+  async function handleCopyChurchCode(church: ChurchJoinCode) {
+    if (!church.codeId) return;
+    try {
+      const code = revealedChurchCodes[church.codeId] || await getFullChurchCode(church.codeId);
+      setRevealedChurchCodes((current) => ({ ...current, [church.codeId!]: code }));
+      await copyToClipboard(code);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "تعذر نسخ الرمز");
+    }
+  }
+
   async function handleRotateJoinCode(church: ChurchJoinCode) {
-    const purposeLabel = churchCodePurposeLabel(church.purpose);
-    if (!window.confirm(`سيتم إلغاء رمز ${purposeLabel} الحالي لكنيسة "${church.churchName}" فوراً وإصدار رمز جديد. هل تريد المتابعة؟`)) {
-      return;
-    }
-
-    const expiryInput = window.prompt(
-      "مدة صلاحية الرمز الجديد بالساعات (من 1 إلى 8760):",
-      "24"
-    );
-    if (expiryInput === null) return;
-    const trimmedExpiry = expiryInput.trim();
-    const expiresInHours = Number(trimmedExpiry);
-    if (!Number.isFinite(expiresInHours) || expiresInHours < 1 || expiresInHours > 8760) {
-      toast.error("مدة الصلاحية يجب أن تكون بين ساعة واحدة وسنة");
-      return;
-    }
-
-    let maxUses = 1;
-    if (church.purpose === "join") {
-      const usesInput = window.prompt("عدد مرات استخدام رمز دعوة الخدام:", "100");
-      if (usesInput === null) return;
-      maxUses = Number(usesInput.trim());
-    }
-    if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 10000) {
-      toast.error("عدد مرات الاستخدام يجب أن يكون بين 1 و10000");
+    if (!church.codeId) return;
+    const purposeLabel = churchCodePurposeLabel(church.purpose, locale);
+    const confirmation = locale === "en"
+      ? `Rotate the ${purposeLabel} for ${church.churchName}? The current code will stop working. Its expiry and use limit will be preserved.`
+      : `هل تريد تدوير ${purposeLabel} لكنيسة "${church.churchName}"؟ سيتوقف الرمز الحالي عن العمل مع الحفاظ على الصلاحية وحد الاستخدام.`;
+    if (!window.confirm(confirmation)) {
       return;
     }
 
     try {
-      const res = await fetch(`/api/super-admin/church-join-codes/${church.churchId}`, {
+      const res = await fetch(`/api/super-admin/church-join-codes/code/${church.codeId}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "rotate", purpose: church.purpose, expiresInHours, maxUses }),
+        cache: "no-store",
       });
-      const data = await res.json() as { code?: unknown; message?: string };
-      if (!res.ok || typeof data.code !== "string") {
+      const data = await res.json() as { data?: { id?: string; code?: unknown }; message?: string };
+      if (!res.ok || typeof data.data?.code !== "string" || typeof data.data.id !== "string") {
         throw new Error(data.message || "تعذر تدوير الرمز");
       }
 
-      setRevealedJoinCode({ churchName: church.churchName, purpose: church.purpose, code: data.code });
-      toast.success(`تم تدوير رمز ${purposeLabel} لكنيسة ${church.churchName}`);
+      const code = data.data.code;
+      setRevealedJoinCode({ churchName: church.churchName, purpose: church.purpose, code, replacedPrevious: true });
+      setRevealedChurchCodes((current) => ({ ...current, [data.data!.id!]: code }));
+      toast.success(locale === "en" ? `${purposeLabel} rotated for ${church.churchName}.` : `تم تدوير ${purposeLabel} لكنيسة ${church.churchName}`);
       await loadData();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "تعذر تدوير الرمز");
@@ -325,14 +578,19 @@ export default function SuperAdminDashboardPage() {
   }
 
   async function handleRevokeJoinCode(church: ChurchJoinCode) {
-    const purposeLabel = churchCodePurposeLabel(church.purpose);
-    if (!window.confirm(`إلغاء رمز ${purposeLabel} سيمنع استخدامه في تسجيلات جديدة بكنيسة "${church.churchName}". لن يؤثر ذلك على الحسابات الحالية. هل تريد المتابعة؟`)) {
+    if (!church.codeId) return;
+    const purposeLabel = churchCodePurposeLabel(church.purpose, locale);
+    const confirmation = locale === "en"
+      ? `Revoke the ${purposeLabel} for ${church.churchName}? Existing accounts are not affected.`
+      : `إلغاء ${purposeLabel} سيمنع استخدامه في تسجيلات جديدة بكنيسة "${church.churchName}" ولن يؤثر على الحسابات الحالية. هل تريد المتابعة؟`;
+    if (!window.confirm(confirmation)) {
       return;
     }
 
     try {
-      const res = await fetch(`/api/super-admin/church-join-codes/${church.churchId}?purpose=${church.purpose}`, {
+      const res = await fetch(`/api/super-admin/church-join-codes/code/${church.codeId}`, {
         method: "DELETE",
+        cache: "no-store",
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.message || "تعذر إلغاء الرمز");
@@ -348,10 +606,25 @@ export default function SuperAdminDashboardPage() {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(true);
-      toast.success("تم نسخ الرمز إلى الحافظة!");
+      toast.success(locale === "en" ? "Code copied to clipboard." : "تم نسخ الرمز إلى الحافظة!");
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      toast.error("تعذر نسخ الرمز إلى الحافظة");
+      const input = document.createElement("textarea");
+      input.value = text;
+      input.setAttribute("readonly", "");
+      input.style.position = "fixed";
+      input.style.opacity = "0";
+      document.body.appendChild(input);
+      input.select();
+      const copiedSuccessfully = document.execCommand("copy");
+      input.remove();
+      if (copiedSuccessfully) {
+        setCopied(true);
+        toast.success(locale === "en" ? "Code copied to clipboard." : "تم نسخ الرمز إلى الحافظة!");
+        setTimeout(() => setCopied(false), 2000);
+      } else {
+        toast.error(locale === "en" ? "Could not copy the code." : "تعذر نسخ الرمز إلى الحافظة");
+      }
     }
   }
 
@@ -359,7 +632,7 @@ export default function SuperAdminDashboardPage() {
     return (
       <div
         className="min-h-screen grid place-items-center bg-slate-50 dark:bg-slate-950 p-4"
-        dir="rtl"
+        dir={direction}
       >
         <div className="flex flex-col items-center gap-3">
           <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
@@ -383,13 +656,114 @@ export default function SuperAdminDashboardPage() {
       (c.creatorEmail && c.creatorEmail.toLowerCase().includes(churchSearch.toLowerCase()))
   );
 
-  const activeCodesCount = codes.filter((c) => c.status === "active").length;
-  const depletedCodesCount = codes.filter((c) => c.status === "used" || c.status === "depleted").length;
+  const canManageChurchCodes = Boolean(codeReadiness?.migration008Applied);
+  const canIssuePurposeCode = (purpose: ChurchJoinCode["purpose"], churchId: string) => {
+    if (!codeReadiness?.migration008Applied) return false;
+    if (purpose === "class_leader") return false;
+    if (purpose === "join") {
+      return codeReadiness.migration011Applied && !churchJoinCodes.some(
+        (row) => row.churchId === churchId && row.purpose === "join" && row.status === "active",
+      );
+    }
+    return codeReadiness.migration009Applied;
+  };
+
+  const renderManagedCodeActions = (church: ChurchJoinCode) => {
+    const revealed = church.codeId ? revealedChurchCodes[church.codeId] : undefined;
+    const canRotate = canManageChurchCodes &&
+      church.purpose !== "class_leader" &&
+      (church.purpose !== "join" || Boolean(codeReadiness?.migration011Applied));
+    const canIssue = canIssuePurposeCode(church.purpose, church.churchId);
+    const rowIndex = churchJoinCodes.indexOf(church);
+    const issueRow = churchJoinCodes.findIndex(
+      (row) => row.churchId === church.churchId && row.purpose === church.purpose,
+    ) === rowIndex;
+
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        {church.status === "active" && church.codeId ? (
+          <>
+            <button
+              type="button"
+              onClick={() => void handleRevealChurchCode(church)}
+              disabled={revealingChurchCodeId === church.codeId}
+              className="rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              aria-label={`${revealed ? (locale === "en" ? "Hide" : "إخفاء") : (locale === "en" ? "Reveal" : "إظهار")} ${churchCodePurposeLabel(church.purpose, locale)} ${locale === "en" ? "for" : "لكنيسة"} ${church.churchName}`}
+            >
+              {revealingChurchCodeId === church.codeId
+                ? (locale === "en" ? "Loading…" : "جارٍ التحميل…")
+                : revealed
+                  ? (locale === "en" ? "Hide" : "إخفاء")
+                  : (locale === "en" ? "Reveal" : "إظهار")}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyChurchCode(church)}
+              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700"
+              aria-label={`${locale === "en" ? "Copy" : "نسخ"} ${churchCodePurposeLabel(church.purpose, locale)} ${locale === "en" ? "for" : "لكنيسة"} ${church.churchName}`}
+            >
+              <Copy className="h-3 w-3" />
+              {locale === "en" ? "Copy" : "نسخ"}
+            </button>
+            {canRotate ? (
+              <button
+                type="button"
+                onClick={() => void handleRotateJoinCode(church)}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                aria-label={`${locale === "en" ? "Rotate" : "تدوير"} ${churchCodePurposeLabel(church.purpose, locale)} ${locale === "en" ? "for" : "لكنيسة"} ${church.churchName}`}
+              >
+                <RefreshCw className="h-3 w-3" />
+                {locale === "en" ? "Rotate" : "تدوير"}
+              </button>
+            ) : null}
+            {canManageChurchCodes ? (
+              <button
+                type="button"
+                onClick={() => void handleRevokeJoinCode(church)}
+                className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
+                aria-label={`${locale === "en" ? "Revoke" : "إلغاء"} ${churchCodePurposeLabel(church.purpose, locale)} ${locale === "en" ? "for" : "لكنيسة"} ${church.churchName}`}
+              >
+                <Ban className="h-3 w-3" />
+                {locale === "en" ? "Revoke" : "إلغاء"}
+              </button>
+            ) : null}
+            {church.purpose !== "join" && canIssue && issueRow ? (
+              <button
+                type="button"
+                onClick={() => void handleIssueJoinCode(church)}
+                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 px-2 py-1.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+              >
+                <Plus className="h-3 w-3" />
+                {locale === "en" ? "Issue another" : "إصدار آخر"}
+              </button>
+            ) : null}
+          </>
+        ) : canIssue && issueRow ? (
+          <button
+            type="button"
+            onClick={() => void handleIssueJoinCode(church)}
+            className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700"
+          >
+            <Plus className="h-3 w-3" />
+            {locale === "en" ? "Issue code" : "إصدار رمز"}
+          </button>
+        ) : (
+          <span className="text-[10px] text-slate-400">
+            {church.purpose === "join" && churchJoinCodes.some(
+              (row) => row.churchId === church.churchId && row.purpose === "join" && row.status === "active",
+            )
+              ? (locale === "en" ? "An active membership code already exists" : "يوجد رمز عضوية فعال بالفعل")
+              : (locale === "en" ? "Requires platform migrations" : "يتطلب تطبيق ترحيلات المنصة")}
+          </span>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div
       className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-20 font-sans"
-      dir="rtl"
+      dir={direction}
     >
       {/* Top Navbar */}
       <header className="sticky top-0 z-30 bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
@@ -430,6 +804,91 @@ export default function SuperAdminDashboardPage() {
 
       {/* Main Container */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+        {notifications.length > 0 ? (
+          <section
+            className="rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/60 dark:bg-amber-950/30"
+            aria-label="تنبيهات المدير العام"
+          >
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-100">
+                <Bell className="h-4 w-4" aria-hidden="true" />
+                {locale === "en" ? "Super Admin notifications" : "تنبيهات المدير العام"}
+                {unreadNotifications > 0 ? (
+                  <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[11px] font-black text-white">
+                    {number(unreadNotifications)}
+                  </span>
+                ) : null}
+              </h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={() => setActiveTab("join-codes")}
+                >
+                  {locale === "en" ? "Manage codes" : "إدارة الأكواد"}
+                </button>
+                {unreadNotifications > 0 ? (
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    disabled={markingNotifications}
+                    onClick={() => void handleMarkNotificationsRead()}
+                  >
+                    {locale === "en" ? "Mark all read" : "تحديد الكل كمقروء"}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            <ul className="space-y-2">
+              {notifications.slice(0, 5).map((item) => (
+                <li
+                  key={item.id}
+                  className={`flex flex-wrap items-start justify-between gap-2 rounded-xl border p-3 text-sm ${
+                    item.readAt
+                      ? "border-amber-100 bg-white/60 dark:border-amber-900/30 dark:bg-slate-900/40"
+                      : "border-amber-300 bg-white dark:border-amber-800 dark:bg-slate-900"
+                  }`}
+                >
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-bold text-slate-900 dark:text-slate-100">{item.title}</p>
+                    <p className="text-xs leading-5 text-slate-600 dark:text-slate-300">{item.body}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {new Date(item.createdAt).toLocaleString(locale === "en" ? "en-US" : "ar-EG")}
+                    </p>
+                  </div>
+                  {!item.readAt ? (
+                    <button
+                      type="button"
+                      className="btn ghost sm shrink-0"
+                      disabled={markingNotifications}
+                      onClick={() => void handleMarkNotificationsRead(item.id)}
+                    >
+                      {locale === "en" ? "Mark read" : "تم الاطلاع"}
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+        {membershipCodeEvents.length > 0 ? (
+          <section className="rounded-2xl border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/30" aria-label="تنبيهات أكواد العضوية الجديدة">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <h2 className="font-bold text-indigo-900 dark:text-indigo-100">أكواد انضمام كنائس جديدة</h2>
+              <button type="button" className="btn ghost sm" onClick={() => setActiveTab("join-codes")}>
+                إدارة الأكواد
+              </button>
+            </div>
+            <ul className="space-y-2">
+              {membershipCodeEvents.slice(0, 5).map((event) => (
+                <li key={`${event.churchId}-${event.createdAt}`} className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                  <span className="font-semibold">{event.churchName} <span className="font-mono text-xs text-slate-500" dir="ltr">({event.churchSlug})</span></span>
+                  <span className="text-xs text-slate-500">{new Date(event.createdAt).toLocaleString("ar-EG")}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         {/* Freshly Generated / Rotated Code Alert Banner */}
         {revealedCode && (
           <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-indigo-500/10 border-2 border-emerald-500/30 dark:border-emerald-500/20 shadow-xl relative overflow-hidden">
@@ -469,7 +928,7 @@ export default function SuperAdminDashboardPage() {
         )}
 
         {/* Overview Stats */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
           <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
             <div className="p-3 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400">
               <KeyRound className="w-6 h-6" />
@@ -479,8 +938,15 @@ export default function SuperAdminDashboardPage() {
                 الرموز الفعّالة
               </p>
               <h3 className="text-2xl font-black text-slate-900 dark:text-slate-100">
-                {activeCodesCount}
+                {number(dashboardStats?.activeCodes)}
               </h3>
+              {dashboardStats ? (
+                <p className="mt-1 text-[10px] leading-4 text-slate-500 dark:text-slate-400">
+                  {locale === "en"
+                    ? `Creation ${number(dashboardStats.activeByType.churchCreation)} · Membership ${number(dashboardStats.activeByType.membership)} · Admin ${number(dashboardStats.activeByType.administrator)} · Priest ${number(dashboardStats.activeByType.priest)} · Class Leader ${number(dashboardStats.activeByType.classLeader)}`
+                    : `إنشاء ${number(dashboardStats.activeByType.churchCreation)} · عضوية ${number(dashboardStats.activeByType.membership)} · مسؤول ${number(dashboardStats.activeByType.administrator)} · كاهن ${number(dashboardStats.activeByType.priest)} · قائد فصل ${number(dashboardStats.activeByType.classLeader)}`}
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -493,7 +959,7 @@ export default function SuperAdminDashboardPage() {
                 إجمالي الكنائس بالمنصة
               </p>
               <h3 className="text-2xl font-black text-slate-900 dark:text-slate-100">
-                {churches.length}
+                {number(dashboardStats?.totalChurches)}
               </h3>
             </div>
           </div>
@@ -507,7 +973,35 @@ export default function SuperAdminDashboardPage() {
                 الرموز المستنفدة
               </p>
               <h3 className="text-2xl font-black text-slate-900 dark:text-slate-100">
-                {depletedCodesCount}
+                {number(dashboardStats?.exhaustedCodes)}
+              </h3>
+            </div>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
+            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
+              <RefreshCw className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                {locale === "en" ? "Expired codes" : "الرموز المنتهية"}
+              </p>
+              <h3 className="text-2xl font-black text-slate-900 dark:text-slate-100">
+                {number(dashboardStats?.expiredCodes)}
+              </h3>
+            </div>
+          </div>
+
+          <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center gap-4">
+            <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/60 text-red-600 dark:text-red-400">
+              <Ban className="w-6 h-6" />
+            </div>
+            <div>
+              <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                {locale === "en" ? "Revoked codes" : "الرموز الملغاة"}
+              </p>
+              <h3 className="text-2xl font-black text-slate-900 dark:text-slate-100">
+                {number(dashboardStats?.revokedCodes)}
               </h3>
             </div>
           </div>
@@ -580,7 +1074,7 @@ export default function SuperAdminDashboardPage() {
                 <table className="w-full text-start text-xs">
                   <thead className="bg-slate-50/75 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
                     <tr>
-                      <th className="py-3.5 px-4 text-start font-bold">بادئة الرمز</th>
+                      <th className="py-3.5 px-4 text-start font-bold">رمز إنشاء الكنيسة</th>
                       <th className="py-3.5 px-4 text-start font-bold">الوصف / المستلم</th>
                       <th className="py-3.5 px-4 text-start font-bold">الاستخدام</th>
                       <th className="py-3.5 px-4 text-start font-bold">الحالة</th>
@@ -605,11 +1099,26 @@ export default function SuperAdminDashboardPage() {
                             key={code.id}
                             className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors"
                           >
-                            <td className="py-3.5 px-4 font-mono font-bold text-slate-800 dark:text-slate-200" dir="ltr">
-                              {code.codePrefix}••••
+                            <td className="py-3.5 px-4 max-w-56">
+                              <code className="block max-w-full break-all font-mono font-bold text-slate-800 dark:text-slate-200" dir="ltr">
+                                {revealedCreationCodes[code.id] || `${code.codePrefix}…`}
+                              </code>
+                              <span className="mt-1 block text-[10px] leading-4 text-slate-500">
+                                {revealedCreationCodes[code.id]
+                                  ? (locale === "en" ? "Visible in this session only." : "ظاهر في هذه الجلسة فقط.")
+                                  : code.hasRecoverableCode
+                                    ? (locale === "en" ? "Encrypted retrieval is available to Super Admin." : "الاسترجاع المشفر متاح للمدير العام.")
+                                    : (locale === "en" ? "Legacy hash-only code. Rotate individually to replace." : "رمز قديم محفوظ كبصمة فقط. دوّره منفرداً لاستبداله.")}
+                              </span>
                             </td>
                             <td className="py-3.5 px-4 text-slate-700 dark:text-slate-300">
-                              {code.note || "—"}
+                              <div>{code.note || "—"}</div>
+                              {code.churchNames?.length ? (
+                                <div className="mt-1 max-w-64 break-words text-[10px] text-slate-500">
+                                  {locale === "en" ? "Linked churches: " : "الكنائس المرتبطة: "}
+                                  {code.churchNames.join("، ")}
+                                </div>
+                              ) : null}
                             </td>
                             <td className="py-3.5 px-4">
                               <span className="font-semibold text-slate-900 dark:text-slate-100">
@@ -640,25 +1149,61 @@ export default function SuperAdminDashboardPage() {
                               )}
                             </td>
                             <td className="py-3.5 px-4 text-slate-500">
-                              {new Date(code.createdAt).toLocaleString("ar-EG")}
+                              {formatDate(code.createdAt, locale)}
                             </td>
                             <td className="py-3.5 px-4 text-slate-500">
                               {code.expiresAt
-                                ? new Date(code.expiresAt).toLocaleString("ar-EG")
+                                ? formatDate(code.expiresAt, locale)
                                 : "—"}
+                              {code.expiresAt ? (
+                                <span className="block text-[11px] text-slate-400">
+                                  {remainingTime(code.expiresAt, locale)}
+                                </span>
+                              ) : null}
                               {code.lastUsedAt ? (
-                                <span className="block text-[11px] text-slate-400">آخر استخدام: {new Date(code.lastUsedAt).toLocaleString("ar-EG")}</span>
+                                <span className="block text-[11px] text-slate-400">
+                                  {locale === "en" ? "Last used: " : "آخر استخدام: "}{formatDate(code.lastUsedAt, locale)}
+                                </span>
                               ) : null}
                             </td>
                             <td className="py-3.5 px-4 text-end space-x-1 space-x-reverse">
                               {code.status === "active" && (
                                 <>
+                                  {code.hasRecoverableCode ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleRevealCreationCode(code)}
+                                        disabled={revealingCreationCodeId === code.id}
+                                        title={revealedCreationCodes[code.id]
+                                          ? (locale === "en" ? "Hide full code" : "إخفاء الرمز الكامل")
+                                          : (locale === "en" ? "Reveal full code" : "إظهار الرمز الكامل")}
+                                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-slate-600 hover:bg-slate-100 hover:text-indigo-600 disabled:opacity-50 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-indigo-400"
+                                      >
+                                        {revealingCreationCodeId === code.id
+                                          ? (locale === "en" ? "Loading…" : "جارٍ التحميل…")
+                                          : revealedCreationCodes[code.id]
+                                            ? (locale === "en" ? "Hide" : "إخفاء")
+                                            : (locale === "en" ? "Reveal" : "إظهار")}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleCopyCreationCode(code)}
+                                        title={locale === "en" ? "Copy full code" : "نسخ الرمز الكامل"}
+                                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                                      >
+                                        <Copy className="h-3.5 w-3.5" />
+                                        <span>{locale === "en" ? "Copy" : "نسخ"}</span>
+                                      </button>
+                                    </>
+                                  ) : null}
                                   <button
                                     onClick={() => handleRotateCode(code.id)}
-                                    title="تدوير الرمز (إلغاء الحالي وتوليد جديد)"
-                                    className="p-1.5 rounded-lg text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                                    title={locale === "en" ? "Issue and reveal a replacement code" : "إصدار وإظهار رمز بديل"}
+                                    className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-slate-600 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
                                   >
                                     <RefreshCw className="w-3.5 h-3.5" />
+                                    <span>{locale === "en" ? "Rotate" : "تدوير"}</span>
                                   </button>
                                   <button
                                     onClick={() => handleRevokeCode(code.id)}
@@ -786,106 +1331,149 @@ export default function SuperAdminDashboardPage() {
         {activeTab === "join-codes" && (
           <div className="space-y-4">
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
-              رمز إنشاء الكنيسة منفصل عن أكواد الانضمام الخاصة بكل كنيسة. أكواد الخدام والمسؤول والكاهن تُفحص على الخادم وتُربط بكنيستها؛ رمز الخادم محدود الاستخدام، ورمزا المسؤول والكاهن للاستخدام مرة واحدة. لا تُعرض الأكواد كاملة في هذه القائمة.
+              {locale === "en"
+                ? "Church creation codes are separate from church-specific membership codes. Membership/Servant codes join only the named church; Administrator and Priest codes are role-bound and cannot grant each other’s role. Full codes are retrieved only by this authenticated Super Admin view."
+                : "رموز إنشاء الكنائس منفصلة عن رموز العضوية الخاصة بكل كنيسة. رمز العضوية/الخادم يضم إلى الكنيسة المحددة؛ ورمزا المسؤول والكاهن مرتبطان بدورهما ولا يمنح أحدهما دور الآخر. تُسترجع الرموز الكاملة من هذه اللوحة المحمية للمدير العام فقط."}
             </div>
-            {!joinCodesMigrationApplied ? (
+            {!codeReadiness?.migration008Applied ? (
               <div role="status" className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs leading-6 text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
-                تدوير أكواد الكنائس متوقف حتى تطبيق Migration 008 على قاعدة بيانات المنصة. لا تُشغّلها على Production قبل المراجعة والموافقة.
+                {locale === "en"
+                  ? "Platform Migration 008 is not verified. Expiry/use tracking, rotation, and revocation are disabled. Active code visibility remains available where the existing schema stores the code. Apply and verify the migration through the approved platform migration process."
+                  : "لم يتم التحقق من Migration 008 في قاعدة بيانات المنصة. تتبع الصلاحية والاستخدام والتدوير والإلغاء متوقفة. يظل عرض الرمز النشط متاحاً حيث يخزنه المخطط الحالي. طبّق الترحيل وتحقق منه عبر مسار ترحيلات المنصة المعتمد."}
               </div>
             ) : null}
-            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl overflow-hidden shadow-sm">
+            {codeReadiness && !codeReadiness.migration009Applied ? (
+              <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                {locale === "en"
+                  ? "Migration 009 is not verified. Additional Administrator or Priest invitations are disabled until multiple role-code support is ready."
+                  : "لم يتم التحقق من Migration 009. إصدار دعوات إضافية للمسؤول أو الكاهن متوقف حتى تجهيز دعم تعدد رموز الأدوار."}
+              </div>
+            ) : null}
+            {codeReadiness && !codeReadiness.migration011Applied ? (
+              <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                {locale === "en"
+                  ? "Migration 011 is not verified. Issuing or rotating the reusable church membership code is disabled."
+                  : "لم يتم التحقق من Migration 011. إصدار أو تدوير رمز عضوية الكنيسة القابل لإعادة الاستخدام متوقف."}
+              </div>
+            ) : null}
+            {codeReadiness && !codeReadiness.migration013Applied ? (
+              <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                {locale === "en"
+                  ? "Platform Migration 013 is not verified. Class Leader invitations are not listed or issued until their class scope is present."
+                  : "لم يتم التحقق من Migration 013. لن تظهر دعوات قائد الفصل أو تصدر حتى يتوفر ربطها بفصل محدد."}
+              </div>
+            ) : null}
+
+            <div className="space-y-3 md:hidden">
+              {churchJoinCodes.length === 0 ? (
+                <div className="rounded-2xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-400 dark:border-slate-800 dark:bg-slate-900">
+                  {locale === "en" ? "No registered churches." : "لا توجد كنائس مسجلة"}
+                </div>
+              ) : churchJoinCodes.map((church) => {
+                const revealed = church.codeId ? revealedChurchCodes[church.codeId] : undefined;
+                return (
+                  <article key={church.codeId ?? `${church.churchId}-${church.purpose}-missing`} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h3 className="break-words font-bold text-slate-900 dark:text-slate-100">{church.churchName}</h3>
+                        <p className="font-mono text-[11px] text-slate-500" dir="ltr">{church.churchSlug}</p>
+                      </div>
+                      <span className={`shrink-0 rounded-full border px-2 py-1 text-[10px] font-bold ${managedCodeStatusClass(church.status)}`}>
+                        {managedCodeStatusLabel(church.status, locale)}
+                      </span>
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-slate-600 dark:text-slate-300">{churchCodePurposeLabel(church.purpose, locale)}</p>
+                      {church.purpose === "class_leader" && church.className ? (
+                        <p className="mt-1 text-[11px] text-slate-500">{locale === "en" ? "Class: " : "الفصل: "}{church.className}</p>
+                      ) : null}
+                      <div className="mt-1 min-h-7">
+                        {revealed ? (
+                          <code className="block max-w-full break-all rounded-lg bg-slate-100 px-2 py-1.5 text-xs font-bold text-slate-900 dark:bg-slate-800 dark:text-slate-100" dir="ltr">{revealed}</code>
+                        ) : church.codePrefix ? (
+                          <code className="font-mono font-bold tracking-wider text-slate-600 dark:text-slate-300" dir="ltr">{church.codePrefix}••••••</code>
+                        ) : (
+                          <span className="text-xs text-slate-400">{locale === "en" ? "No code issued" : "لم يصدر رمز"}</span>
+                        )}
+                      </div>
+                    </div>
+                    <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+                      <div><dt className="text-slate-500">{locale === "en" ? "Created" : "تاريخ الإنشاء"}</dt><dd className="mt-0.5 text-slate-800 dark:text-slate-200">{formatDate(church.createdAt, locale)}</dd></div>
+                      <div><dt className="text-slate-500">{locale === "en" ? "Expires" : "تاريخ الانتهاء"}</dt><dd className="mt-0.5 text-slate-800 dark:text-slate-200">{formatDate(church.expiresAt, locale)}<span className="block text-slate-500">{remainingTime(church.expiresAt, locale)}</span></dd></div>
+                      <div className="col-span-2">
+                        <dt className="text-slate-500">{locale === "en" ? "Usage" : "الاستخدام"}</dt>
+                        <dd className="mt-0.5 text-slate-800 dark:text-slate-200">
+                          {!codeReadiness?.usageFieldsPresent
+                            ? (locale === "en" ? "Unavailable until Migration 008" : "غير متاح قبل Migration 008")
+                            : church.maxUses === null
+                              ? (locale === "en" ? `Reusable · ${church.usedCount} uses recorded` : `قابل لإعادة الاستخدام · ${church.usedCount} استخدام مسجل`)
+                              : `${church.usedCount} / ${church.maxUses}`}
+                          {church.lastUsedAt ? <span className="block text-slate-500">{locale === "en" ? "Last used: " : "آخر استخدام: "}{formatDate(church.lastUsedAt, locale)}</span> : null}
+                        </dd>
+                      </div>
+                    </dl>
+                    {renderManagedCodeActions(church)}
+                  </article>
+                );
+              })}
+            </div>
+
+            <div className="hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900 md:block">
               <div className="overflow-x-auto">
-                <table className="w-full text-start text-xs">
-                  <thead className="bg-slate-50/75 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+                <table className="w-full min-w-[1050px] text-start text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50/75 text-slate-600 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400">
                     <tr>
-                      <th className="py-3.5 px-4 text-start font-bold">الكنيسة</th>
-                      <th className="py-3.5 px-4 text-start font-bold">نوع الرمز</th>
-                      <th className="py-3.5 px-4 text-start font-bold">معرّف غير سري</th>
-                      <th className="py-3.5 px-4 text-start font-bold">حالة الرمز</th>
-                      <th className="py-3.5 px-4 text-start font-bold">الصلاحية والاستخدام</th>
-                      <th className="py-3.5 px-4 text-end font-bold">الإجراءات</th>
+                      <th className="px-4 py-3.5 text-start font-bold">{locale === "en" ? "Church" : "الكنيسة"}</th>
+                      <th className="px-4 py-3.5 text-start font-bold">{locale === "en" ? "Code type / intended role" : "نوع الرمز / الدور"}</th>
+                      <th className="px-4 py-3.5 text-start font-bold">{locale === "en" ? "Full code" : "الرمز الكامل"}</th>
+                      <th className="px-4 py-3.5 text-start font-bold">{locale === "en" ? "Status" : "الحالة"}</th>
+                      <th className="px-4 py-3.5 text-start font-bold">{locale === "en" ? "Expiry / usage" : "الصلاحية / الاستخدام"}</th>
+                      <th className="px-4 py-3.5 text-start font-bold">{locale === "en" ? "Created" : "تاريخ الإنشاء"}</th>
+                      <th className="px-4 py-3.5 text-end font-bold">{locale === "en" ? "Actions" : "الإجراءات"}</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
+                  <tbody className="divide-y divide-slate-100 font-medium dark:divide-slate-800/60">
                     {churchJoinCodes.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="py-10 text-center text-slate-400">
-                          لا توجد كنائس مسجلة
-                        </td>
-                      </tr>
-                    ) : churchJoinCodes.map((church) => (
-                      <tr key={`${church.churchId}-${church.purpose}`} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                        <td className="py-3.5 px-4">
-                          <div className="font-bold text-slate-900 dark:text-slate-100">{church.churchName}</div>
-                          <div className="font-mono text-[11px] text-slate-500" dir="ltr">{church.churchSlug}</div>
-                        </td>
-                        <td className="py-3.5 px-4">
-                          {churchCodePurposeLabel(church.purpose)}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          {church.codePrefix ? (
-                            <code className="font-mono font-bold tracking-wider" dir="ltr">{church.codePrefix}••••••</code>
-                          ) : <span className="text-slate-400">لا يوجد رمز</span>}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          {church.status === "active" ? "نشط" : null}
-                          {church.status === "used" ? "مستخدم" : null}
-                          {church.status === "expired" ? "منتهي الصلاحية" : null}
-                          {church.status === "revoked" ? "ملغي" : null}
-                          {church.status === "missing" ? "لا يوجد" : null}
-                        </td>
-                        <td className="py-3.5 px-4 text-slate-500">
-                          {church.expiresAt ? new Date(church.expiresAt).toLocaleString("ar-EG") : "—"}
-                          {church.maxUses !== null ? (
-                            <span className="block text-[11px] text-slate-400">
-                              استُخدم {church.usedCount} من {church.maxUses}
-                            </span>
-                          ) : null}
-                          {church.activeCount && church.activeCount > 1 ? (
-                            <span className="block text-[11px] text-emerald-600 dark:text-emerald-400 font-bold">
-                              رموز فعّالة: {church.activeCount}
-                            </span>
-                          ) : null}
-                          {church.lastUsedAt ? (
-                            <span className="block text-[11px] text-slate-400">آخر استخدام: {new Date(church.lastUsedAt).toLocaleString("ar-EG")}</span>
-                          ) : null}
-                        </td>
-                        <td className="py-3.5 px-4 text-end">
-                          <div className="inline-flex items-center gap-1">
-                            {church.purpose !== "join" && (
-                              <button
-                                type="button"
-                                onClick={() => void handleIssueJoinCode(church)}
-                                title="إصدار رمز استخدام واحد إضافي لمدة 24 ساعة دون إلغاء الرموز السابقة"
-                                className="px-2 py-1 rounded-lg text-[11px] font-bold bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:bg-indigo-950/50 dark:text-indigo-300"
-                              >
-                                + 24h
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => void handleRotateJoinCode(church)}
-                              title="إلغاء الرمز الحالي وإصدار بديل"
-                              aria-label={`تدوير رمز ${churchCodePurposeLabel(church.purpose)} لكنيسة ${church.churchName}`}
-                              className="p-1.5 rounded-lg text-slate-600 hover:text-indigo-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
-                            >
-                              <RefreshCw className="w-3.5 h-3.5" />
-                            </button>
-                            {church.status === "active" && (
-                              <button
-                                type="button"
-                                onClick={() => void handleRevokeJoinCode(church)}
-                                title={`إلغاء رمز ${churchCodePurposeLabel(church.purpose)}`}
-                                aria-label={`إلغاء رمز ${churchCodePurposeLabel(church.purpose)} لكنيسة ${church.churchName}`}
-                                className="p-1.5 rounded-lg text-slate-600 hover:text-red-600 hover:bg-red-50 dark:text-slate-400 dark:hover:bg-red-950/40"
-                              >
-                                <Ban className="w-3.5 h-3.5" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                      <tr><td colSpan={7} className="py-10 text-center text-slate-400">{locale === "en" ? "No registered churches." : "لا توجد كنائس مسجلة"}</td></tr>
+                    ) : churchJoinCodes.map((church) => {
+                      const revealed = church.codeId ? revealedChurchCodes[church.codeId] : undefined;
+                      return (
+                        <tr key={church.codeId ?? `${church.churchId}-${church.purpose}-missing`} className="align-top hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                          <td className="max-w-48 px-4 py-3.5">
+                            <div className="break-words font-bold text-slate-900 dark:text-slate-100">{church.churchName}</div>
+                            <div className="font-mono text-[11px] text-slate-500" dir="ltr">{church.churchSlug}</div>
+                          </td>
+                          <td className="max-w-56 px-4 py-3.5">
+                            <div>{churchCodePurposeLabel(church.purpose, locale)}</div>
+                            {church.purpose === "class_leader" && church.className ? (
+                              <div className="mt-1 text-[11px] text-slate-500">{locale === "en" ? "Class: " : "الفصل: "}{church.className}</div>
+                            ) : null}
+                          </td>
+                          <td className="max-w-64 px-4 py-3.5">
+                            {revealed ? (
+                              <code className="block max-w-full break-all rounded-lg bg-slate-100 px-2 py-1.5 font-bold text-slate-900 dark:bg-slate-800 dark:text-slate-100" dir="ltr">{revealed}</code>
+                            ) : church.codePrefix ? (
+                              <code className="font-mono font-bold tracking-wider text-slate-600 dark:text-slate-300" dir="ltr">{church.codePrefix}••••••</code>
+                            ) : <span className="text-slate-400">{locale === "en" ? "No code issued" : "لم يصدر رمز"}</span>}
+                          </td>
+                          <td className="px-4 py-3.5"><span className={`inline-flex rounded-full border px-2 py-1 text-[10px] font-bold ${managedCodeStatusClass(church.status)}`}>{managedCodeStatusLabel(church.status, locale)}</span></td>
+                          <td className="max-w-56 px-4 py-3.5 text-slate-600 dark:text-slate-300">
+                            <div>{formatDate(church.expiresAt, locale)}</div>
+                            <div className="text-[11px] text-slate-500">{remainingTime(church.expiresAt, locale)}</div>
+                            <div className="mt-1 text-[11px]">
+                              {!codeReadiness?.usageFieldsPresent
+                                ? (locale === "en" ? "Usage unavailable until Migration 008" : "الاستخدام غير متاح قبل Migration 008")
+                                : church.maxUses === null
+                                  ? (locale === "en" ? `Reusable · ${church.usedCount} recorded` : `قابل لإعادة الاستخدام · ${church.usedCount} مسجل`)
+                                  : `${church.usedCount} / ${church.maxUses}`}
+                            </div>
+                            {church.lastUsedAt ? <div className="mt-1 text-[10px] text-slate-500">{locale === "en" ? "Last used: " : "آخر استخدام: "}{formatDate(church.lastUsedAt, locale)}</div> : null}
+                          </td>
+                          <td className="px-4 py-3.5 text-slate-500">{formatDate(church.createdAt, locale)}</td>
+                          <td className="px-4 py-3.5 text-end">{renderManagedCodeActions(church)}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -988,19 +1576,25 @@ export default function SuperAdminDashboardPage() {
         <div className="fixed bottom-5 left-5 right-5 sm:left-auto sm:right-8 z-40 max-w-xl rounded-2xl border border-emerald-500/30 bg-white p-4 shadow-2xl dark:bg-slate-900">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="font-bold text-emerald-700 dark:text-emerald-400">رمز {churchCodePurposeLabel(revealedJoinCode.purpose)} جديد — {revealedJoinCode.churchName}</p>
-              <p className="text-[11px] text-slate-500">أصبح الرمز السابق غير صالح. شارك الرمز مع المخولين باستخدامه فقط.</p>
+              <p className="font-bold text-emerald-700 dark:text-emerald-400">
+                {locale === "en" ? "New " : "رمز جديد: "}{churchCodePurposeLabel(revealedJoinCode.purpose, locale)} — {revealedJoinCode.churchName}
+              </p>
+              <p className="text-[11px] text-slate-500">
+                {revealedJoinCode.replacedPrevious
+                  ? (locale === "en" ? "The previous code was revoked. Copy and share this replacement now." : "تم إلغاء الرمز السابق. انسخ هذا الرمز البديل وشاركه الآن.")
+                  : (locale === "en" ? "Copy and share this code only with its intended users." : "انسخ هذا الرمز وشاركه مع المستخدمين المقصودين فقط.")}
+              </p>
             </div>
             <div className="flex items-center gap-2">
-              <code className="font-mono font-black tracking-wider" dir="ltr">{revealedJoinCode.code}</code>
+              <code className="max-w-full break-all font-mono font-black tracking-wider" dir="ltr">{revealedJoinCode.code}</code>
               <button
                 type="button"
                 onClick={() => void copyToClipboard(revealedJoinCode.code)}
                 className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white"
               >
-                نسخ
+                {locale === "en" ? "Copy" : "نسخ"}
               </button>
-              <button type="button" onClick={() => setRevealedJoinCode(null)} aria-label="إخفاء الرمز">✕</button>
+              <button type="button" onClick={() => setRevealedJoinCode(null)} aria-label={locale === "en" ? "Hide code" : "إخفاء الرمز"}>✕</button>
             </div>
           </div>
         </div>

@@ -1,24 +1,31 @@
+import { randomUUID } from 'node:crypto';
 import { withTenant } from '@/src/server/tenant/route';
 import { requireTenantContext } from '@/src/server/tenant/context';
 import { getAuthUser, getAccessContext, jsonResponse, forbidden, unauthorized, serverError, notFound, badRequest } from '@/src/server/middleware';
-import { platformQuery, platformQueryOne, platformTransaction } from '@/src/server/platform/db';
+import { platformQueryOne, platformTransaction } from '@/src/server/platform/db';
 import { generateChurchCode } from '@/src/server/platform/churches';
 import { churchCodeUsageAvailable } from '@/src/server/platform/church-code-redemption';
-import { canManagePrivilegedServants } from '@/src/server/access';
 import { getDb } from '@/src/server/db';
 import { recordAudit } from '@/src/server/audit';
-import { getRequestIp } from '@/src/server/security';
+import { getRequestIp, requireSameOrigin } from '@/src/server/security';
 import { notifyChurchCodeRecipients } from '@/src/server/church-code-notifications';
+import { notifySuperAdminMembershipCodeGenerated } from '@/src/server/platform/super-admin-notifications';
 
-const CODE_PURPOSES = new Set(['join', 'admin', 'priest'] as const);
-type CodePurpose = 'join' | 'admin' | 'priest';
+function canManageChurchMembership(access: { role: string; servantRole: string | null }): boolean {
+  return (
+    access.role === 'admin' ||
+    access.role === 'priest' ||
+    access.servantRole === 'مسؤول' ||
+    access.servantRole === 'أب كاهن'
+  );
+}
 
 async function GETHandler(req: Request) {
   try {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
-    if (!access.privileged) {
+    if (!canManageChurchMembership(access)) {
       return forbidden('إدارة رمز الكنيسة متاحة للمسؤول والكاهن فقط');
     }
 
@@ -40,34 +47,11 @@ async function GETHandler(req: Request) {
       [churchId],
     );
 
-    const roleCodes = canManagePrivilegedServants(access)
-      ? await platformQuery<{
-          id: string;
-          purpose: 'admin' | 'priest';
-          codePrefix: string;
-          expiresAt: string | null;
-          createdAt: Date;
-          maxUses: number | null;
-          usedCount: number;
-          revoked: boolean;
-        }>(
-          `SELECT "id", "purpose", left("code", 5) AS "codePrefix",
-                  "expiresAt", "createdAt", "revoked"
-                  ${usage ? ', "maxUses", "usedCount"' : ', 1::integer AS "maxUses", CASE WHEN "revoked" = true THEN 1 ELSE 0 END::integer AS "usedCount"'}
-           FROM "church_codes"
-           WHERE "churchId" = $1 AND "purpose" IN ('admin', 'priest')
-           ORDER BY "createdAt" DESC
-           LIMIT 20`,
-          [churchId],
-        )
-      : [];
-
     if (!row) {
       return jsonResponse({
         churchId,
         churchName: name,
         code: null,
-        roleCodes,
         message: 'لا يوجد رمز فعّال لهذه الكنيسة.',
       });
     }
@@ -78,7 +62,6 @@ async function GETHandler(req: Request) {
       code: row.code,
       expiresAt: row.expiresAt,
       createdAt: row.createdAt,
-      roleCodes,
     });
   } catch (error: unknown) {
     console.error('Get church code error:', error);
@@ -87,39 +70,27 @@ async function GETHandler(req: Request) {
 }
 
 async function POSTHandler(req: Request) {
+  const originError = requireSameOrigin(req);
+  if (originError) return originError;
+
   try {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
-    if (!access.privileged) {
+    if (!canManageChurchMembership(access)) {
       return forbidden('إدارة رمز الكنيسة متاحة للمسؤول والكاهن فقط');
     }
 
     const body = await req.json().catch(() => ({})) as {
-      purpose?: unknown;
-      action?: unknown;
       expiresInHours?: unknown;
     };
-    const purpose: CodePurpose = typeof body.purpose === 'string' && CODE_PURPOSES.has(body.purpose as CodePurpose)
-      ? (body.purpose as CodePurpose)
-      : 'join';
-    if (body.purpose !== undefined && body.purpose !== purpose) {
+    if (Object.hasOwn(body, 'purpose') || Object.hasOwn(body, 'action')) {
       return badRequest('نوع رمز الدعوة غير صالح');
     }
 
-    if (purpose !== 'join' && !canManagePrivilegedServants(access)) {
-      return forbidden('إصدار رموز الأدوار متاح للمسؤول والكاهن المخوّلين فقط');
-    }
-
-    const action = body.action === 'issue' || body.action === 'rotate'
-      ? body.action
-      : purpose === 'join'
-        ? 'rotate'
-        : 'issue';
-
-    const rawHours = body.expiresInHours === undefined ? 24 : Number(body.expiresInHours);
-    if (!Number.isFinite(rawHours) || rawHours < 1 || rawHours > 168) {
-      return badRequest('مدة صلاحية الرمز يجب أن تكون بين ساعة و168 ساعة');
+    const rawHours = body.expiresInHours === undefined ? 720 : Number(body.expiresInHours);
+    if (!Number.isFinite(rawHours) || rawHours < 1 || rawHours > 8760) {
+      return badRequest('مدة صلاحية الرمز يجب أن تكون بين ساعة وسنة');
     }
     const expiresInHours = Math.floor(rawHours);
 
@@ -131,93 +102,78 @@ async function POSTHandler(req: Request) {
     if (!existing) return notFound('الكنيسة غير موجودة');
 
     const usage = await churchCodeUsageAvailable();
-    const maxUses = purpose === 'join' ? 100 : 1;
     const newCode = generateChurchCode();
+    const newCodeId = randomUUID();
     const insertSql = usage
       ? `INSERT INTO "church_codes"
            ("id", "churchId", "code", "purpose", "revoked", "expiresAt", "maxUses", "usedCount", "createdBy", "createdAt", "updatedAt")
-         VALUES (uuid_generate_v4(), $1, $2, $3, false, now() + ($4 || ' hours')::interval, $5, 0, $6, now(), now())`
+         VALUES ($1, $2, $3, 'join', false, now() + ($4 || ' hours')::interval, NULL, 0, $5, now(), now())
+         RETURNING "expiresAt"`
       : `INSERT INTO "church_codes"
            ("id", "churchId", "code", "purpose", "revoked", "expiresAt", "createdAt", "updatedAt")
-         VALUES (uuid_generate_v4(), $1, $2, $3, false, now() + ($4 || ' hours')::interval, now(), now())`;
+         VALUES ($1, $2, $3, 'join', false, now() + ($4 || ' hours')::interval, now(), now())
+         RETURNING "expiresAt"`;
     const insertParams = usage
-      ? [churchId, newCode, purpose, String(expiresInHours), maxUses, auth.sub]
-      : [churchId, newCode, purpose, String(expiresInHours)];
+      ? [newCodeId, churchId, newCode, String(expiresInHours), auth.sub]
+      : [newCodeId, churchId, newCode, String(expiresInHours)];
 
-    if (purpose === 'join' || action === 'rotate') {
-      await platformTransaction([
-        purpose === 'join'
-          ? {
-              text: `UPDATE "church_codes"
-                     SET "revoked" = true, ${usage ? '"revokedAt" = COALESCE("revokedAt", now()), ' : ''}"updatedAt" = now()
-                     WHERE "churchId" = $1 AND "purpose" = 'join' AND "revoked" = false`,
-              params: [churchId],
-            }
-          : {
-              text: `UPDATE "church_codes"
-                     SET "revoked" = true, ${usage ? '"revokedAt" = COALESCE("revokedAt", now()), ' : ''}"updatedAt" = now()
-                     WHERE "churchId" = $1 AND "purpose" = $2 AND "revoked" = false`,
-              params: [churchId, purpose],
-            },
-        {
-          text: insertSql,
-          params: insertParams,
-        },
-      ]);
-    } else {
-      try {
-        await platformQuery(insertSql, insertParams);
-      } catch (err: unknown) {
-        const pgCode = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
-        if (pgCode === '23505') {
-          await platformTransaction([
-            {
-              text: `UPDATE "church_codes"
-                     SET "revoked" = true, ${usage ? '"revokedAt" = COALESCE("revokedAt", now()), ' : ''}"updatedAt" = now()
-                     WHERE "churchId" = $1 AND "purpose" = $2 AND "revoked" = false`,
-              params: [churchId, purpose],
-            },
-            { text: insertSql, params: insertParams },
-          ]);
-        } else {
-          throw err;
-        }
-      }
-    }
+    const [, , insertedRows] = await platformTransaction<{ expiresAt: Date }>([
+      {
+        text: `SELECT "id" FROM "churches" WHERE "id" = $1 AND "status" = 'active' FOR UPDATE`,
+        params: [churchId],
+      },
+      {
+        text: `UPDATE "church_codes"
+               SET "revoked" = true, ${usage ? '"revokedAt" = COALESCE("revokedAt", now()), ' : ''}"updatedAt" = now()
+               WHERE "churchId" = $1 AND "purpose" = 'join' AND "revoked" = false`,
+        params: [churchId],
+      },
+      { text: insertSql, params: insertParams },
+    ]);
+    const expiresAt = insertedRows?.[0]?.expiresAt;
+    if (!expiresAt) throw new Error('Membership code rotation did not return an expiration.');
 
     await recordAudit({
       actorId: auth.sub,
-      action: purpose === 'join' ? 'church_join_code.rotated' : `church_${purpose}_code.issued`,
+      action: 'church_join_code.rotated',
       entityType: 'church_code',
       entityId: churchId,
       ip: getRequestIp(req),
-      after: { churchId, purpose, maxUses, expiresInHours },
+      after: { churchId, purpose: 'join', reusable: true, expiresInHours },
     });
 
-    if (purpose === 'join') {
-      // Notify privileged users so the renewed code reaches everyone who may
-      // invite servants. A notification failure must not undo the rotation.
-      try {
-        await notifyChurchCodeRecipients(getDb(), {
-          code: newCode,
-          churchName: name,
-          churchId,
-        });
-      } catch (notifyError) {
-        console.error('Church code notification failed after rotation:', notifyError);
-      }
+    // Notify privileged users so the renewed code reaches everyone who may
+    // invite servants. A notification failure must not undo the rotation.
+    try {
+      await notifyChurchCodeRecipients(getDb(), {
+        codeId: newCodeId,
+        churchName: name,
+        churchId,
+      });
+    } catch (notifyError) {
+      console.error('Church code notification failed after rotation:', notifyError);
+    }
+
+    // Super Admin is notified in-app that a new membership code exists. The
+    // payload contains no code; the dashboard reveals it on demand.
+    try {
+      await notifySuperAdminMembershipCodeGenerated({
+        churchId,
+        churchName: name,
+        codeId: newCodeId,
+      });
+    } catch (notifyError) {
+      console.error('Super admin membership notification failed after rotation:', notifyError);
     }
 
     return jsonResponse({
       churchId,
       churchName: name,
-      purpose,
       code: newCode,
       expiresInHours,
-      maxUses: usage ? maxUses : 1,
-      message: purpose === 'join'
-        ? 'تم إنشاء رمز دعوة جديد صالح لمدة 24 ساعة. الرمز القديم أصبح غير صالح.'
-        : 'تم إنشاء رمز دعوة خاص بدور واحد صالح لمدة 24 ساعة ويُستخدم مرة واحدة.',
+      expiresAt,
+      maxUses: null,
+      message: 'تم إنشاء رمز انضمام مشترك صالح حتى انتهاء مدته. الرمز السابق أصبح غير صالح.',
     });
   } catch (error: unknown) {
     console.error('Regenerate church code error:', error);
@@ -225,5 +181,47 @@ async function POSTHandler(req: Request) {
   }
 }
 
+async function DELETEHandler(req: Request) {
+  const originError = requireSameOrigin(req);
+  if (originError) return originError;
+
+  try {
+    const auth = await getAuthUser(req);
+    if (!auth) return unauthorized();
+    const access = await getAccessContext(auth);
+    if (!canManageChurchMembership(access)) {
+      return forbidden('Church membership code management is available only to church administrators and priests.');
+    }
+
+    const { churchId } = requireTenantContext();
+    const usage = await churchCodeUsageAvailable();
+    const revoked = await platformQueryOne<{ id: string }>(
+      `UPDATE "church_codes"
+       SET "revoked" = true,
+           ${usage ? '"revokedAt" = COALESCE("revokedAt", now()), ' : ''}
+           "updatedAt" = now()
+       WHERE "churchId" = $1 AND "purpose" = 'join' AND "revoked" = false
+       RETURNING "id"`,
+      [churchId],
+    );
+    if (!revoked) return notFound('There is no active church membership code to revoke.');
+
+    await recordAudit({
+      actorId: auth.sub,
+      action: 'church_membership_code.revoked',
+      entityType: 'church_code',
+      entityId: revoked.id,
+      ip: getRequestIp(req),
+      after: { churchId, purpose: 'join' },
+    });
+
+    return jsonResponse({ success: true, message: 'The membership code was revoked. Existing members are not affected.' });
+  } catch (error: unknown) {
+    console.error('Revoke church membership code failed:', error instanceof Error ? error.name : 'UnknownError');
+    return serverError('Unable to revoke the church membership code.');
+  }
+}
+
 export const GET = withTenant(GETHandler);
 export const POST = withTenant(POSTHandler);
+export const DELETE = withTenant(DELETEHandler);

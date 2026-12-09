@@ -18,6 +18,7 @@ import {
   conflict,
 } from '@/src/server/middleware';
 import { isUuid, requiredText } from '@/src/server/validation';
+import { requireSameOrigin } from '@/src/server/security';
 
 function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === '23505';
@@ -69,13 +70,16 @@ async function GETHandler(
       email: string | null;
       role: string;
       avatar: string | null;
+      isClassLeader: boolean;
     }>(
-      `SELECT s."id", s."name", s."phone", s."email", s."role"::text AS "role", s."avatar"
+      `SELECT s."id", s."name", s."phone", s."email", s."role"::text AS "role", s."avatar",
+             (c."leadServantId" = s."id") AS "isClassLeader"
        FROM "servants" s
        JOIN "servants_classes" sc ON sc."servantsId" = s."id"
+       JOIN "classes" c ON c."id" = sc."classesId"
        WHERE sc."classesId" = $1
        ORDER BY (s."id" = $2::uuid) DESC NULLS LAST,
-                (s."role" = 'قائد فصل') DESC,
+               (c."leadServantId" = s."id") DESC,
                 s."name" ASC`,
       [id, cls.leadServantId ?? null],
     );
@@ -153,6 +157,9 @@ async function PATCHHandler(
   req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  const originError = requireSameOrigin(req);
+  if (originError) return originError;
+
   try {
     const user = await getAuthUser(req);
     if (!user) return unauthorized();
@@ -205,12 +212,9 @@ async function PATCHHandler(
       }
       leadServantId = typeof body.leadServantId === 'string' ? body.leadServantId : null;
       if (leadServantId) {
-        const member = await queryOne<{ id: string; role: string; otherLeadClassId: string | null }>(
+        const member = await queryOne<{ id: string; role: string }>(
           `SELECT s."id",
-                  s."role"::text AS "role",
-                  (SELECT c2."id" FROM "classes" c2
-                   WHERE c2."leadServantId" = s."id" AND c2."id" <> $2
-                   LIMIT 1) AS "otherLeadClassId"
+                  s."role"::text AS "role"
            FROM "servants" s
            JOIN "servants_classes" sc ON sc."servantsId" = s."id"
            WHERE s."id" = $1 AND sc."classesId" = $2
@@ -220,9 +224,6 @@ async function PATCHHandler(
         if (!member) return badRequest('قائد الفصل يجب أن يكون خادمًا معيّنًا لهذا الفصل');
         if (['مسؤول', 'أب كاهن'].includes(member.role)) {
           return badRequest('لا يمكن تعيين مسؤول أو كاهن قائدًا لفصل');
-        }
-        if (member.otherLeadClassId) {
-          return conflict('هذا الخادم قائد لفصل آخر بالفعل');
         }
       }
     }
@@ -235,6 +236,17 @@ async function PATCHHandler(
       [id, tenantId],
     );
     if (!before) return notFound('الفصل غير موجود');
+
+    let primaryLeadServantId = leadServantId;
+    if (hasLeadServantId && leadServantId) {
+      const alreadyPrimary = await queryOne<{ id: string }>(
+        `SELECT "id" FROM "classes"
+         WHERE "leadServantId" = $1 AND "id" <> $2
+         LIMIT 1`,
+        [leadServantId, id],
+      );
+      if (alreadyPrimary) primaryLeadServantId = null;
+    }
 
     if (name) {
       const duplicate = await queryOne<{ id: string }>(
@@ -269,7 +281,7 @@ async function PATCHHandler(
         hasSortOrder ? body.sortOrder : null,
         tenantId,
         hasLeadServantId,
-        leadServantId,
+        primaryLeadServantId,
       ],
     );
     if (!updated) return notFound('الفصل غير موجود');
@@ -277,16 +289,16 @@ async function PATCHHandler(
     if (hasLeadServantId) {
       if (before.leadServantId && before.leadServantId !== leadServantId) {
         await query(
-          `UPDATE "servants" SET "role" = 'خادم', "updatedAt" = now()
-           WHERE "id" = $1 AND "role"::text = 'قائد فصل'
-             AND NOT EXISTS (SELECT 1 FROM "classes" WHERE "leadServantId" = $1)`,
-          [before.leadServantId],
+          `DELETE FROM "class_leaders" WHERE "classId" = $1 AND "servantsId" = $2`,
+          [id, before.leadServantId],
         );
       }
       if (leadServantId) {
         await query(
-          `UPDATE "servants" SET "role" = 'قائد فصل', "updatedAt" = now() WHERE "id" = $1`,
-          [leadServantId],
+          `INSERT INTO "class_leaders" ("classId", "servantsId", "assignedBy")
+           VALUES ($1, $2, $3)
+           ON CONFLICT ("classId", "servantsId") DO UPDATE SET "assignedBy" = EXCLUDED."assignedBy"`,
+          [id, leadServantId, user.sub],
         );
       }
     }

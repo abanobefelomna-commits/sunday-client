@@ -16,7 +16,7 @@
  * This script never writes to either database and never prints credentials.
  */
 import { createDecipheriv, createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { neon } from '@neondatabase/serverless';
 import {
@@ -29,22 +29,6 @@ import {
   REQUIRED_PLATFORM_TABLES,
   REQUIRED_TENANT_COLUMNS,
 } from './lib/platform-schema.mjs';
-
-function loadEnv(file = '.env') {
-  let source;
-  try { source = readFileSync(resolve(process.cwd(), file), 'utf8'); } catch { return; }
-  for (const rawLine of source.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith('#')) continue;
-    const match = line.match(/^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/);
-    if (!match) continue;
-    const [, key, rawValue] = match;
-    if (process.env[key] !== undefined) continue;
-    process.env[key] = (rawValue.startsWith('"') && rawValue.endsWith('"')) || (rawValue.startsWith("'") && rawValue.endsWith("'"))
-      ? rawValue.slice(1, -1) : rawValue;
-  }
-}
-loadEnv();
 
 const deep = process.argv.includes('--deep');
 const problems = [];
@@ -80,8 +64,8 @@ if (!platformUrl) {
   fail('PLATFORM_DATABASE_URL is not set. The platform database must be named explicitly.');
 } else {
   try {
-    const target = parsePostgresUrl(platformUrl, 'PLATFORM_DATABASE_URL');
-    console.log(`Platform database preflight for database "${target.pathname.replace(/^\//, '')}"`);
+    parsePostgresUrl(platformUrl, 'PLATFORM_DATABASE_URL');
+    console.log('Platform database connection string is syntactically valid.');
   } catch (error) {
     fail(error instanceof Error ? error.message : String(error));
   }
@@ -112,8 +96,13 @@ if (!encryptionKey) {
 if (process.env.ALLOW_SHARED_PLATFORM_DATABASE === 'true') {
   fail('ALLOW_SHARED_PLATFORM_DATABASE must not be enabled for the platform deployment.');
 }
+if (process.env.EMAIL_DELIVERY_ENABLED === 'true') {
+  fail('EMAIL_DELIVERY_ENABLED must remain disabled until the official sender domain is configured.');
+} else {
+  console.log('Outbound email delivery remains disabled.');
+}
 if (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL) {
-  warn('Resend is not fully configured; verification, password-reset, and login code emails will not be sent.');
+  warn('Resend sender configuration is incomplete; outbound email cannot be delivered.');
 }
 
 if (problems.length === 0) {
@@ -188,15 +177,18 @@ if (problems.length === 0) {
          WHERE c."status" = 'active' AND tc."churchId" IS NULL`,
       );
       if (missingConnections.length > 0) {
-        fail(`Active churches without tenant_connections: ${missingConnections.map((row) => row.slug).join(', ')}`);
+        fail(`${missingConnections.length} active churches are missing tenant database connections.`);
       }
     }
   }
 
   if (tables.has('tenant_connections')) {
     const connections = await sql.query(
-      `SELECT "churchId", "encryptedUrl", "urlFingerprint", "databaseName"
-       FROM "tenant_connections" ORDER BY "churchId"`,
+      `SELECT tc."churchId", tc."encryptedUrl", tc."urlFingerprint", tc."databaseName"
+       FROM "tenant_connections" tc
+       JOIN "churches" c ON c."id" = tc."churchId"
+       WHERE c."status" = 'active'
+       ORDER BY tc."churchId"`,
     );
     console.log(`Tenant connection records: ${connections.length}`);
 
@@ -205,22 +197,24 @@ if (problems.length === 0) {
       : [];
     const churchById = new Map(churchRows.map((row) => [row.id, row]));
 
-    for (const connection of connections) {
+    for (let index = 0; index < connections.length; index += 1) {
+      const connection = connections[index];
+      const tenantLabel = `tenant ${index + 1}`;
       let decryptedUrl = null;
       if (encryptionKey) {
         try {
           decryptedUrl = decryptTenantUrl(connection.encryptedUrl, encryptionKey);
           if (fingerprintConnectionUrl(decryptedUrl) !== connection.urlFingerprint) {
-            fail(`Tenant connection fingerprint mismatch for church ${connection.churchId}.`);
+            fail(`${tenantLabel}: stored tenant connection fingerprint does not match.`);
           }
           if (platformUrl && isSamePostgresDatabase(decryptedUrl, platformUrl)) {
-            fail(`Tenant connection for church ${connection.churchId} points at the platform database.`);
+            fail(`${tenantLabel}: tenant connection points at the platform database.`);
           }
           if (tenantUrl && !isSamePostgresDatabase(decryptedUrl, tenantUrl)) {
-            warn(`Tenant connection for church ${connection.churchId} does not match configured DATABASE_URL.`);
+            warn(`${tenantLabel}: connection differs from the optional DATABASE_URL value.`);
           }
-        } catch (error) {
-          fail(`Tenant connection for church ${connection.churchId} cannot be decrypted: ${error instanceof Error ? error.message : 'unknown error'}`);
+        } catch {
+          fail(`${tenantLabel}: stored tenant connection could not be decrypted.`);
         }
       }
 
@@ -232,11 +226,11 @@ if (problems.length === 0) {
             `SELECT "churchId", "slug" FROM "tenant_identity" LIMIT 1`,
           );
           if (!identity[0] || identity[0].churchId !== connection.churchId) {
-            fail(`Tenant identity mismatch for church ${connection.churchId}.`);
+            fail(`${tenantLabel}: tenant identity does not match the platform registry.`);
           } else {
             const church = churchById.get(connection.churchId);
             if (church && identity[0].slug && identity[0].slug !== church.slug) {
-              fail(`Tenant identity slug mismatch for church ${connection.churchId}.`);
+              fail(`${tenantLabel}: tenant slug does not match the platform registry.`);
             }
           }
 
@@ -245,7 +239,7 @@ if (problems.length === 0) {
              WHERE table_schema = 'public' AND table_name IN ('churches', 'tenant_connections', 'platform_migrations')`,
           );
           if (platformTablesInTenant.length > 0) {
-            fail(`Tenant database for church ${connection.churchId} contains platform tables.`);
+            fail(`${tenantLabel}: tenant database contains platform tables.`);
           }
 
           const operational = await tenantSql.query(
@@ -256,7 +250,7 @@ if (problems.length === 0) {
           const missingOperational = Object.keys(REQUIRED_TENANT_COLUMNS)
             .filter((table) => !operational.some((row) => row.table_name === table));
           if (missingOperational.length > 0) {
-            fail(`Tenant database for church ${connection.churchId} is missing operational tables: ${missingOperational.join(', ')}`);
+            fail(`${tenantLabel}: required operational tables are missing: ${missingOperational.join(', ')}.`);
           }
 
           const tenantColumns = await tenantSql.query(
@@ -270,12 +264,39 @@ if (problems.length === 0) {
             );
             const missing = required.filter((column) => !present.has(column));
             if (missing.length > 0) {
-              fail(`Tenant table "${table}" for church ${connection.churchId} is missing columns: ${missing.join(', ')}`);
+              fail(`${tenantLabel}: table "${table}" is missing required columns: ${missing.join(', ')}.`);
             }
           }
-          console.log(`  church ${connection.churchId}: decrypted, fingerprint ${connection.databaseName || target.pathname.replace(/^\//, '')} ${deep ? 'and identity verified' : ''}`);
-        } catch (error) {
-          fail(`Deep tenant verification failed for church ${connection.churchId}: ${error instanceof Error ? error.message : 'unknown error'}`);
+          const migrationRows = await tenantSql.query(`SELECT "name" FROM "tenant_migrations"`);
+          const appliedTenantMigrations = new Set(
+            migrationRows.map((row) => String(row.name).replace(/\.sql$/i, '')),
+          );
+          const expectedTenantHistory = readdirSync(resolve(process.cwd(), 'db/tenant'))
+            .filter((name) => name.endsWith('.sql'))
+            .map((name) => name.replace(/\.sql$/i, ''))
+            .filter((name) => {
+              const version = Number(name.slice(0, 3));
+              return version >= 3 && version <= 19;
+            });
+          const missingTenantHistory = expectedTenantHistory.filter((name) => !appliedTenantMigrations.has(name));
+          if (missingTenantHistory.length > 0) {
+            fail(`${tenantLabel}: migration history through 019 is incomplete.`);
+          }
+          if (!appliedTenantMigrations.has('020_class_leader_approval')) {
+            fail(`${tenantLabel}: migration 020_class_leader_approval is not recorded.`);
+          }
+          const leadershipIndexes = await tenantSql.query(
+            `SELECT indexname FROM pg_indexes
+             WHERE schemaname = 'public'
+               AND indexname = ANY($1::text[])`,
+            [['UQ_class_leadership_requests_pending', 'IDX_class_leadership_requests_queue']],
+          );
+          if (leadershipIndexes.length !== 2) {
+            fail(`${tenantLabel}: migration 020 indexes are incomplete.`);
+          }
+          console.log(`  ${tenantLabel}: connection, identity, history through 020, and required schema checked.`);
+        } catch {
+          fail(`Deep tenant verification failed for ${tenantLabel}.`);
         }
       }
     }

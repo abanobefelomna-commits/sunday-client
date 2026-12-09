@@ -9,13 +9,12 @@ import {
   signAccessToken,
 } from '@/src/server/auth';
 import { consumeEmailVerificationLink, verifyOtp } from '@/src/server/otp';
+import { isEmailDeliveryActive } from '@/src/server/email';
 import {
   issueEmailVerificationCode,
-  isEmailVerificationRequired,
   requestOrigin,
 } from '@/src/server/email-verification';
 import { syncServantFromUser } from '@/src/server/servants';
-import { claimPendingClassLeadership } from '@/src/server/class-leader';
 import { badRequest, serverError, getAccessContext } from '@/src/server/middleware';
 import { applyTenantCookie, withResolvedTenant } from '@/src/server/tenant/route';
 import type { TenantContext } from '@/src/server/tenant/context';
@@ -67,14 +66,6 @@ async function issueVerifiedSession(
     });
   } catch (syncError) {
     console.error('Servant sync after email verification failed:', syncError);
-  }
-
-  // A class leader takes the leadership slot only now that the mailbox is
-  // proven. A failed claim never blocks the account from signing in.
-  try {
-    await claimPendingClassLeadership(activatedUser.id);
-  } catch (claimError) {
-    console.warn('[verify-email] leadership claim skipped:', claimError);
   }
 
   const payload = {
@@ -217,13 +208,13 @@ export async function POST(req: Request) {
       // Resend verification code and link
       // -----------------------------------------------------------------------
       if (action === 'resend') {
-        if (!isEmailVerificationRequired()) {
+        if (!isEmailDeliveryActive()) {
           return NextResponse.json(
             {
-              code: 'EMAIL_DELIVERY_PAUSED',
-              message: 'خدمة التحقق عبر البريد الإلكتروني متوقفة مؤقتًا. يمكنك تسجيل الدخول مباشرة.',
+              code: 'EMAIL_DELIVERY_UNAVAILABLE',
+              message: 'Email delivery is unavailable until the official sender domain is configured. This account remains unverified.',
             },
-            { status: 503 },
+            { status: 503, headers: { 'Cache-Control': 'no-store' } },
           );
         }
         const resendLimit = rateLimit(`resend-verify:${ip}:${email}`, 3, 10 * 60);
@@ -247,7 +238,7 @@ export async function POST(req: Request) {
         // Generic response to avoid account enumeration
         return NextResponse.json({
           success: true,
-          message: 'إذا كان الحساب مسجلاً وبحاجة إلى تأكيد، تم إرسال رمز تحقق جديد إلى بريدك الإلكتروني.',
+          message: 'إذا كان الحساب مسجلاً وبحاجة إلى تأكيد، سيصلك رمز عند توفر خدمة إرسال البريد.',
         });
       }
 

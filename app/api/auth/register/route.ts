@@ -1,30 +1,21 @@
 import { NextResponse } from 'next/server';
-import { query, queryOne } from '@/src/server/db';
-import { platformQueryOne } from '@/src/server/platform/db';
+import { query, queryOne, transaction } from '@/src/server/db';
 import {
-  accessCookie,
   hashPassword,
-  issueRefreshToken,
   normalizeEmail,
-  refreshCookie,
-  sessionCookie,
-  signAccessToken,
   validatePasswordStrength,
 } from '@/src/server/auth';
 import {
   badRequest,
   conflict,
-  getAccessContext,
   serverError,
 } from '@/src/server/middleware';
 import { syncServantFromUser } from '@/src/server/servants';
-import { claimPendingClassLeadership } from '@/src/server/class-leader';
 import { ensureDefaultClasses } from '@/src/server/classes';
 import { applyTenantCookie, withResolvedTenant } from '@/src/server/tenant/route';
 import { hostIdentifiesTenant } from '@/src/server/tenant/resolve';
 import {
   issueEmailVerificationCode,
-  isEmailVerificationRequired,
   requestOrigin,
 } from '@/src/server/email-verification';
 import {
@@ -33,12 +24,15 @@ import {
   upsertUserMembership,
 } from '@/src/server/platform/memberships';
 import {
-  churchCodeUsageAvailable,
   consumeChurchJoinCode,
   consumeChurchRoleCode,
   releaseChurchJoinCode,
   releaseChurchRoleCode,
 } from '@/src/server/platform/church-code-redemption';
+import {
+  resolveRegistrationCode,
+  type ResolvedRegistrationCode,
+} from '@/src/server/platform/registration-codes';
 import {
   getRequestIp,
   rateLimit,
@@ -66,8 +60,7 @@ export async function POST(req: Request) {
     email?: string;
     phone?: string;
     password?: string;
-    servantRole?: string;
-    roleCode?: string;
+    requestClassLeadership?: boolean;
     grades?: unknown;
     church?: string;
     churchSlug?: string;
@@ -90,56 +83,45 @@ export async function POST(req: Request) {
       : '';
   let explicitSlug = requestedSlug.trim().toLowerCase() || null;
 
-  // Church invitation code. The code only identifies a church; it can never
-  // grant a role. It is validated centrally before the tenant database is
-  // touched, and the resolved slug must still match the request host.
-  const rawChurchCode = typeof body.churchCode === 'string' ? body.churchCode.trim().toUpperCase() : '';
-  let joinCodeId: string | null = null;
-  let joinCodeChurchId: string | null = null;
+  // One registration code is validated centrally. The server resolves its
+  // purpose, church, and authorized role; the client cannot choose a role and
+  // cannot name a different church id.
+  const rawChurchCode = typeof body.churchCode === 'string' ? body.churchCode.trim() : '';
+  const leadershipRequestIntent = body.requestClassLeadership === true;
+  if (body.requestClassLeadership !== undefined && typeof body.requestClassLeadership !== 'boolean') {
+    return badRequest('Invalid class leadership request.');
+  }
+  let resolvedCode: ResolvedRegistrationCode | null = null;
   if (rawChurchCode) {
     if (rawChurchCode.length > 64) {
-      return badRequest('رمز دعوة الكنيسة غير صالح أو منتهي الصلاحية');
+      return badRequest('رمز التسجيل غير صالح أو منتهي الصلاحية');
     }
-    let codeRow: { id: string; churchId: string; slug: string } | null;
     try {
-      const usage = await churchCodeUsageAvailable();
-      codeRow = await platformQueryOne<{ id: string; churchId: string; slug: string }>(
-        `SELECT cc."id", cc."churchId", c."slug"
-         FROM "church_codes" cc
-         JOIN "churches" c ON c."id" = cc."churchId"
-         WHERE upper(cc."code") = upper($1) AND cc."purpose" = 'join'
-           AND cc."revoked" = false
-           AND (cc."expiresAt" IS NULL OR cc."expiresAt" > now())
-           ${usage ? 'AND (cc."maxUses" IS NULL OR cc."usedCount" < cc."maxUses")' : ''}
-           AND c."status" = 'active'
-         LIMIT 1`,
-        [rawChurchCode],
-      );
+      resolvedCode = await resolveRegistrationCode(rawChurchCode);
     } catch (error) {
       console.error(
-        '[register] church code lookup failed:',
+        '[register] registration code lookup failed:',
         error instanceof Error ? error.name : 'UnknownError',
       );
       return serverError('تعذر التحقق من رمز الكنيسة الآن. حاول مرة أخرى لاحقًا.');
     }
-    if (!codeRow) {
-      return badRequest('رمز دعوة الكنيسة غير صالح أو منتهي الصلاحية');
+    if (!resolvedCode) {
+      return badRequest('رمز التسجيل غير صالح أو منتهي الصلاحية أو تم استخدامه');
     }
-    if (explicitSlug && explicitSlug !== codeRow.slug) {
+    if (explicitSlug && explicitSlug !== resolvedCode.churchSlug) {
       return badRequest('رمز الدعوة لا يخص الكنيسة المحددة');
     }
-    explicitSlug = codeRow.slug;
-    joinCodeId = codeRow.id;
-    joinCodeChurchId = codeRow.churchId;
+    explicitSlug = resolvedCode.churchSlug;
   }
 
-  // Open join: a servant may register through a church link or the church
-  // directory (explicit slug) or the church's own host, with no code. The
-  // church must still be named explicitly, so a stale cookie or the default
-  // tenant never silently decides where an account lands. Open joiners get no
-  // class access until an admin or class leader assigns them (see below).
-  const openJoin = !rawChurchCode;
-  if (openJoin && !explicitSlug) {
+  if (!rawChurchCode && !leadershipRequestIntent) {
+    return badRequest('استخدم رمز الدعوة الذي أرسله مسؤول الكنيسة.');
+  }
+
+  // Without a code the tenant must come from an explicit slug or its verified
+  // church host. This exception is only for a pending leadership request; its
+  // account remains a Servant until an authorized manager approves it.
+  if (!rawChurchCode && !explicitSlug) {
     let hostOk = false;
     try {
       hostOk = await hostIdentifiesTenant(req);
@@ -155,7 +137,7 @@ export async function POST(req: Request) {
     req,
     explicitSlug,
     async (_req, tenant) => {
-    let consumedRolePurpose: 'admin' | 'priest' | null = null;
+    let consumedRolePurpose: 'admin' | 'priest' | 'class_leader' | null = null;
     let consumedJoinCodeId: string | null = null;
     let roleCodeId: string | null = null;
     const releaseReservedCodes = async () => {
@@ -173,16 +155,10 @@ export async function POST(req: Request) {
       }
     };
     try {
-      if (joinCodeId && joinCodeChurchId !== tenant.churchId) {
-        return badRequest('رمز الدعوة لا يخص الكنيسة المحددة');
-      }
       const name = String(body.name || '').trim();
       const email = normalizeEmail(String(body.email || ''));
       const phone = String(body.phone || '').trim();
       const password = typeof body.password === 'string' ? body.password : '';
-      const rawServantRole = typeof body.servantRole === 'string' ? body.servantRole.trim() : 'servant';
-      const suppliedRoleCode = typeof body.roleCode === 'string' ? body.roleCode.trim() : '';
-      const grades = body.grades === undefined ? [] : body.grades;
 
       if (!name || !email || !phone || !password) {
         return badRequest('الاسم، البريد الإلكتروني، رقم الهاتف، وكلمة المرور مطلوبة');
@@ -196,57 +172,39 @@ export async function POST(req: Request) {
       if (passwordError) return badRequest(passwordError);
 
       // -----------------------------------------------------------------------
-      // Role resolution
+      // Role resolution — always derived on the server from the code
       // -----------------------------------------------------------------------
-      // Privileged roles (admin / priest) require a valid role code.
-      // All other requested roles are silently normalised to servant/class_leader.
-      let accountRole: 'servant' | 'admin' | 'priest' = 'servant';
-      let servantRole: string = 'servant';
-      if (rawServantRole === 'priest') {
-        accountRole = 'priest';
-        servantRole = 'priest';
-      } else if (rawServantRole === 'admin') {
-        accountRole = 'admin';
-        servantRole = 'admin';
-      } else if (rawServantRole === 'class_leader' && !openJoin) {
-        // Leading a class needs the church invitation code (or assignment by
-        // an admin). An open join can only ever create a plain servant.
-        servantRole = 'class_leader';
+      // A client never chooses its role. The resolved registration code decides
+      // whether this account is a servant, a class leader, an administrator, or
+      // a priest. A no-code leadership request is only an intent; the account
+      // remains a Servant until an authorized manager approves it.
+      const codePurpose = resolvedCode?.purpose ?? null;
+      const authorizedRole = resolvedCode?.role ?? 'servant';
+      if (resolvedCode && resolvedCode.churchId !== tenant.churchId) {
+        return badRequest('رمز الدعوة لا يخص الكنيسة المحددة');
       }
-      // else: servant (default)
-
-      // Grade validation — privileged roles don't need a grade
-      const isPrivileged = accountRole === 'admin' || accountRole === 'priest';
-      // Open joiners never pick a class themselves; an admin or class leader
-      // assigns them, so a stranger cannot read any class's children.
-      const assignedGrades: string[] =
-        isPrivileged || openJoin ? [] : (Array.isArray(grades) ? grades as string[] : []);
-
-      if (isPrivileged) {
-        if (!suppliedRoleCode || suppliedRoleCode.length > 64) {
-          return badRequest('رمز الدور مطلوب');
-        }
-        const usage = await churchCodeUsageAvailable();
-        const roleCode = await platformQueryOne<{ id: string }>(
-          `SELECT "id"
-           FROM "church_codes"
-           WHERE "churchId" = $1
-             AND "purpose" = $2
-             AND upper("code") = upper($3)
-             AND "revoked" = false
-             AND ("expiresAt" IS NULL OR "expiresAt" > now())
-             ${usage ? 'AND ("maxUses" IS NULL OR "usedCount" < "maxUses")' : ''}
-           LIMIT 1`,
-          [tenant.churchId, accountRole, suppliedRoleCode],
-        );
-        if (!roleCode) {
-          return badRequest('رمز الدور غير صالح أو منتهي الصلاحية أو لا يخص الكنيسة المحددة');
-        }
-        roleCodeId = roleCode.id;
+      if (!resolvedCode && !leadershipRequestIntent) {
+        return badRequest('استخدم رمز الدعوة الذي أرسله مسؤول الكنيسة.');
       }
+
+      const invitedClassLeader = codePurpose === 'class_leader';
+      const pendingClassLeaderRequest = !resolvedCode && leadershipRequestIntent;
+      const isPrivileged = authorizedRole === 'admin' || authorizedRole === 'priest';
+      const accountRole: 'servant' | 'admin' | 'priest' = isPrivileged
+        ? (authorizedRole as 'admin' | 'priest')
+        : 'servant';
+      const servantRole: string = authorizedRole === 'admin'
+        ? 'admin'
+        : authorizedRole === 'priest'
+          ? 'priest'
+          : invitedClassLeader
+            ? 'class_leader'
+            : 'servant';
+
+      const grades = body.grades === undefined ? [] : body.grades;
 
       if (
-        !isPrivileged && !openJoin && (
+        !isPrivileged && !invitedClassLeader && !pendingClassLeaderRequest && (
           !Array.isArray(grades) ||
           (grades as unknown[]).some((grade: unknown) => typeof grade !== 'string' || !VALID_GRADES.includes(grade))
         )
@@ -254,26 +212,37 @@ export async function POST(req: Request) {
         return badRequest('الفصل أو القسم المختار غير صالح');
       }
 
-      // A class leader owns exactly one class. Resolve the class from the
-      // selected grade before creating any account so ambiguity or an
-      // occupied leadership slot cannot leave a half-provisioned user.
-      let classLeaderTarget: { id: string; name: string } | null = null;
-      if (servantRole === 'class_leader') {
-        if (assignedGrades.length !== 1) {
+      // A class leader owns exactly one class. An invitation fixes that class;
+      // a pending request resolves it from the selected grade. The class is
+      // always re-read from this tenant, never trusted from the platform row.
+      let classLeaderTarget: { id: string; name: string; grade: string } | null = null;
+      if (invitedClassLeader) {
+        if (!resolvedCode?.classId) {
+          return badRequest('دعوة قائد الفصل غير صالحة');
+        }
+        const invitedClass = await queryOne<{ id: string; name: string; grade: string }>(
+          `SELECT "id", "name", "grade"::text AS "grade"
+           FROM "classes"
+           WHERE "id" = $1 AND "churchId" = $2 AND "deletedAt" IS NULL AND "isActive" = true
+           LIMIT 1`,
+          [resolvedCode.classId, tenant.churchId],
+        );
+        if (!invitedClass) {
+          return badRequest('الفصل المرتبط بالدعوة لم يعد متاحًا. اطلب دعوة جديدة من مسؤول الكنيسة.');
+        }
+        classLeaderTarget = invitedClass;
+      } else if (pendingClassLeaderRequest) {
+        if (!Array.isArray(grades) || grades.length !== 1 || typeof grades[0] !== 'string' || !VALID_GRADES.includes(grades[0]) || grades[0] === 'general') {
           return badRequest('اختر فصلًا واحدًا لقيادته');
         }
         await ensureDefaultClasses();
-        const candidates = await query<{
-          id: string;
-          name: string;
-          leadServantId: string | null;
-        }>(
-          `SELECT "id", "name", "leadServantId"
+        const candidates = await query<{ id: string; name: string; grade: string }>(
+          `SELECT "id", "name", "grade"::text AS "grade"
            FROM "classes"
-           WHERE "grade"::text = $1
+           WHERE "churchId" = $2 AND "grade"::text = $1 AND "deletedAt" IS NULL AND "isActive" = true
            ORDER BY "createdAt" ASC, "id" ASC
            LIMIT 2`,
-          [assignedGrades[0]],
+          [grades[0], tenant.churchId],
         );
         if (candidates.length === 0) {
           return badRequest('لا يوجد فصل متاح لهذه المرحلة');
@@ -281,11 +250,16 @@ export async function POST(req: Request) {
         if (candidates.length > 1) {
           return conflict('توجد أكثر من فئة لهذه المرحلة. تواصل مع المسؤول لتعيينك قائدًا.');
         }
-        if (candidates[0].leadServantId) {
-          return conflict('هذا الفصل لديه قائد بالفعل');
-        }
-        classLeaderTarget = { id: candidates[0].id, name: candidates[0].name };
+        classLeaderTarget = candidates[0];
       }
+
+      const assignedGrades: string[] = isPrivileged
+        ? []
+        : invitedClassLeader && classLeaderTarget
+          ? [classLeaderTarget.grade]
+          : pendingClassLeaderRequest
+            ? []
+            : (Array.isArray(grades) ? grades as string[] : []);
 
       const [existing, emailTakenGlobally] = await Promise.all([
         queryOne<{ id: string }>(
@@ -302,38 +276,42 @@ export async function POST(req: Request) {
 
       const hashedPassword = await hashPassword(password);
 
-      // Role codes are single-use. Consumption is one atomic UPDATE restricted
-      // to this church and evaluated against the database clock, so two
-      // concurrent requests can never both redeem the same code.
-      if (roleCodeId) {
-        const consumed = await consumeChurchRoleCode({
-          codeId: roleCodeId,
-          churchId: tenant.churchId,
-          purpose: accountRole as 'admin' | 'priest',
-          email,
-          ip,
-        });
-        if (!consumed) {
-          return badRequest('رمز الدور غير صالح أو تم استخدامه من قبل');
+      // Consume the exact code that was resolved above. Consumption is one
+      // atomic UPDATE restricted to this church and evaluated against the
+      // database clock, so two concurrent requests can never both redeem a
+      // single-use invitation.
+      if (resolvedCode) {
+        if (codePurpose === 'join') {
+          const consumed = await consumeChurchJoinCode({
+            codeId: resolvedCode.codeId,
+            churchId: tenant.churchId,
+            email,
+            ip,
+          });
+          if (!consumed) {
+            await releaseReservedCodes();
+            return badRequest('رمز الدعوة منتهي الصلاحية أو استُنفدت مرات استخدامه');
+          }
+          consumedJoinCodeId = resolvedCode.codeId;
+        } else if (
+          codePurpose === 'admin' ||
+          codePurpose === 'priest' ||
+          codePurpose === 'class_leader'
+        ) {
+          const consumed = await consumeChurchRoleCode({
+            codeId: resolvedCode.codeId,
+            churchId: tenant.churchId,
+            purpose: codePurpose,
+            email,
+            ip,
+          });
+          if (!consumed) {
+            await releaseReservedCodes();
+            return badRequest('رمز الدعوة غير صالح أو تم استخدامه من قبل');
+          }
+          roleCodeId = resolvedCode.codeId;
+          consumedRolePurpose = codePurpose;
         }
-        consumedRolePurpose = accountRole as 'admin' | 'priest';
-      }
-
-      // Reserve an invitation use only after validating the registration and
-      // role. The platform update is atomic, time-limited by PostgreSQL, and
-      // tenant-bound; two simultaneous requests cannot exceed maxUses.
-      if (joinCodeId) {
-        const consumed = await consumeChurchJoinCode({
-          codeId: joinCodeId,
-          churchId: tenant.churchId,
-          email,
-          ip,
-        });
-        if (!consumed) {
-          await releaseReservedCodes();
-          return badRequest('رمز الدعوة منتهي الصلاحية أو استُنفدت مرات استخدامه');
-        }
-        consumedJoinCodeId = joinCodeId;
       }
 
       // The row is stored in this church but stays unverified until the user
@@ -382,6 +360,17 @@ export async function POST(req: Request) {
       const rollbackRegistration = async () => {
         try {
           await query(
+            `UPDATE "classes"
+             SET "leadServantId" = NULL, "updatedAt" = now()
+             WHERE "leadServantId" IN (SELECT "id" FROM "servants" WHERE "userId" = $1)`,
+            [user.id],
+          );
+          await query(
+            `DELETE FROM "class_leaders"
+             WHERE "servantsId" IN (SELECT "id" FROM "servants" WHERE "userId" = $1)`,
+            [user.id],
+          );
+          await query(
             `DELETE FROM "servants_classes"
              WHERE "servantsId" IN (SELECT "id" FROM "servants" WHERE "userId" = $1)`,
             [user.id],
@@ -398,6 +387,90 @@ export async function POST(req: Request) {
         await rollbackRegistration();
         await releaseReservedCodes();
         return serverError('تعذر استكمال تسجيل قائد الفصل. حاول مرة أخرى.');
+      }
+
+      // An invitation code already names the class and was approved by an
+      // administrator when it was issued, so the new leader is assigned
+      // immediately. The primary leader slot is filled only when it is free;
+      // multi-leader support still records the assignment.
+      if (invitedClassLeader && classLeaderTarget && servantRecord) {
+        try {
+          await transaction([
+            {
+              text: `INSERT INTO "servants_classes" ("servantsId", "classesId")
+                     VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+              params: [servantRecord.id, classLeaderTarget.id],
+            },
+            {
+              text: `UPDATE "classes" c
+                     SET "leadServantId" = $1, "updatedAt" = now()
+                     WHERE c."id" = $2 AND c."leadServantId" IS NULL
+                       AND NOT EXISTS (
+                         SELECT 1 FROM "classes" existing
+                         WHERE existing."leadServantId" = $1 AND existing."id" <> c."id"
+                       )`,
+              params: [servantRecord.id, classLeaderTarget.id],
+            },
+            {
+              text: `INSERT INTO "class_leaders" ("classId", "servantsId", "assignedBy")
+                     VALUES ($1, $2, NULL)
+                     ON CONFLICT ("classId", "servantsId") DO NOTHING`,
+              params: [classLeaderTarget.id, servantRecord.id],
+            },
+          ]);
+        } catch (assignmentError) {
+          console.error('[register] class leader assignment failed:', assignmentError);
+          await rollbackRegistration();
+          await releaseReservedCodes();
+          return serverError('تعذر تعيين قائد الفصل. حاول مرة أخرى.');
+        }
+      }
+
+      if (pendingClassLeaderRequest && classLeaderTarget && servantRecord) {
+        try {
+          const leadershipRequest = await queryOne<{ id: string }>(
+            `INSERT INTO "class_leadership_requests"
+               ("id", "userId", "servantId", "classId", "status", "requestedAt")
+             VALUES (uuid_generate_v4(), $1, $2, $3, 'pending', now())
+             ON CONFLICT ("userId", "classId") WHERE "status" = 'pending' DO NOTHING
+             RETURNING "id"`,
+            [user.id, servantRecord.id, classLeaderTarget.id],
+          );
+          if (!leadershipRequest) {
+            throw new Error('Class leadership request was not recorded.');
+          }
+        } catch (requestError) {
+          console.error('[register] class leadership request creation failed:', requestError);
+          await rollbackRegistration();
+          await releaseReservedCodes();
+          return serverError('تعذر تسجيل طلب قيادة الفصل. حاول مرة أخرى.');
+        }
+
+        try {
+          await query(
+            `INSERT INTO "notifications"
+               ("id", "userId", "type", "title", "body", "entityType", "entityId", "link", "dedupeKey", "createdAt")
+             SELECT uuid_generate_v4(), managers."id", 'church_announcement',
+                    'طلب اعتماد قائد فصل جديد',
+                    $1,
+                    'class_leadership_request',
+                    $2,
+                    '/servants?section=class-leader-requests',
+                    $3 || ':' || managers."id",
+                    now()
+             FROM (
+               SELECT DISTINCT u."id"
+               FROM "users" u
+               LEFT JOIN "servants" s ON s."userId" = u."id"
+               WHERE u."isActive" = true
+                 AND (u."role" IN ('admin', 'priest') OR s."role" IN ('مسؤول', 'أب كاهن'))
+             ) managers
+             ON CONFLICT ("userId", "dedupeKey") WHERE "dedupeKey" IS NOT NULL DO NOTHING`,
+            [`يوجد طلب جديد للانضمام كقائد فصل: ${user.name}`, classLeaderTarget.id, `class-leader-request:${user.id}:${classLeaderTarget.id}`],
+          );
+        } catch (notificationError) {
+          console.error('[register] class leadership notification failed:', notificationError);
+        }
       }
 
       try {
@@ -422,67 +495,20 @@ export async function POST(req: Request) {
       consumedRolePurpose = null;
       consumedJoinCodeId = null;
 
-      if (isEmailVerificationRequired()) {
-        const sent = await issueEmailVerificationCode(user.id, user.email, {
-          churchSlug: tenant.slug,
-          origin: requestOrigin(req),
-        });
-        const res = NextResponse.json({
-          requiresEmailVerification: true,
-          email: user.email,
-          verificationEmailSent: sent,
-          message: sent
-            ? 'تم إنشاء الحساب. افتح رسالة البريد لتأكيد الحساب.'
-            : 'تم حفظ الحساب، لكن تعذر إرسال رسالة التحقق الآن. يمكنك طلب إرسالها مرة أخرى.',
-          church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
-        });
-        return applyTenantCookie(res, tenant.slug);
-      }
-
-      try {
-        await claimPendingClassLeadership(user.id);
-      } catch (claimError) {
-        console.warn('[register] leadership claim skipped:', claimError);
-      }
-
-      const payload = {
-        sub: user.id,
-        role: user.role,
-        name: user.name,
-        email: user.email,
-        tid: tenant.churchId,
-      };
-      const access = await getAccessContext(payload);
-      const accessToken = await signAccessToken(payload);
-      const refreshToken = await issueRefreshToken(user.id);
-
+      const sent = await issueEmailVerificationCode(user.id, user.email, {
+        churchSlug: tenant.slug,
+        origin: requestOrigin(req),
+      });
       const res = NextResponse.json({
-        requiresEmailVerification: false,
+        requiresEmailVerification: true,
         email: user.email,
-        message: 'تم إنشاء الحساب وتسجيل الدخول بنجاح.',
-        user: {
-          ...user,
-          servantRole: access.servantRole,
-          servantId: access.servantId,
-          classIds: access.classIds,
-          ledClassIds: access.ledClassIds ?? [],
-          permissions: access.permissions,
-        },
+        verificationEmailSent: sent,
+        ...(sent ? {} : { code: 'EMAIL_DELIVERY_UNAVAILABLE' }),
+        message: sent
+          ? 'تم إنشاء الحساب. افتح رسالة البريد لتأكيد الحساب.'
+          : 'Your account was created but remains unverified. Email delivery is unavailable until the official sender domain is configured, so you cannot sign in until verification is completed.',
         church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
       });
-
-      const [accessName, accessValue, accessOptions] = accessCookie(accessToken);
-      res.cookies.set(accessName, accessValue, accessOptions);
-
-      const [refreshName, refreshVal, refreshOpts] = refreshCookie(
-        refreshToken.token,
-        refreshToken.expiresAt,
-      );
-      res.cookies.set(refreshName, refreshVal, refreshOpts);
-
-      const [sessionName, sessionValue, sessionOptions] = sessionCookie(refreshToken.expiresAt);
-      res.cookies.set(sessionName, sessionValue, sessionOptions);
-
       return applyTenantCookie(res, tenant.slug);
     } catch (error: unknown) {
       await releaseReservedCodes();

@@ -3,16 +3,16 @@
 import { useEffect } from "react";
 
 /**
- * Registers the service worker that provides installability and offline page
- * fallbacks. Registration is progressive enhancement: when the browser does
- * not support service workers the app works exactly as before.
- *
- * Also handles the SW update lifecycle cleanly:
- *  - On first install, activates silently without forcing a page reload.
- *  - When an update replaces an already-active SW while online, promotes and
- *    reloads once so users get the latest assets cleanly.
+ * Registers and updates the app service worker. The build identifier gives each
+ * deployment its own cache namespace; development never caches Next.js chunks.
  */
-export default function PwaRegister() {
+export default function PwaRegister({
+  buildId,
+  productionBuild,
+}: {
+  buildId: string;
+  productionBuild: boolean;
+}) {
   useEffect(() => {
     if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
 
@@ -20,61 +20,88 @@ export default function PwaRegister() {
     let reloading = false;
     let registration: ServiceWorkerRegistration | null = null;
 
-    const promoteWaiting = (reg: ServiceWorkerRegistration) => {
-      if (reg.waiting) {
-        reg.waiting.postMessage({ type: "SKIP_WAITING" });
-      }
+    const scriptUrl = new URL("/sw.js", window.location.origin);
+    scriptUrl.searchParams.set("build", buildId || "local");
+    scriptUrl.searchParams.set("mode", productionBuild ? "production" : "development");
+
+    const promoteWaiting = (current: ServiceWorkerRegistration) => {
+      if (current.waiting) current.waiting.postMessage({ type: "SKIP_WAITING" });
     };
 
     const onControllerChange = () => {
-      // Only reload when an existing controller was replaced by an update
-      // (never on first-time install, and never while offline).
       if (!hadController || reloading || !navigator.onLine) return;
       reloading = true;
       window.location.reload();
     };
 
+    const onWorkerMessage = (event: MessageEvent) => {
+      if (event.data?.type !== "STALE_DEPLOYMENT_ASSET" || reloading || !navigator.onLine) return;
+      reloading = true;
+      window.location.reload();
+    };
+
+    const checkForUpdate = () => {
+      if (document.visibilityState === "hidden" || !navigator.onLine) return;
+      void registration?.update().catch(() => undefined);
+    };
+
     navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+    navigator.serviceWorker.addEventListener("message", onWorkerMessage);
+    window.addEventListener("focus", checkForUpdate);
+    window.addEventListener("online", checkForUpdate);
+    document.addEventListener("visibilitychange", checkForUpdate);
 
     const register = async () => {
       try {
-        registration = await navigator.serviceWorker.register("/sw.js", { scope: "/" });
+        registration = await navigator.serviceWorker.register(scriptUrl.toString(), {
+          scope: "/",
+          updateViaCache: "none",
+        });
+
+        const observeInstallingWorker = (worker: ServiceWorker | null) => {
+          if (!worker) return;
+          worker.addEventListener("statechange", () => {
+            if (worker.state === "installed" && navigator.serviceWorker.controller) {
+              registration?.waiting?.postMessage({ type: "SKIP_WAITING" });
+            }
+          });
+        };
 
         if (registration.waiting && navigator.serviceWorker.controller) {
           promoteWaiting(registration);
         }
+        observeInstallingWorker(registration.installing);
+        registration.addEventListener("updatefound", () => observeInstallingWorker(registration?.installing ?? null));
 
-        registration.addEventListener("updatefound", () => {
-          const installing = registration?.installing;
-          if (!installing) return;
-          installing.addEventListener("statechange", () => {
-            if (installing.state === "installed" && navigator.serviceWorker.controller && registration) {
-              promoteWaiting(registration);
-            }
-          });
-        });
+        checkForUpdate();
       } catch {
-        // SW registration failed — silent fail, app keeps working without SW.
+        // Service workers are progressive enhancement; app routes remain online.
       }
     };
 
     if (document.readyState === "complete") {
       void register();
     } else {
-      const handler = () => {
-        void register();
-      };
+      const handler = () => void register();
       window.addEventListener("load", handler, { once: true });
       return () => {
         window.removeEventListener("load", handler);
         navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+        navigator.serviceWorker.removeEventListener("message", onWorkerMessage);
+        window.removeEventListener("focus", checkForUpdate);
+        window.removeEventListener("online", checkForUpdate);
+        document.removeEventListener("visibilitychange", checkForUpdate);
       };
     }
 
     return () => {
       navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+      navigator.serviceWorker.removeEventListener("message", onWorkerMessage);
+      window.removeEventListener("focus", checkForUpdate);
+      window.removeEventListener("online", checkForUpdate);
+      document.removeEventListener("visibilitychange", checkForUpdate);
     };
-  }, []);
+  }, [buildId, productionBuild]);
 
   return null;
 }

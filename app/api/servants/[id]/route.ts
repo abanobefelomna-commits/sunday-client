@@ -146,6 +146,12 @@ async function PATCHHandler(
       if (!code) {
         return badRequest('صفة الخدمة غير صالحة');
       }
+      if (code === 'admin' || code === 'priest') {
+        return forbidden('تغيير دور المسؤول أو الكاهن متاح لـ Super Admin فقط');
+      }
+      if (code === 'class_leader') {
+        return badRequest('صفة قائد الفصل مرتبطة بالفصل وتُدار من قائمة أعضائه');
+      }
       if (!canAssignServantRole(access, code)) {
         return forbidden('غير مسموح بتعيين هذه الصفة');
       }
@@ -154,11 +160,8 @@ async function PATCHHandler(
 
     // Only administrators/priests (or roles.manage) may touch or create a
     // privileged servant, so servants.write alone cannot escalate privileges.
-    if (
-      (isPrivilegedServantRole(record.role) || isPrivilegedServantRole(canonicalRole)) &&
-      !canManagePrivilegedServants(access)
-    ) {
-      return forbidden('تعديل بيانات المسؤول أو الأب الكاهن متاح للمسؤول والكاهن فقط');
+    if (isPrivilegedServantRole(record.role) && canonicalRole !== null) {
+      return forbidden('تغيير دور المسؤول أو الكاهن متاح لـ Super Admin فقط');
     }
 
     const finalRole = canonicalRole ?? record.role;

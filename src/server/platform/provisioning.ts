@@ -385,15 +385,16 @@ export async function provisionChurch(jobId: string, actor?: {
     // code itself lives in the platform database, created by registerChurch.
     await setJobStep(job.id, 'notify_church_code');
     try {
-      const activeCode = await platformQueryOne<{ code: string }>(
-        `SELECT "code" FROM "church_codes"
+      const activeCode = await platformQueryOne<{ id: string }>(
+        `SELECT "id" FROM "church_codes"
          WHERE "churchId" = $1 AND "purpose" = 'join' AND "revoked" = false
+           AND ("expiresAt" IS NULL OR "expiresAt" > now())
          ORDER BY "createdAt" DESC LIMIT 1`,
         [job.churchId],
       );
-      if (activeCode?.code) {
+      if (activeCode?.id) {
         await notifyChurchCodeRecipients(neon(database.connectionString), {
-          code: activeCode.code,
+          codeId: activeCode.id,
           churchName: job.churchName,
           churchId: job.churchId,
         });

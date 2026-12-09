@@ -9,7 +9,6 @@ import {
 } from '@/src/server/auth';
 import { verifyOtp } from '@/src/server/otp';
 import { isEmailDeliveryActive } from '@/src/server/email';
-import { claimPendingClassLeadership } from '@/src/server/class-leader';
 import { badRequest, jsonResponse, serverError } from '@/src/server/middleware';
 import { getRequestIp, rateLimit, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
 
@@ -34,8 +33,8 @@ export async function POST(req: Request) {
   if (!isEmailDeliveryActive()) {
     return NextResponse.json(
       {
-        code: 'PASSWORD_RESET_DISABLED',
-        message: 'خدمة استعادة كلمة المرور غير متاحة مؤقتًا.',
+        code: 'EMAIL_DELIVERY_UNAVAILABLE',
+        message: 'Password reset by email is unavailable until the official sender domain is configured.',
       },
       { status: 503, headers: { 'Cache-Control': 'no-store' } },
     );
@@ -120,14 +119,6 @@ export async function POST(req: Request) {
           params: [user.id, tenant.churchId],
         },
       ]);
-
-      // The reset proved the mailbox, so a leadership slot recorded at
-      // registration can now be claimed. Failure never blocks the reset.
-      try {
-        await claimPendingClassLeadership(user.id);
-      } catch (claimError) {
-        console.warn('[reset-password] leadership claim skipped:', claimError);
-      }
 
       return jsonResponse({
         message: 'تم تغيير كلمة المرور بنجاح. سجّل الدخول مرة أخرى.',

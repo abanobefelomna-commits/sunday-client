@@ -69,11 +69,8 @@ function uniqueIds(ids: string[] | undefined): string[] {
 }
 
 /**
- * Classes that define the user's data scope.
- *
- * A class leader is limited to the classes they lead. When the leader has no
- * class assigned yet (for example a legacy row), fall back to the regular
- * servant assignments so the account does not silently lose visibility.
+ * Class memberships define read scope; leadership remains an additional,
+ * class-specific capability rather than a church-wide user role.
  */
 export function effectiveClassIds(
   access: { classIds: string[]; servantRole?: string | null; ledClassIds?: string[] },

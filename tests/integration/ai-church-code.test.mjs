@@ -58,7 +58,7 @@ test(
   { skip: skipTenant || skipPlatform },
   async () => {
     const [active] = await platform.query(
-      `SELECT "code", "churchId" FROM "church_codes"
+      `SELECT "id", "code", "churchId" FROM "church_codes"
        WHERE "churchId" = $1 AND "revoked" = false
        ORDER BY "createdAt" DESC LIMIT 1`,
       [CHURCH_ID],
@@ -66,7 +66,7 @@ test(
     assert.ok(active?.code, 'the live church must have an active invite code');
 
     const input = {
-      code: active.code,
+      codeId: active.id,
       churchName: 'كنيسة العذراء مريم',
       churchId: CHURCH_ID,
     };
@@ -84,17 +84,18 @@ test(
     const [delivered] = await tenant.query(
       `SELECT count(*)::int AS c FROM "notifications"
        WHERE "userId" = $1 AND "type" = 'church_code' AND "dedupeKey" = $2`,
-      [admin.id, `church-code:${active.code}`],
+      [admin.id, `church-code:${active.id}`],
     );
     assert.equal(delivered.c, 1, 'the admin must receive the church code notification');
 
     const [body] = await tenant.query(
-      `SELECT "title", "body" FROM "notifications"
+      `SELECT "title", "body", "link" FROM "notifications"
        WHERE "userId" = $1 AND "dedupeKey" = $2 LIMIT 1`,
-      [admin.id, `church-code:${active.code}`],
+      [admin.id, `church-code:${active.id}`],
     );
-    assert.match(body.title, /رمز دعوة/);
-    assert.ok(body.body.includes(active.code), 'the notification body must contain the code');
+    assert.match(body.title, /كود انضمام/);
+    assert.ok(!body.body.includes(active.code), 'the notification body must never contain the reusable code');
+    assert.equal(body.link, '/servants?section=church-code');
 
     const plainServants = await tenant.query(
       `SELECT u."id" FROM "users" u
@@ -105,7 +106,7 @@ test(
       const [row] = await tenant.query(
         `SELECT count(*)::int AS c FROM "notifications"
          WHERE "userId" = $1 AND "dedupeKey" = $2`,
-        [servant.id, `church-code:${active.code}`],
+        [servant.id, `church-code:${active.id}`],
       );
       assert.equal(row.c, 0, 'plain servants must not receive the church code by default');
     }

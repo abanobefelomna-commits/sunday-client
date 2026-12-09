@@ -131,7 +131,10 @@ export function canManageClass(
   if (!user || !classId) return false;
   if (isPrivilegedUser(user)) return true;
   if (isClassLeaderUser(user)) {
-    return Array.isArray(user.ledClassIds) && user.ledClassIds.includes(classId);
+    return (
+      (Array.isArray(user.ledClassIds) && user.ledClassIds.includes(classId)) ||
+      (Array.isArray(user.classIds) && user.classIds.includes(classId))
+    );
   }
   return Array.isArray(user.classIds) && user.classIds.includes(classId);
 }
@@ -174,6 +177,7 @@ export interface ClassItem {
   isActive?: boolean;
   sortOrder?: number;
   leadServantId?: string | null;
+  isClassLeader?: boolean;
   leadServant?: {
     id: string;
     name: string;
@@ -185,6 +189,7 @@ export interface ClassItem {
     name: string;
     phone: string;
     role: string;
+    isClassLeader?: boolean;
   }>;
   children?: Array<{
     id: string;
@@ -288,7 +293,17 @@ export function getStoredUser(): AuthUser | null {
   localStorage.removeItem('ss_token');
   try {
     const raw = localStorage.getItem('ss_user');
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AuthUser & {
+      user?: AuthUser;
+      church?: ChurchIdentity;
+    };
+    if (parsed.user && typeof parsed.user === 'object') {
+      return parsed.church
+        ? { ...parsed.user, church: parsed.church }
+        : parsed.user;
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -356,8 +371,9 @@ function clearServiceWorkerCaches(): Promise<void> {
     );
   }
 
-  // Belt-and-suspenders: also delete cached HTML pages directly via Cache API
-  // in case the SW controller wasn't attached yet.
+  // Belt-and-suspenders: delete only this app's old page caches directly in
+  // case the SW controller wasn't attached yet. Current worker versions do
+  // not cache authenticated HTML, but this also cleans up legacy page caches.
   if ('caches' in window) {
     tasks.push(
       window.caches
@@ -496,6 +512,7 @@ const AUTH_NO_REFRESH_ENDPOINTS = new Set([
   '/api/auth/reset-password',
   '/api/auth/verify-email',
   '/api/auth/church-code',
+  '/api/auth/email-delivery-status',
 ]);
 
 async function request<T>(
@@ -577,6 +594,19 @@ async function request<T>(
 
 // ======================== AUTH ========================
 
+/** Read the runtime email availability flag without exposing provider settings. */
+export async function getEmailDeliveryStatus(): Promise<boolean> {
+  try {
+    const result = await request<{ available?: boolean }>(
+      '/api/auth/email-delivery-status',
+      { cache: 'no-store' },
+    );
+    return result.available === true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A correct password is only the first factor. The server replies with this
  * challenge instead of a session until the emailed code is submitted.
@@ -649,8 +679,7 @@ export async function registerUser(payload: {
   email: string;
   phone: string;
   password: string;
-  servantRole?: string;
-  roleCode?: string;
+  requestClassLeadership?: boolean;
   classIds?: string[];
   grades?: string[];
   churchCode?: string;

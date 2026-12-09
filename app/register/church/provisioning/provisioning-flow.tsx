@@ -1,23 +1,22 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { BadgeCheck, Church, Copy, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { BadgeCheck, Church, ShieldCheck } from "lucide-react";
 import { PublicFlowShell } from "@/app/components/public-site/PublicFlowShell";
 import { usePublicLocale } from "@/app/components/public-site/use-public-locale";
 
 type ProvisionStatus = {
   status?: "queued" | "running" | "succeeded" | "failed" | "canceled";
   progress?: number;
-  churchCode?: string;
   error?: { code?: string; message?: string } | null;
 };
 
 export default function ChurchProvisioningFlow() {
-  const { flow } = usePublicLocale();
+  const { flow, locale } = usePublicLocale();
   const [jobId, setJobId] = useState("");
   const [token, setToken] = useState("");
   const [status, setStatus] = useState<ProvisionStatus | null>(null);
-  const [copied, setCopied] = useState(false);
   const [unavailable, setUnavailable] = useState(false);
 
   useEffect(() => {
@@ -57,17 +56,6 @@ export default function ChurchProvisioningFlow() {
     return () => { active = false; if (timer) clearTimeout(timer); };
   }, [jobId, token, status?.status]);
 
-  async function copyCode() {
-    if (!status?.churchCode) return;
-    try {
-      await navigator.clipboard.writeText(status.churchCode);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2200);
-    } catch {
-      setCopied(false);
-    }
-  }
-
   const completed = status?.status === "succeeded";
   const failed = status?.status === "failed" || status?.status === "canceled";
   const progress = Math.max(0, Math.min(100, status?.progress ?? 8));
@@ -80,14 +68,15 @@ export default function ChurchProvisioningFlow() {
     </div>
     <section className={"pf-statusCard"} aria-live="polite">
       <span className={"pf-statusIcon"}>{completed ? <BadgeCheck size={25} /> : failed ? <Church size={25} /> : <span className={"pf-spinner"} />}</span>
-      {completed && status?.churchCode ? <>
+      {completed ? <>
         <h2>{flow.churchCode}</h2>
-        <p>{flow.provisioningLead}</p>
-        <div className={"pf-codeBlock"}>
-          <code dir="ltr">{status.churchCode}</code>
-          <button type="button" onClick={copyCode}><Copy size={15} />{copied ? flow.codeCopied : flow.copyCode}</button>
-        </div>
-        <p className={"pf-noticeMessage"}><ShieldCheck size={16} />{flow.joinLead}</p>
+        <p className={"pf-noticeMessage"}>
+          <ShieldCheck size={16} />
+          {locale === "ar"
+            ? "سجّل الدخول إلى حساب مسؤول الكنيسة لعرض كود العضوية وإدارته بأمان."
+            : "Sign in to a church administrator account to view and manage the membership code securely."}
+        </p>
+        <Link className={"pf-flowAction"} href="/login">{flow.signIn}</Link>
       </> : failed ? <>
         <h2>{flow.provisioningFailed}</h2>
       </> : <>

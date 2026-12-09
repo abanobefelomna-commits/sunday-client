@@ -68,7 +68,7 @@ test('promotion migration records history without replacing child or attendance 
   assert.doesNotMatch(promotionMigration, /\bDELETE\s+FROM\b/i);
 });
 
-test('church invitation codes are central, unique while active, and never imply a role', () => {
+test('church invitation codes are central, unique while active, and authorize a role only through the server resolver', () => {
   assert.match(churchCodesMigration, /CREATE TABLE IF NOT EXISTS "church_codes"/);
   assert.match(churchCodesMigration, /"churchId" uuid NOT NULL REFERENCES "churches"\("id"\)/);
   assert.match(churchCodesMigration, /"code" varchar\(64\) NOT NULL UNIQUE/);
@@ -76,11 +76,16 @@ test('church invitation codes are central, unique while active, and never imply 
   assert.match(churchCodesMigration, /WHERE "revoked" = false/);
   assert.doesNotMatch(churchCodesMigration, /"role"|"userId"|"password"|"permissions"/i);
 
-  assert.match(churchCodeRoute, /FROM "church_codes" cc/);
-  assert.match(churchCodeRoute, /cc\."revoked" = false/);
-  assert.match(churchCodeRoute, /c\."status" = 'active'/);
-  assert.match(churchCodeRoute, /church: \{ id: row\.id, slug: row\.slug, name: row\.name \}/);
-  assert.doesNotMatch(churchCodeRoute, /password|permission|role/i);
+  // One lookup resolves the code's purpose, church, and role; the client sees
+  // only that result and can never ask for a different role.
+  assert.match(churchCodeRoute, /resolveRegistrationCode\(code\)/);
+  assert.match(
+    churchCodeRoute,
+    /church: \{ id: resolved\.churchId, slug: resolved\.churchSlug, name: resolved\.churchName \}/,
+  );
+  assert.match(churchCodeRoute, /role: resolved\.role/);
+  assert.match(churchCodeRoute, /NO_STORE/);
+  assert.doesNotMatch(churchCodeRoute, /password|permission/i);
 });
 
 test('class detail returns the assigned leader first and validates leader changes', () => {
@@ -89,7 +94,7 @@ test('class detail returns the assigned leader first and validates leader change
     classDetailRoute,
     /ORDER BY \(s\."id" = \$2::uuid\) DESC NULLS LAST/,
   );
-  assert.match(classDetailRoute, /\(s\."role" = 'قائد فصل'\) DESC/);
+  assert.match(classDetailRoute, /\(c\."leadServantId" = s\."id"\) DESC/);
   assert.match(classDetailRoute, /leadServant,/);
   assert.match(classDetailRoute, /قائد الفصل يجب أن يكون خادمًا معيّنًا لهذا الفصل/);
   assert.match(classDetailRoute, /"leadServantId" = CASE WHEN \$9::boolean THEN \$10::uuid/);
@@ -108,27 +113,24 @@ test('servant attendance API enforces church scope and class-leader authority', 
   assert.match(attendanceRoute, /withTenant/);
 });
 
-test('registration resolves join codes and requires per-church codes for privileged roles', () => {
-  assert.match(registerRoute, /platformQueryOne/);
-  assert.match(registerRoute, /FROM "church_codes" cc/);
-  assert.match(registerRoute, /explicitSlug = codeRow\.slug/);
-  assert.match(registerRoute, /ignoreCookie: Boolean\(rawChurchCode\)/);
-  assert.match(registerRoute, /cc\."purpose" = 'join'/);
+test('registration derives its role from the resolved code and rejects client-chosen privileged roles', () => {
+  assert.match(registerRoute, /resolveRegistrationCode\(rawChurchCode\)/);
+  assert.match(registerRoute, /explicitSlug = resolvedCode\.churchSlug/);
+  assert.match(registerRoute, /resolvedCode\.churchId !== tenant\.churchId/);
+  assert.match(registerRoute, /const authorizedRole = resolvedCode\?\.role \?\? 'servant'/);
+  assert.match(registerRoute, /if \(!rawChurchCode && !leadershipRequestIntent\)/);
+  assert.doesNotMatch(registerRoute, /submittedRole|body\.servantRole/);
+  assert.match(registerRoute, /consumeChurchJoinCode\(\{/);
+  assert.match(registerRoute, /consumeChurchRoleCode\(\{/);
   assert.match(registerRoute, /VALUES \(uuid_generate_v4\(\), \$1, \$2, false, true, \$3, \$4, \$5, \$6, \$7::users_grades_enum\[\]/);
-  assert.match(registerRoute, /rawServantRole === 'class_leader'/);
-  assert.match(registerRoute, /rawServantRole === 'admin'/);
-  assert.match(registerRoute, /rawServantRole === 'priest'/);
-  assert.match(registerRoute, /"purpose" = \$2/);
   assert.match(registerRoute, /requiresEmailVerification: true/);
   assert.match(registerRoute, /issueEmailVerificationCode/);
-  assert.match(registerRoute, /if \(isEmailVerificationRequired\(\)\)/);
-  assert.match(registerRoute, /issueRefreshToken/);
   assert.doesNotMatch(registerRoute, /firebaseUser|sendVerificationEmail|createOtp/);
   assert.doesNotMatch(registerRoute, /body\.role(?:\s|=)/);
 });
 
 test('church code administration is privileged and regenerating revokes previous codes', () => {
-  assert.match(churchCodeAdminRoute, /if \(!access\.privileged\)/);
+  assert.match(churchCodeAdminRoute, /canManageChurchMembership\(access\)/);
   assert.match(churchCodeAdminRoute, /SET "revoked" = true/);
   assert.match(churchCodeAdminRoute, /WHERE "churchId" = \$1 AND "purpose" = 'join' AND "revoked" = false/);
   assert.match(churchCodeAdminRoute, /INSERT INTO "church_codes"/);
