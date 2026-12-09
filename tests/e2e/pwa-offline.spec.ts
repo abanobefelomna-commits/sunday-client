@@ -179,7 +179,6 @@ test.describe("PWA + Offline Attendance", () => {
   }) => {
     const profile = await mkdtemp(join(tmpdir(), "ss-pwa-offline-"));
     let firstContext: BrowserContext | undefined;
-    let restartedContext: BrowserContext | undefined;
     const onlineCalls = {
       children: 0,
       classes: 0,
@@ -444,7 +443,7 @@ test.describe("PWA + Offline Attendance", () => {
           body: JSON.stringify(CLASSES),
         });
       });
-      await restartedContext.setOffline(false);
+      await firstContext.setOffline(false);
       await expect(offlinePage.getByText("Updated after reconnect")).toBeVisible();
       const refreshedRows = await readPersistedQueries(offlinePage);
       const refreshedChildRow = refreshedRows.find((entry) => entry.type === "children")!;
@@ -455,13 +454,12 @@ test.describe("PWA + Offline Attendance", () => {
       await offlinePage.evaluate(async () => {
         if ("serviceWorker" in navigator) await navigator.serviceWorker.ready;
       });
-      await restartedContext.setOffline(true);
+      await firstContext.setOffline(true);
       await offlinePage.goto("/children");
       await expect(offlinePage.getByRole("heading", { name: "You are offline" })).toBeVisible();
       await expect(offlinePage.getByText(CHILD_NAME)).toHaveCount(0);
     } finally {
       await firstContext?.close().catch(() => undefined);
-      await restartedContext?.close().catch(() => undefined);
       await rm(profile, { recursive: true, force: true }).catch(() => undefined);
     }
   });
