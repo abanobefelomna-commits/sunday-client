@@ -44,7 +44,7 @@ test('registration screen preserves the church returned by the server', () => {
   const page = read('app/register/page.tsx');
   assert.match(page, /const church = useChurchContext\(\)/);
   assert.match(page, /<ChurchContextBar context=\{church\} \/>/);
-  assert.match(page, /churchCode: churchCode\.trim\(\) \|\| undefined/);
+  assert.match(page, /churchCode: hasTypedCode \? churchCode\.trim\(\) : undefined/);
   assert.match(page, /churchSlug: churchSlug \|\| requestedChurchSlug \|\| church\.slug \|\| undefined/);
   assert.match(page, /result\.church\?\.slug \|\| church\.slug/);
 });

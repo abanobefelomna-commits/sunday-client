@@ -6,6 +6,7 @@ import { grantPreviewEntitlements, grantLifetimeFree, invalidateEntitlementCache
 import { attachTenantDatabase } from './provisioning.ts';
 import { recordPlatformAudit } from './audit.ts';
 import { hashIp, randomToken, sha256Hex } from './crypto.ts';
+import { notifySuperAdminMembershipCodeGenerated } from './super-admin-notifications.ts';
 
 export interface ChurchRegistrationInput {
   churchName: string;
@@ -377,6 +378,29 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
     ip: input.ip ?? null,
     after: { slug, city, preview: (await getPreviewStatus()).mode },
   });
+
+  // Best-effort Super Admin notification. It carries the church name and code
+  // id only; the reusable code itself is never transported in the payload.
+  try {
+    const membershipCode = await platformQueryOne<{ id: string }>(
+      `SELECT "id" FROM "church_codes"
+       WHERE "churchId" = $1 AND "purpose" = 'join'
+       ORDER BY "createdAt" DESC LIMIT 1`,
+      [churchId],
+    );
+    if (membershipCode?.id) {
+      await notifySuperAdminMembershipCodeGenerated({
+        churchId,
+        churchName,
+        codeId: membershipCode.id,
+      });
+    }
+  } catch (notificationError) {
+    console.error(
+      '[churches] super admin membership notification failed:',
+      notificationError instanceof Error ? notificationError.name : 'UnknownError',
+    );
+  }
 
   return { churchId, slug, name: churchName, jobId, provisioningToken };
 }

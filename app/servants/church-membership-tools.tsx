@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, KeyRound, RefreshCw, X } from "lucide-react";
+import { Check, Copy, KeyRound, RefreshCw, Trash2, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { useI18n } from "../lib/app-i18n";
 
@@ -18,12 +18,36 @@ interface LeadershipRequest {
   requestedAt: string;
 }
 
+interface ClassOption {
+  id: string;
+  name: string;
+  grade: string;
+}
+
+interface ClassLeaderInvitation {
+  codeId: string;
+  classId: string;
+  className: string;
+  codePrefix: string;
+  expiresAt: string | null;
+  createdAt: string;
+}
+
 export default function ChurchMembershipTools() {
   const { locale } = useI18n();
   const isArabic = locale === "ar";
   const [code, setCode] = useState<MembershipCode | null>(null);
   const [requests, setRequests] = useState<LeadershipRequest[]>([]);
   const [busy, setBusy] = useState(false);
+
+  // Class Leader single-use invitations
+  const [invitationsReady, setInvitationsReady] = useState(false);
+  const [invitationClasses, setInvitationClasses] = useState<ClassOption[]>([]);
+  const [invitations, setInvitations] = useState<ClassLeaderInvitation[]>([]);
+  const [invitationClassId, setInvitationClassId] = useState("");
+  const [invitationExpiryHours, setInvitationExpiryHours] = useState(24);
+  const [issuedInvitation, setIssuedInvitation] = useState<{ code: string; className: string } | null>(null);
+  const [invitationBusy, setInvitationBusy] = useState(false);
 
   const loadCode = useCallback(async () => {
     const response = await fetch("/api/churches/code", { cache: "no-store" });
@@ -39,13 +63,41 @@ export default function ChurchMembershipTools() {
     setRequests(result.data ?? []);
   }, []);
 
+  const loadInvitations = useCallback(async () => {
+    try {
+      const response = await fetch("/api/class-leader-invitations", { cache: "no-store" });
+      const result = await response.json() as {
+        ready?: boolean;
+        classes?: ClassOption[];
+        data?: ClassLeaderInvitation[];
+      };
+      if (!response.ok) {
+        setInvitationsReady(false);
+        setInvitationClasses([]);
+        setInvitations([]);
+        return;
+      }
+      setInvitationsReady(Boolean(result.ready));
+      const nextClasses = result.classes ?? [];
+      setInvitationClasses(nextClasses);
+      setInvitations(result.data ?? []);
+      setInvitationClassId((current) =>
+        current && nextClasses.some((item) => item.id === current)
+          ? current
+          : nextClasses[0]?.id ?? "",
+      );
+    } catch {
+      setInvitationsReady(false);
+    }
+  }, []);
+
   useEffect(() => {
     void Promise.resolve()
-      .then(() => Promise.all([loadCode(), loadRequests()]))
+      .then(() => Promise.all([loadCode(), loadRequests(), loadInvitations()]))
       .catch((error: unknown) => {
         toast.error(error instanceof Error ? error.message : "Unable to load membership management.");
       });
-  }, [loadCode, loadRequests]);
+  }, [loadCode, loadRequests, loadInvitations]);
 
   useEffect(() => {
     const section = new URLSearchParams(window.location.search).get("section");
@@ -82,6 +134,67 @@ export default function ChurchMembershipTools() {
       toast.success(isArabic ? "تم نسخ الكود." : "Code copied.");
     } catch {
       toast.error(isArabic ? "تعذر نسخ الكود." : "Could not copy the code.");
+    }
+  }
+
+  async function issueInvitation() {
+    if (!invitationClassId) {
+      toast.error(isArabic ? "اختر فصلًا أولًا." : "Choose a class first.");
+      return;
+    }
+    setInvitationBusy(true);
+    try {
+      const response = await fetch("/api/class-leader-invitations", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ classId: invitationClassId, expiresInHours: invitationExpiryHours }),
+      });
+      const result = await response.json() as {
+        data?: { code?: string; className?: string };
+        message?: string;
+      };
+      if (!response.ok || !result.data?.code) {
+        throw new Error(result.message || "Unable to issue the invitation.");
+      }
+      setIssuedInvitation({
+        code: result.data.code,
+        className: result.data.className || "",
+      });
+      await loadInvitations();
+      toast.success(isArabic ? "تم إنشاء دعوة قائد الفصل. انسخها الآن." : "Class Leader invitation issued. Copy it now.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to issue the invitation.");
+    } finally {
+      setInvitationBusy(false);
+    }
+  }
+
+  async function revokeInvitation(codeId: string) {
+    setInvitationBusy(true);
+    try {
+      const response = await fetch("/api/class-leader-invitations", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ codeId }),
+      });
+      const result = await response.json() as { message?: string };
+      if (!response.ok) throw new Error(result.message || "Unable to revoke the invitation.");
+      await loadInvitations();
+      toast.success(isArabic ? "تم إبطال الدعوة." : "Invitation revoked.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to revoke the invitation.");
+    } finally {
+      setInvitationBusy(false);
+    }
+  }
+
+  async function copyInvitationCode() {
+    if (!issuedInvitation?.code) return;
+    try {
+      await navigator.clipboard.writeText(issuedInvitation.code);
+      toast.success(isArabic ? "تم نسخ الدعوة." : "Invitation copied.");
+    } catch {
+      toast.error(isArabic ? "تعذر نسخ الدعوة." : "Could not copy the invitation.");
     }
   }
 
@@ -175,6 +288,140 @@ export default function ChurchMembershipTools() {
           </ul>
         ) : (
           <p className="mt-3 text-sm text-slate-500">{isArabic ? "لا توجد طلبات معلقة." : "No pending requests."}</p>
+        )}
+      </article>
+
+      <article
+        id="class-leader-invitations"
+        className="surface min-w-0 rounded-2xl border border-slate-200 p-4 lg:col-span-2 dark:border-slate-800"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <UserPlus className="h-5 w-5 text-indigo-600" aria-hidden="true" />
+            <h2 className="font-bold">{isArabic ? "دعوات قادة الفصول" : "Class Leader invitations"}</h2>
+          </div>
+          <span className="rounded-full bg-indigo-100 px-2 py-1 text-xs font-bold text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200">
+            {invitations.length}
+          </span>
+        </div>
+        <p className="my-2 text-sm text-slate-500">
+          {isArabic
+            ? "دعوة لمرة واحدة مرتبطة بفصل واحد. يحدد الرمز الفصل والدور تلقائيًا عند التسجيل."
+            : "A single-use invitation bound to one class. The code sets the class and role automatically at registration."}
+        </p>
+
+        {invitationsReady ? (
+          <>
+            <div className="flex flex-wrap items-end gap-2">
+              <label className="min-w-40 flex-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                {isArabic ? "الفصل" : "Class"}
+                <select
+                  value={invitationClassId}
+                  onChange={(event) => setInvitationClassId(event.target.value)}
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold dark:border-slate-700 dark:bg-slate-900"
+                >
+                  {invitationClasses.length === 0 ? (
+                    <option value="">{isArabic ? "لا توجد فصول" : "No classes"}</option>
+                  ) : (
+                    invitationClasses.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+              <label className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                {isArabic ? "الصلاحية (ساعات)" : "Expiry (hours)"}
+                <input
+                  type="number"
+                  min={1}
+                  max={720}
+                  value={invitationExpiryHours}
+                  onChange={(event) => setInvitationExpiryHours(Number(event.target.value) || 24)}
+                  className="mt-1 h-11 w-28 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold dark:border-slate-700 dark:bg-slate-900"
+                  dir="ltr"
+                />
+              </label>
+              <button
+                type="button"
+                className="btn sm"
+                disabled={invitationBusy || !invitationClassId}
+                onClick={() => void issueInvitation()}
+              >
+                <UserPlus className="h-4 w-4" aria-hidden="true" />
+                {isArabic ? "إنشاء دعوة" : "Issue invitation"}
+              </button>
+            </div>
+
+            {issuedInvitation ? (
+              <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-900/60 dark:bg-emerald-950/30">
+                <p className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                  {isArabic
+                    ? `دعوة ${issuedInvitation.className} — انسخها الآن، لن تظهر مرة أخرى.`
+                    : `${issuedInvitation.className} invitation — copy it now, it will not be shown again.`}
+                </p>
+                <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2">
+                  <code className="min-w-0 break-all rounded-lg bg-white px-3 py-2 font-mono font-bold tracking-wider dark:bg-slate-900" dir="ltr">
+                    {issuedInvitation.code}
+                  </code>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => void copyInvitationCode()}
+                  >
+                    <Copy className="h-4 w-4" aria-hidden="true" />
+                    {isArabic ? "نسخ" : "Copy"}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => setIssuedInvitation(null)}
+                  >
+                    {isArabic ? "إخفاء" : "Hide"}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            {invitations.length ? (
+              <ul className="mt-3 divide-y divide-slate-200 dark:divide-slate-800">
+                {invitations.map((invitation) => (
+                  <li key={invitation.codeId} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <div className="min-w-0">
+                      <p className="font-semibold">{invitation.className || (isArabic ? "فصل" : "Class")}</p>
+                      <p className="text-xs text-slate-500">
+                        {isArabic ? "بادئة الرمز: " : "Code prefix: "}
+                        <span className="font-mono" dir="ltr">{invitation.codePrefix}…</span>
+                        {invitation.expiresAt
+                          ? ` · ${isArabic ? "ينتهي" : "expires"} ${new Date(invitation.expiresAt).toLocaleString(isArabic ? "ar-EG" : "en-US")}`
+                          : ""}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn ghost sm"
+                      disabled={invitationBusy}
+                      onClick={() => void revokeInvitation(invitation.codeId)}
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      {isArabic ? "إبطال" : "Revoke"}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-3 text-sm text-slate-500">
+                {isArabic ? "لا توجد دعوات فعّالة." : "No active invitations."}
+              </p>
+            )}
+          </>
+        ) : (
+          <p className="mt-3 text-sm text-slate-500">
+            {isArabic
+              ? "دعوات قادة الفصول تحتاج إلى ترقية قاعدة البيانات (013)."
+              : "Class Leader invitations require the pending database upgrade (013)."}
+          </p>
         )}
       </article>
     </section>

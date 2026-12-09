@@ -90,7 +90,32 @@ export function sanitizePublicSuccess(method: string, path: string, value: unkno
 
   if (method === "POST" && path === "church-code/lookup") {
     const church = safeChurch(body.church);
-    return church ? { church } : null;
+    if (!church) return null;
+
+    // The public lookup also returns the role the code authorizes. Only the
+    // server-resolved value is forwarded, and the role must match its purpose,
+    // so the client cannot request or forge a different role.
+    const registration = record(body.registration);
+    const purpose = registration?.purpose;
+    const role = registration?.role;
+    const roleForPurpose: Record<string, string> = {
+      join: "servant",
+      class_leader: "class_leader",
+      admin: "admin",
+      priest: "priest",
+    };
+    if (typeof purpose !== "string" || typeof role !== "string" || roleForPurpose[purpose] !== role) {
+      return { church };
+    }
+
+    return {
+      church,
+      registration: {
+        purpose,
+        role,
+        className: purpose === "class_leader" ? safeText(registration?.className, 160) : null,
+      },
+    };
   }
 
   if (method === "POST" && path === "join-requests") {

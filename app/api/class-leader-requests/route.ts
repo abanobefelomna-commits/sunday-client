@@ -264,6 +264,100 @@ async function POSTHandler(req: Request) {
       return jsonResponse({ success: true, isLeader });
     }
 
+    if (action === 'transfer') {
+      if (!isUuid(body.servantId) || !isUuid(body.fromClassId) || !isUuid(body.toClassId)) {
+        return badRequest('بيانات نقل العضو غير صالحة');
+      }
+      if (body.fromClassId === body.toClassId) {
+        return badRequest('اختر فصلًا مختلفًا عن الفصل الحالي');
+      }
+
+      const target = await queryOne<{
+        userId: string | null;
+        servantId: string;
+        memberName: string;
+        role: string;
+        fromClassId: string;
+        fromClassName: string;
+        toClassId: string;
+        toClassName: string;
+        isLeader: boolean;
+      }>(
+        `SELECT s."userId", s."id" AS "servantId", s."name" AS "memberName", s."role"::text AS "role",
+                c."id" AS "fromClassId", c."name" AS "fromClassName",
+                tc."id" AS "toClassId", tc."name" AS "toClassName",
+                EXISTS (SELECT 1 FROM "class_leaders" cl
+                        WHERE cl."classId" = c."id" AND cl."servantsId" = s."id") AS "isLeader"
+         FROM "servants" s
+         JOIN "servants_classes" sc ON sc."servantsId" = s."id" AND sc."classesId" = $2
+         JOIN "classes" c ON c."id" = sc."classesId" AND c."churchId" = $3 AND c."deletedAt" IS NULL
+         JOIN "classes" tc ON tc."id" = $4 AND tc."churchId" = $3
+                          AND tc."deletedAt" IS NULL AND tc."isActive" = true
+         LEFT JOIN "users" u ON u."id" = s."userId"
+         WHERE s."id" = $1
+           AND (u."role" IS NULL OR u."role" = 'servant')
+           AND s."role" NOT IN ('مسؤول', 'أب كاهن')
+         LIMIT 1`,
+        [body.servantId, body.fromClassId, churchId, body.toClassId],
+      );
+      if (!target) return notFound('الخادم أو الفصل غير موجود');
+      if (target.isLeader) {
+        return badRequest('أزل صفة قائد الفصل قبل نقل العضو إلى فصل آخر.');
+      }
+
+      const alreadyMember = await queryOne<{ present: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM "servants_classes"
+           WHERE "servantsId" = $1 AND "classesId" = $2
+         ) AS "present"`,
+        [target.servantId, target.toClassId],
+      );
+      if (alreadyMember?.present) {
+        return badRequest('العضو موجود بالفعل في الفصل المطلوب.');
+      }
+
+      const moved = await queryOne<{ toClassId: string }>(
+        `WITH removed AS (
+           DELETE FROM "servants_classes"
+           WHERE "servantsId" = $1 AND "classesId" = $2
+           RETURNING "servantsId"
+         ),
+         added AS (
+           INSERT INTO "servants_classes" ("servantsId", "classesId")
+           SELECT "servantsId", $3 FROM removed
+           ON CONFLICT DO NOTHING
+           RETURNING "classesId"
+         )
+         SELECT "classesId" AS "toClassId" FROM added`,
+        [target.servantId, target.fromClassId, target.toClassId],
+      );
+      if (!moved) return notFound('تعذر نقل العضو إلى الفصل المطلوب');
+
+      await recordAudit({
+        actorId: access.userId,
+        action: 'class_member.transferred',
+        entityType: 'servant_class_membership',
+        entityId: target.servantId,
+        before: { classId: target.fromClassId, className: target.fromClassName },
+        after: { classId: target.toClassId, className: target.toClassName },
+        ip: requestIp(req),
+      });
+      if (target.userId) {
+        await notifyApplicant(
+          target.userId,
+          null,
+          `transfer:${target.servantId}:${target.toClassId}:${Date.now()}`,
+          true,
+        );
+      }
+      return jsonResponse({
+        success: true,
+        fromClassId: target.fromClassId,
+        toClassId: target.toClassId,
+        toClassName: target.toClassName,
+      });
+    }
+
     return badRequest('الإجراء غير صالح');
   } catch (error) {
     console.error('Manage class leadership failed:', error);

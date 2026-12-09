@@ -211,5 +211,8 @@ test("the service worker keeps push listeners while bypassing API/auth caches", 
   assert.match(swSrc, /addEventListener\("notificationclick"/);
   assert.match(swSrc, /showNotification/);
   assert.match(swSrc, /url\.pathname\.startsWith\("\/api\/"\)/);
-  assert.match(swSrc, /NO_CACHE_PAGE_PREFIXES/);
+  // Authenticated documents and RSC payloads are never served from a page cache.
+  assert.match(swSrc, /cache: "no-store"/);
+  assert.match(swSrc, /request\.headers\.has\("RSC"\)/);
+  assert.doesNotMatch(swSrc, /const PAGES_CACHE/);
 });

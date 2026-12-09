@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { registerUser, ApiError } from "../lib/api";
@@ -9,7 +9,7 @@ import {
   passwordPolicyMessageKey,
 } from "../lib/password-policy";
 import { toast } from "sonner";
-import { User, Mail, Phone, Lock, Languages, ArrowLeft, ArrowRight, KeyRound } from "lucide-react";
+import { User, Mail, Phone, Lock, Languages, ArrowLeft, ArrowRight, ShieldCheck } from "lucide-react";
 import { useI18n, type AppMessageKey } from "../lib/app-i18n";
 import { FloatingLabelInput } from "../components/ui/FloatingInput";
 import { MotionInView } from "../components/motion";
@@ -30,44 +30,93 @@ const GRADE_OPTIONS: Array<{ value: string; key: AppMessageKey }> = [
   { value: "general", key: "grade.general" },
 ];
 
-/** Roles that require a secret code from the super admin */
-const PRIVILEGED_ROLES = new Set(["admin", "priest"]);
-/** Roles that don't get assigned to a specific class/grade */
-const GRADELESS_ROLES = new Set(["admin", "priest"]);
+interface ResolvedRegistration {
+  purpose: "join" | "class_leader" | "admin" | "priest";
+  role: "servant" | "class_leader" | "admin" | "priest";
+  className: string | null;
+}
+
+interface CodeLookupResponse {
+  church?: { name?: string; slug?: string };
+  registration?: {
+    purpose?: string;
+    role?: string;
+    className?: string | null;
+  };
+  message?: string;
+}
+
+const CODE_ROLES = ["servant", "class_leader", "admin", "priest"] as const;
+type CodeRole = (typeof CODE_ROLES)[number];
+const CODE_PURPOSES = ["join", "class_leader", "admin", "priest"] as const;
+type CodePurpose = (typeof CODE_PURPOSES)[number];
+
+function parseResolvedRegistration(value: CodeLookupResponse["registration"]): ResolvedRegistration | null {
+  if (!value) return null;
+  if (!CODE_PURPOSES.includes(value.purpose as CodePurpose)) return null;
+  if (!CODE_ROLES.includes(value.role as CodeRole)) return null;
+  return {
+    purpose: value.purpose as CodePurpose,
+    role: value.role as CodeRole,
+    className: value.role === "class_leader" ? value.className ?? null : null,
+  };
+}
 
 export default function RegisterPage() {
   const router = useRouter();
   const [name, setName] = useState("");
   const [grade, setGrade] = useState("first");
-  const [servantRole, setServantRole] = useState("servant");
-  const [roleCode, setRoleCode] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [churchCode, setChurchCode] = useState("");
+  const [registration, setRegistration] = useState<ResolvedRegistration | null>(null);
   const [churchName, setChurchName] = useState<string | null>(null);
   const [churchSlug, setChurchSlug] = useState<string | null>(null);
   const [requestedChurchSlug, setRequestedChurchSlug] = useState<string | null>(null);
   const [churchCodeError, setChurchCodeError] = useState<string | null>(null);
   const [churchCodeLoading, setChurchCodeLoading] = useState(false);
-  const [privilegedFlow, setPrivilegedFlow] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { t, locale, setLocale, direction } = useI18n();
   const church = useChurchContext();
 
-  const isPrivilegedRole = PRIVILEGED_ROLES.has(servantRole);
-  // Without a church invitation code the servant joins as a plain servant and
-  // an admin or class leader assigns the class later (enforced by the server).
-  const openJoin = !churchCode.trim();
-  const needsGrade = !GRADELESS_ROLES.has(servantRole) && !openJoin;
+  // The server returns the role authorized by the code; the page only displays
+  // it. There is deliberately no role selector the client can submit.
+  const hasTypedCode = Boolean(churchCode.trim());
+  const hasUnvalidatedCode = hasTypedCode && !registration;
+  const openJoin = !hasTypedCode;
+  const needsGrade = !registration || registration.role === "servant";
+  const roleLabel = registration
+    ? t(
+        registration.role === "admin"
+          ? "register.roleAdmin"
+          : registration.role === "priest"
+            ? "register.rolePriest"
+            : registration.role === "class_leader"
+              ? "register.roleClassLeader"
+              : "register.roleServant",
+      )
+    : null;
 
-  // Query parameters bootstrap the central join flow after hydration.
+  const applyLookup = useCallback((body: CodeLookupResponse, typedCode: string): boolean => {
+    if (!body.church?.name || !body.church.slug) return false;
+    const resolved = parseResolvedRegistration(body.registration);
+    if (!resolved) return false;
+    setChurchName(body.church.name);
+    setChurchSlug(body.church.slug);
+    setRegistration(resolved);
+    setChurchCode(typedCode.toUpperCase());
+    return true;
+  }, []);
+
+  // Query parameters bootstrap the central join flow after hydration. A code
+  // handed over by /join is held in sessionStorage (never the URL) so it is
+  // consumed here and removed immediately.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("privileged") === "1") setPrivilegedFlow(true);
     const initialSlug = params.get("church")?.trim().toLowerCase() || "";
     if (/^[a-z0-9-]{2,63}$/.test(initialSlug)) setRequestedChurchSlug(initialSlug);
     let initialCode = "";
@@ -79,7 +128,7 @@ export default function RegisterPage() {
     }
     if (!initialCode) return;
 
-    setChurchCode(initialCode);
+    setChurchCode(initialCode.toUpperCase());
     setChurchCodeLoading(true);
     void (async () => {
       try {
@@ -88,26 +137,23 @@ export default function RegisterPage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ code: initialCode }),
         });
-        const body = await response.json().catch(() => ({})) as {
-          church?: { name?: string; slug?: string };
-          message?: string;
-        };
-        if (!response.ok || !body.church?.name || !body.church.slug) {
+        const body = (await response.json().catch(() => ({}))) as CodeLookupResponse;
+        if (!response.ok || !applyLookup(body, initialCode)) {
           throw new Error(body.message || t("register.churchCodeInvalid"));
         }
-        if (initialSlug && body.church.slug !== initialSlug) {
-          throw new Error("رمز الدعوة لا يخص الكنيسة المحددة");
+        if (initialSlug && body.church?.slug !== initialSlug) {
+          throw new Error(t("register.churchCodeMismatch"));
         }
-        setChurchName(body.church.name);
-        setChurchSlug(body.church.slug);
-        setChurchCode(initialCode.toUpperCase());
       } catch (caught) {
+        setRegistration(null);
+        setChurchName(null);
+        setChurchSlug(null);
         setChurchCodeError(caught instanceof Error ? caught.message : t("register.churchCodeInvalid"));
       } finally {
         setChurchCodeLoading(false);
       }
     })();
-  }, [t]);
+  }, [t, applyLookup]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
   const validateChurchCode = async () => {
@@ -118,6 +164,7 @@ export default function RegisterPage() {
     }
     setChurchCodeLoading(true);
     setChurchCodeError(null);
+    setRegistration(null);
     setChurchName(null);
     setChurchSlug(null);
     try {
@@ -126,20 +173,14 @@ export default function RegisterPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ code: trimmed }),
       });
-      const body = (await response.json().catch(() => ({}))) as {
-        church?: { name?: string; slug?: string };
-        message?: string;
-      };
-      if (!response.ok || !body.church?.name || !body.church.slug) {
+      const body = (await response.json().catch(() => ({}))) as CodeLookupResponse;
+      if (!response.ok || !applyLookup(body, trimmed)) {
         throw new Error(body.message || t("register.churchCodeInvalid"));
       }
-      if (requestedChurchSlug && body.church.slug !== requestedChurchSlug) {
-        throw new Error("رمز الدعوة لا يخص الكنيسة المحددة");
+      if (requestedChurchSlug && body.church?.slug !== requestedChurchSlug) {
+        throw new Error(t("register.churchCodeMismatch"));
       }
-      setChurchName(body.church.name);
-      setChurchSlug(body.church.slug);
-      setChurchCode(trimmed.toUpperCase());
-      toast.success(t("register.churchCodeSuccess", { name: body.church.name }));
+      toast.success(t("register.churchCodeSuccess", { name: body.church?.name || "" }));
     } catch (caught) {
       setChurchCodeError(
         caught instanceof Error ? caught.message : t("register.churchCodeInvalid"),
@@ -157,9 +198,9 @@ export default function RegisterPage() {
       return;
     }
 
-    if (isPrivilegedRole && !roleCode.trim()) {
-      setError(t("register.roleCodeRequired"));
-      toast.error(t("register.roleCodeRequired"));
+    if (hasUnvalidatedCode) {
+      setError(t("register.registrationCodeRequired"));
+      toast.error(t("register.registrationCodeRequired"));
       return;
     }
 
@@ -186,16 +227,11 @@ export default function RegisterPage() {
         email: email.trim().toLowerCase(),
         phone: phone.trim(),
         password,
-        servantRole: (() => {
-          if (servantRole === "admin") return "admin";
-          if (servantRole === "priest") return "priest";
-          if (openJoin) return "servant";
-          if (servantRole === "class_leader") return "class_leader";
-          return "servant";
-        })(),
-        roleCode: isPrivilegedRole ? roleCode.trim() : undefined,
+        // The server ignores this whenever a code is supplied and always
+        // derives the effective role from the resolved code.
+        servantRole: registration?.role ?? "servant",
         grades: needsGrade ? [grade] : [],
-        churchCode: churchCode.trim() || undefined,
+        churchCode: hasTypedCode ? churchCode.trim() : undefined,
         churchSlug: churchSlug || requestedChurchSlug || church.slug || undefined,
       });
 
@@ -286,7 +322,7 @@ export default function RegisterPage() {
                 htmlFor="churchCode"
                 className="text-xs font-semibold text-slate-600 dark:text-slate-300"
               >
-              {t("register.churchCode")}
+                {t("register.churchCode")}
               </label>
               <div className="flex gap-2">
                 <input
@@ -295,11 +331,10 @@ export default function RegisterPage() {
                   value={churchCode}
                   onChange={(event) => {
                     setChurchCode(event.target.value.toUpperCase());
+                    setRegistration(null);
                     setChurchName(null);
                     setChurchSlug(null);
                     setChurchCodeError(null);
-                    setServantRole("servant");
-                    setRoleCode("");
                   }}
                   placeholder={t("register.churchCodePlaceholder")}
                   disabled={loading || churchCodeLoading}
@@ -310,7 +345,7 @@ export default function RegisterPage() {
                 <button
                   type="button"
                   onClick={validateChurchCode}
-                  disabled={churchCodeLoading || loading || !churchCode.trim()}
+                  disabled={churchCodeLoading || loading || !hasTypedCode}
                   className="btn ghost sm shrink-0"
                 >
                   {churchCodeLoading
@@ -356,29 +391,26 @@ export default function RegisterPage() {
               startIcon={<User className="h-4 w-4" />}
             />
 
-            {/* Role and Grade selects */}
+            {/* The role is read-only: it comes from the code resolved by the server. */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-              <div className="fld">
-                <label htmlFor="servantRole" className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                  {t("register.role")}
-                </label>
-                <select
-                  id="servantRole"
-                  value={servantRole}
-                  onChange={(e) => {
-                    setServantRole(e.target.value);
-                    setRoleCode("");
-                  }}
-                  disabled={loading}
-                  className="h-12 rounded-xl border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60"
-                >
-                  <option value="servant">{t("register.roleServant")}</option>
-                  {!openJoin && (
-                    <option value="class_leader">{t("register.roleClassLeader")}</option>
-                  )}
-                  {privilegedFlow && <option value="admin">{t("register.roleAdmin")}</option>}
-                  {privilegedFlow && <option value="priest">{t("register.rolePriest")}</option>}
-                </select>
+              <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3">
+                <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
+                  {t("register.authorizedRole")}
+                </p>
+                <p className="mt-1 flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100">
+                  <ShieldCheck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
+                  {roleLabel ?? t("register.roleServant")}
+                </p>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                  {hasUnvalidatedCode
+                    ? t("register.registrationCodeRequired")
+                    : t("register.roleFromCode")}
+                </p>
+                {registration?.className && (
+                  <p className="mt-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    {t("register.authorizedClass")}: {registration.className}
+                  </p>
+                )}
               </div>
 
               {needsGrade && (
@@ -402,27 +434,6 @@ export default function RegisterPage() {
                 </div>
               )}
             </div>
-
-            {/* Role code for privileged roles */}
-            {isPrivilegedRole && (
-              <div className="rounded-2xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/70 dark:bg-amber-900/20 p-4 space-y-2">
-                <p className="text-xs font-semibold text-amber-700 dark:text-amber-400">
-                  {t(servantRole === "priest" ? "register.priestCodeHint" : "register.adminCodeHint")}
-                </p>
-                <FloatingLabelInput
-                  id="roleCode"
-                  label={t(servantRole === "priest" ? "register.priestCodeLabel" : "register.adminCodeLabel")}
-                  type="password"
-                  required={isPrivilegedRole}
-                  autoComplete="off"
-                  value={roleCode}
-                  onChange={(e) => setRoleCode(e.target.value)}
-                  disabled={loading}
-                  showPasswordToggle
-                  startIcon={<KeyRound className="h-4 w-4 text-amber-600" />}
-                />
-              </div>
-            )}
 
             <FloatingLabelInput
               id="email"

@@ -74,6 +74,42 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
         return NextResponse.json({ code: "INVALID_REQUEST" }, { status: 400 });
       }
 
+      // A code is resolved centrally so the server, not the client, decides
+      // which church and role it authorizes.
+      if (code) {
+        let resolved;
+        try {
+          const { resolveRegistrationCode } = await import("@/src/server/platform/registration-codes");
+          resolved = await resolveRegistrationCode(code);
+        } catch (error) {
+          console.error(
+            "[PublicChurchCodeLookup] code resolution failed:",
+            error instanceof Error ? error.name : "UnknownError",
+          );
+          return NextResponse.json(
+            { code: "PUBLIC_LOOKUP_UNAVAILABLE", message: "تعذر التحقق من الرمز الآن. حاول مرة أخرى لاحقًا." },
+            { status: 503, headers: { "Cache-Control": "no-store" } },
+          );
+        }
+        if (!resolved) {
+          return NextResponse.json(
+            { message: "رمز التسجيل غير صالح أو منتهي الصلاحية أو تم استخدامه" },
+            { status: 404, headers: { "Cache-Control": "no-store" } },
+          );
+        }
+        return NextResponse.json(
+          {
+            church: { slug: resolved.churchSlug, name: resolved.churchName },
+            registration: {
+              purpose: resolved.purpose,
+              role: resolved.role,
+              className: resolved.purpose === "class_leader" ? resolved.className : null,
+            },
+          },
+          { headers: { "Cache-Control": "no-store" } },
+        );
+      }
+
       const { platformQueryOne } = await import("@/src/server/platform/db");
       let church: {
         slug: string;
@@ -85,16 +121,9 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
         church = await platformQueryOne(
           `SELECT c."slug", c."name", c."city", c."verificationStatus"
            FROM "churches" c
-           LEFT JOIN "church_codes" cc
-             ON cc."churchId" = c."id"
-            AND cc."purpose" = 'join'
-            AND cc."revoked" = false
-            AND (cc."expiresAt" IS NULL OR cc."expiresAt" > now())
-           WHERE (($1::text <> '' AND upper(cc."code") = upper($1))
-                  OR ($2::text <> '' AND c."slug" = $2))
-             AND c."status" = 'active'
+           WHERE c."slug" = $1 AND c."status" = 'active'
            LIMIT 1`,
-          [code, slug],
+          [slug],
         );
       } catch (error) {
         console.error(
@@ -108,7 +137,7 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
       }
       if (!church) {
         return NextResponse.json(
-          { message: "رمز دعوة الكنيسة غير صالح أو منتهي الصلاحية" },
+          { message: "الكنيسة غير موجودة" },
           { status: 404, headers: { "Cache-Control": "no-store" } },
         );
       }

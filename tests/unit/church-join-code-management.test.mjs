@@ -50,7 +50,7 @@ test('dashboard reveals and copies each authorized full code and uses server sta
   const statsRoute = read('app/api/super-admin/dashboard-stats/route.ts');
 
   assert.match(dashboard, /fetch\("\/api\/super-admin\/dashboard-stats", \{ cache: "no-store" \}\)/);
-  assert.match(dashboard, /getFullChurchCode\(codeId\)/);
+  assert.match(dashboard, /getFullChurchCode\(/);
   assert.match(dashboard, /handleCopyChurchCode/);
   assert.match(dashboard, /handleRevealChurchCode/);
   assert.match(dashboard, /handleRotateJoinCode/);
@@ -93,34 +93,42 @@ test('dashboard distinguishes church join codes from church creation codes', () 
   assert.match(dashboard, /رمز تسجيل للأب الكاهن/);
   assert.match(dashboard, /\/api\/super-admin\/church-join-codes/);
   assert.match(dashboard, /church\.purpose/);
-  assert.match(dashboard, /لن يؤثر ذلك على الحسابات الحالية/);
+  assert.match(dashboard, /لن يؤثر على الحسابات الحالية/);
 });
 
-test('join and role codes are checked centrally and privileged roles have no grade assignment', () => {
+test('registration roles are derived from one centrally resolved code', () => {
+  const resolver = read('src/server/platform/registration-codes.ts');
   const registration = read('app/api/auth/register/route.ts');
   const codeLookup = read('app/api/auth/church-code/route.ts');
   const publicProxy = read('app/api/public/[...segments]/route.ts');
   const joinFlow = read('app/join/join-church-flow.tsx');
   const registerPage = read('app/register/page.tsx');
 
-  assert.match(codeLookup, /cc\."revoked" = false/);
-  assert.match(codeLookup, /cc\."purpose" = 'join'/);
-  assert.match(codeLookup, /c\."status" = 'active'/);
-  assert.match(publicProxy, /c\."slug" = \$2/);
-  assert.match(registration, /explicitSlug !== codeRow\.slug/);
-  assert.match(registration, /VALUES \(uuid_generate_v4\(\), \$1, \$2, false, true, \$3, \$4, \$5, \$6, \$7::users_grades_enum\[\]/);
-  assert.match(registration, /accountRole = 'admin'/);
-  assert.match(registration, /accountRole = 'priest'/);
-  assert.match(registration, /isPrivileged \|\| openJoin \|\| classLeaderRequest \? \[\]/);
-  assert.match(registration, /"purpose" = \$2/);
+  assert.match(resolver, /REGISTRATION_ROLE_BY_PURPOSE/);
+  assert.match(resolver, /join: 'servant'/);
+  assert.match(resolver, /class_leader: 'class_leader'/);
+  assert.match(resolver, /admin: 'admin'/);
+  assert.match(resolver, /priest: 'priest'/);
+  assert.match(resolver, /cc\."revoked" = false/);
+  assert.match(resolver, /c\."status" = 'active'/);
+  assert.match(codeLookup, /resolveRegistrationCode/);
+  assert.match(codeLookup, /no-store/);
+  assert.match(publicProxy, /resolveRegistrationCode/);
+  assert.match(registration, /resolvedCode\?\.purpose/);
+  assert.match(registration, /authorizedRole/);
+  assert.match(registration, /resolvedCode\.churchId !== tenant\.churchId/);
+  assert.match(registration, /consumeChurchRoleCode/);
+  assert.match(registration, /consumeChurchJoinCode/);
   assert.doesNotMatch(registration, /body\.role(?:\s|=)/);
   assert.match(joinFlow, /\/register\?church=/);
   assert.match(joinFlow, /sessionStorage\.setItem\("churchJoinCode"/);
   assert.match(joinFlow, /router\.push\(`\/register\?church=/);
-  assert.doesNotMatch(joinFlow, /join-requests/);
   assert.doesNotMatch(joinFlow, /register\?church=[^`]*code=/);
   assert.match(registerPage, /sessionStorage\.removeItem\("churchJoinCode"\)/);
-  assert.match(registerPage, /churchSlug: churchSlug \|\| requestedChurchSlug/);
+  assert.doesNotMatch(registerPage, /roleCode/);
+  assert.doesNotMatch(registerPage, /setServantRole/);
+  assert.match(registerPage, /servantRole: registration\?\.role \?\? "servant"/);
+  assert.match(registerPage, /registration\?\.role/);
   // While verification is paused the server mints a session and the page
   // enters the app; when verification is active it still routes to the
   // verification screen first.
@@ -132,5 +140,36 @@ test('join and role codes are checked centrally and privileged roles have no gra
     verificationBranch > -1 && dashboardRedirect > verificationBranch,
     'the dashboard redirect must stay after the verification branch',
   );
+});
+
+test('class leader invitations are single-use, class-scoped, and manager-only', () => {
+  const service = read('src/server/platform/class-leader-invitations.ts');
+  const route = read('app/api/class-leader-invitations/route.ts');
+  const migration = read('db/platform/013_class_leader_invitation_codes.sql');
+
+  assert.match(service, /'class_leader'/);
+  assert.match(service, /"classId"/);
+  assert.match(service, /"className"/);
+  assert.match(service, /maxUses/);
+  assert.match(service, /"revoked" = true/);
+  assert.match(service, /actorType: 'system'/);
+  assert.doesNotMatch(service, /console\.(log|info|warn)\([^)]*code/i);
+  assert.match(route, /requireSameOrigin/);
+  assert.match(route, /canManageMembership/);
+  assert.match(route, /revokeClassLeaderInvitation/);
+  assert.match(migration, /class_leader/);
+});
+
+test('super admin code notifications never carry the code itself', () => {
+  const service = read('src/server/platform/super-admin-notifications.ts');
+  const route = read('app/api/super-admin/notifications/route.ts');
+  const dashboard = read('app/super-admin/dashboard/page.tsx');
+
+  assert.match(service, /notifySuperAdminMembershipCodeGenerated/);
+  assert.match(service, /ON CONFLICT \("dedupeKey"\) DO NOTHING/);
+  assert.doesNotMatch(service, /input\.code\b|code:\s*input/);
+  assert.match(route, /requireSuperAdmin/);
+  assert.match(route, /no-store, private/);
+  assert.match(dashboard, /\/api\/super-admin\/notifications/);
 });
 

@@ -32,7 +32,7 @@ test('platform migration runner is idempotent through recorded history', () => {
   assert.match(source, /Skipping already applied platform/);
 });
 
-test('existing tenant migration runner verifies identity and history before migration 020', () => {
+test('existing tenant migration runner verifies identity and history before migrations 018-020', () => {
   const source = read('scripts/migrate-tenant.mjs');
   const migration = read('db/tenant/020_class_leader_approval.sql');
   const bundle = read('src/server/tenant/schema.generated.ts');
@@ -41,7 +41,9 @@ test('existing tenant migration runner verifies identity and history before migr
   assert.doesNotMatch(source, /loadEnv\s*\(|dotenv\/config|readFileSync\([^)]*\.env/);
   assert.match(source, /--church-id/);
   assert.match(source, /--slug/);
-  assert.match(source, /version >= 3 && version <= 19/);
+  assert.match(source, /version >= 3 && version <= 17/);
+  assert.match(source, /018_branding_news_synaxarium/);
+  assert.match(source, /019_upgrade_v2/);
   assert.match(source, /020_class_leader_approval/);
   assert.match(source, /--backup-reference/);
   assert.match(source, /--confirm-tenant-migration/);

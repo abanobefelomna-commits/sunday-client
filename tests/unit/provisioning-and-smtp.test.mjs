@@ -69,8 +69,9 @@ test('register route validates church code length before DB query', () => {
 
   // Length guard prevents oversized inputs from reaching the DB
   assert.match(route, /rawChurchCode\.length > 64/);
-  // Mismatch check: code must resolve to the same church as the explicit slug
-  assert.match(route, /explicitSlug !== codeRow\.slug/);
+  // Mismatch check: the resolved code must belong to the explicit church slug
+  assert.match(route, /explicitSlug !== resolvedCode\.churchSlug/);
+  assert.match(route, /resolvedCode\.churchId !== tenant\.churchId/);
 });
 
 test('provisioning never activates church without tenant identity verification', () => {

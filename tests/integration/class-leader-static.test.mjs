@@ -42,7 +42,7 @@ test('servant APIs authorize every record by led class and blocked role changes'
   assert.match(servantsRoute, /access\.ledClassIds \?\? \[\]/);
   assert.match(servantsRoute, /canAssignServantRole\(access, roleCode\)/);
   assert.match(servantsRoute, /if \(!broadManager && !isClassLeaderAccess\(access\)\)/);
-  assert.match(servantsRoute, /claimClassLeadership/);
+  assert.match(servantsRoute, /reconcileServantLeadership/);
 
   assert.match(servantDetailRoute, /canManageServantRecord\(access, record\)/);
   assert.match(servantDetailRoute, /canAssignServantRole\(access, code\)/);
@@ -74,8 +74,8 @@ test('note deletion removes the row from the database', () => {
 });
 
 test('class-leader registration claims exactly one vacant class and rolls back on failure', () => {
-  assert.match(registerRoute, /servantRole === 'class_leader'/);
-  assert.match(registerRoute, /assignedGrades\.length !== 1/);
+  assert.match(registerRoute, /submittedRole === 'class_leader'/);
+  assert.match(registerRoute, /grades.length !== 1/);
   assert.match(registerRoute, /candidates\.length > 1/);
   assert.match(registerRoute, /classLeaderTarget/);
   // The slot is claimed only once the mailbox is proven, never at registration.
@@ -86,12 +86,12 @@ test('class-leader registration claims exactly one vacant class and rolls back o
   assert.match(verifyEmailRoute, /ledClassIds: access\.ledClassIds \?\? \[\]/);
 });
 
-test('class updates validate the leader, enforce one class per leader, and promote roles', () => {
-  assert.match(classDetailRoute, /otherLeadClassId/);
+test('class updates validate the leader and enforce one class per leader', () => {
+  assert.match(classDetailRoute, /alreadyPrimary/);
   assert.match(classDetailRoute, /قائد الفصل يجب أن يكون خادمًا معيّنًا لهذا الفصل/);
   assert.match(classDetailRoute, /لا يمكن تعيين مسؤول أو كاهن قائدًا لفصل/);
-  assert.match(classDetailRoute, /SET "role" = 'قائد فصل'/);
-  assert.match(classDetailRoute, /SET "role" = 'خادم'/);
+  assert.match(classDetailRoute, /INSERT INTO "class_leaders"/);
+  assert.match(classDetailRoute, /DELETE FROM "class_leaders"/);
 });
 
 test('migration 010 adds integrity constraints without deleting church data', () => {

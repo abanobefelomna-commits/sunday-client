@@ -9,6 +9,7 @@ import { getDb } from '@/src/server/db';
 import { recordAudit } from '@/src/server/audit';
 import { getRequestIp, requireSameOrigin } from '@/src/server/security';
 import { notifyChurchCodeRecipients } from '@/src/server/church-code-notifications';
+import { notifySuperAdminMembershipCodeGenerated } from '@/src/server/platform/super-admin-notifications';
 
 function canManageChurchMembership(access: { role: string; servantRole: string | null }): boolean {
   return (
@@ -151,6 +152,18 @@ async function POSTHandler(req: Request) {
       });
     } catch (notifyError) {
       console.error('Church code notification failed after rotation:', notifyError);
+    }
+
+    // Super Admin is notified in-app that a new membership code exists. The
+    // payload contains no code; the dashboard reveals it on demand.
+    try {
+      await notifySuperAdminMembershipCodeGenerated({
+        churchId,
+        churchName: name,
+        codeId: newCodeId,
+      });
+    } catch (notifyError) {
+      console.error('Super admin membership notification failed after rotation:', notifyError);
     }
 
     return jsonResponse({

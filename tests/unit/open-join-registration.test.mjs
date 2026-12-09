@@ -7,12 +7,21 @@ const redemption = readFileSync(
   new URL('../../src/server/platform/church-code-redemption.ts', import.meta.url),
   'utf8',
 );
+const resolver = readFileSync(
+  new URL('../../src/server/platform/registration-codes.ts', import.meta.url),
+  'utf8',
+);
 
-test('ordinary registration requires a reusable church membership code', () => {
-  assert.match(route, /const openJoin = !rawChurchCode;/);
-  assert.match(route, /!rawChurchCode && !privilegedRegistration/);
-  assert.match(route, /classLeaderRequest/);
-  assert.match(route, /class_leadership_requests/);
+test('open registration derives the tenant from slug or host and grants only a servant role', () => {
+  assert.match(route, /const openJoin = !resolvedCode;/);
+  assert.match(route, /if \(!rawChurchCode && !explicitSlug\)/);
+  assert.match(route, /hostIdentifiesTenant/);
+  assert.match(route, /const authorizedRole = resolvedCode\?\.role \?\? 'servant'/);
+  // A client cannot ask for a privileged role without a resolved code.
+  assert.match(
+    route,
+    /if \(!rawChurchCode && \(submittedRole === 'admin' \|\| submittedRole === 'priest'\)\)/,
+  );
 });
 
 test('class-leader registration rolls back if its approval request is not recorded', () => {
@@ -23,15 +32,20 @@ test('class-leader registration rolls back if its approval request is not record
   );
 });
 
-test('privileged registration keeps the host or explicit church fallback', () => {
-  assert.match(route, /Privileged registration uses only/);
-  assert.match(route, /hostIdentifiesTenant/);
+test('an invited class leader is assigned the class named by the resolved code', () => {
+  assert.match(route, /const invitedClassLeader = codePurpose === 'class_leader'/);
+  assert.match(route, /resolvedCode\?\.classId/);
+  assert.match(route, /FROM "classes"[\s\S]*?"churchId" = \$2/);
+  assert.match(route, /INSERT INTO "class_leaders"/);
+  assert.match(route, /INSERT INTO "servants_classes"/);
 });
 
-test('privileged roles still require a single-use role code', () => {
-  assert.match(route, /if \(isPrivileged\) \{\s+if \(!suppliedRoleCode/);
-  // Consumption moved into the audited atomic redemption helper.
+test('privileged roles are granted only by an atomically consumed code', () => {
   assert.match(route, /consumeChurchRoleCode\(/);
+  assert.match(route, /purpose: codePurpose/);
+  assert.match(resolver, /export async function resolveRegistrationCode/);
+  assert.match(resolver, /admin: 'admin'/);
+  assert.match(resolver, /priest: 'priest'/);
   assert.match(redemption, /export async function consumeChurchRoleCode/);
   assert.match(redemption, /"revoked" = true/);
   assert.match(redemption, /"maxUses" IS NULL OR "usedCount" < "maxUses"/);

@@ -54,6 +54,17 @@ const SERVICE_ROLES = [
 
 const ROLE_KEYS: Record<string, string> = SERVICE_ROLE_KEYS;
 
+type MemberClassAction = {
+  kind: "promote" | "demote" | "transfer";
+  servantId: string;
+  memberName: string;
+  classId: string;
+  className: string;
+  isLeader: boolean;
+  toClassId?: string;
+  toClassName?: string;
+};
+
 export default function ServantsPage() {
   const { t } = useI18n();
   const [search, setSearch] = useState("");
@@ -86,6 +97,11 @@ export default function ServantsPage() {
   const [bookingChildId, setBookingChildId] = useState("");
   const [bookingDate, setBookingDate] = useState("");
   const [bookingSaving, setBookingSaving] = useState(false);
+
+  // Promotion / demotion / class transfer confirmation dialog.
+  const [memberAction, setMemberAction] = useState<MemberClassAction | null>(null);
+  const [memberActionSaving, setMemberActionSaving] = useState(false);
+  const [transferTargetClassId, setTransferTargetClassId] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -187,6 +203,78 @@ export default function ServantsPage() {
       invalidateDataCache({ types: ["servants"], tags: ["servants"] }),
       invalidateDataCache({ types: ["classes"], tags: ["classes"] }),
     ]);
+
+  const openMemberAction = (
+    servant: ServantItem,
+    memberClass: { id: string; name: string; isClassLeader?: boolean },
+    kind: MemberClassAction["kind"],
+  ) => {
+    const alternatives = visibleClasses.filter((item) => item.id !== memberClass.id);
+    setTransferTargetClassId(alternatives[0]?.id ?? "");
+    setMemberAction({
+      kind,
+      servantId: servant.id,
+      memberName: servant.name,
+      classId: memberClass.id,
+      className: memberClass.name,
+      isLeader: memberClass.isClassLeader === true,
+      toClassId: kind === "transfer" ? alternatives[0]?.id : undefined,
+      toClassName: kind === "transfer" ? alternatives[0]?.name : undefined,
+    });
+  };
+
+  const closeMemberAction = () => {
+    if (memberActionSaving) return;
+    setMemberAction(null);
+  };
+
+  const executeMemberAction = async () => {
+    if (!memberAction) return;
+    let toClassId = memberAction.toClassId;
+    if (memberAction.kind === "transfer") {
+      if (!transferTargetClassId || transferTargetClassId === memberAction.classId) {
+        toast.error("اختر فصلًا مختلفًا عن الفصل الحالي");
+        return;
+      }
+      toClassId = transferTargetClassId;
+    }
+    setMemberActionSaving(true);
+    try {
+      const payload =
+        memberAction.kind === "transfer"
+          ? {
+              action: "transfer",
+              servantId: memberAction.servantId,
+              fromClassId: memberAction.classId,
+              toClassId,
+            }
+          : {
+              action: memberAction.kind,
+              servantId: memberAction.servantId,
+              classId: memberAction.classId,
+            };
+      const response = await fetch("/api/class-leader-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await response.json() as { message?: string; toClassName?: string };
+      if (!response.ok) throw new Error(result.message || "تعذر تنفيذ الإجراء");
+      await refreshServants();
+      toast.success(
+        memberAction.kind === "transfer"
+          ? `تم نقل ${memberAction.memberName} إلى ${result.toClassName || "الفصل الجديد"}.`
+          : memberAction.kind === "promote"
+            ? "تم تعيين قائد الفصل."
+            : "تمت إزالة صفة قائد الفصل.",
+      );
+      setMemberAction(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "تعذر تنفيذ الإجراء");
+    } finally {
+      setMemberActionSaving(false);
+    }
+  };
 
   const defaultsKeyRef = useRef<string | null>(null);
 
@@ -568,39 +656,42 @@ export default function ServantsPage() {
                         >
                           ⋮
                         </summary>
-                        <div className="absolute end-0 z-20 mt-2 min-w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                        <div className="absolute end-0 z-20 mt-2 min-w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
                           {s.classes.map((memberClass) => {
                             const isClassLeader = memberClass.isClassLeader === true;
-                            const action = isClassLeader ? "demote" : "promote";
                             return (
-                              <button
+                              <div
                                 key={memberClass.id}
-                                type="button"
-                                className="block w-full rounded-lg px-3 py-2 text-start text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                                onClick={async (event) => {
-                                  const menu = event.currentTarget.closest("details");
-                                  const confirmed = window.confirm(
-                                    `${s.name}\n${memberClass.name}\n${isClassLeader ? "قائد فصل ← خادم" : "خادم ← قائد فصل"}\nهل تريد المتابعة؟`,
-                                  );
-                                  if (!confirmed) return;
-                                  try {
-                                    const response = await fetch("/api/class-leader-requests", {
-                                      method: "POST",
-                                      headers: { "Content-Type": "application/json" },
-                                      body: JSON.stringify({ action, servantId: s.id, classId: memberClass.id }),
-                                    });
-                                    const result = await response.json() as { message?: string };
-                                    if (!response.ok) throw new Error(result.message || "تعذر تحديث صفة قائد الفصل");
-                                    if (menu instanceof HTMLDetailsElement) menu.open = false;
-                                    await refreshServants();
-                                    toast.success(isClassLeader ? "تمت إزالة صفة قائد الفصل من هذا الفصل." : "تم تعيين قائد الفصل.");
-                                  } catch (error) {
-                                    toast.error(error instanceof Error ? error.message : "تعذر تحديث الصفة");
-                                  }
-                                }}
+                                className="border-b border-slate-100 py-1 last:border-b-0 dark:border-slate-800"
                               >
-                                {isClassLeader ? `إلغاء قيادة ${memberClass.name}` : `ترقية إلى قائد ${memberClass.name}`}
-                              </button>
+                                <p className="px-3 py-1 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                                  {memberClass.name} — {isClassLeader ? "قائد فصل" : "خادم"}
+                                </p>
+                                <button
+                                  type="button"
+                                  className="block w-full rounded-lg px-3 py-2 text-start text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                                  onClick={(event) => {
+                                    const menu = event.currentTarget.closest("details");
+                                    if (menu instanceof HTMLDetailsElement) menu.open = false;
+                                    openMemberAction(s, memberClass, isClassLeader ? "demote" : "promote");
+                                  }}
+                                >
+                                  {isClassLeader ? "إلغاء صفة قائد الفصل" : "ترقية إلى قائد فصل"}
+                                </button>
+                                {!isClassLeader && visibleClasses.length > 1 ? (
+                                  <button
+                                    type="button"
+                                    className="block w-full rounded-lg px-3 py-2 text-start text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                                    onClick={(event) => {
+                                      const menu = event.currentTarget.closest("details");
+                                      if (menu instanceof HTMLDetailsElement) menu.open = false;
+                                      openMemberAction(s, memberClass, "transfer");
+                                    }}
+                                  >
+                                    نقل إلى فصل آخر
+                                  </button>
+                                ) : null}
+                              </div>
                             );
                           })}
                         </div>
@@ -803,6 +894,93 @@ export default function ServantsPage() {
               {saving ? t("servants.saving") : t("servants.save")}
             </button>
           </form>
+        </Modal>
+      )}
+
+      {/* Promotion / demotion / class transfer confirmation */}
+      {memberAction && (
+        <Modal
+          title={
+            memberAction.kind === "transfer"
+              ? "نقل عضو إلى فصل آخر"
+              : memberAction.kind === "promote"
+                ? "ترقية إلى قائد فصل"
+                : "إلغاء صفة قائد الفصل"
+          }
+          subtitle="راجع التفاصيل قبل المتابعة"
+          onClose={closeMemberAction}
+        >
+          <div className="space-y-4">
+            <dl className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm dark:border-slate-700 dark:bg-slate-800/60">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-500 dark:text-slate-400">العضو</dt>
+                <dd className="font-bold text-slate-900 dark:text-slate-100">{memberAction.memberName}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-500 dark:text-slate-400">الدور الحالي</dt>
+                <dd className="font-semibold">{memberAction.isLeader ? "قائد فصل" : "خادم"}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-slate-500 dark:text-slate-400">الفصل الحالي</dt>
+                <dd className="font-semibold">{memberAction.className}</dd>
+              </div>
+              <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-2 dark:border-slate-700">
+                <dt className="text-slate-500 dark:text-slate-400">الدور المقترح</dt>
+                <dd className="font-bold text-indigo-700 dark:text-indigo-300">
+                  {memberAction.kind === "promote"
+                    ? "قائد فصل"
+                    : memberAction.kind === "demote"
+                      ? "خادم"
+                      : memberAction.isLeader
+                        ? "قائد فصل"
+                        : "خادم"}
+                </dd>
+              </div>
+              {memberAction.kind === "transfer" ? (
+                <div className="space-y-1 border-t border-slate-200 pt-2 dark:border-slate-700">
+                  <dt className="text-slate-500 dark:text-slate-400">الفصل المقترح</dt>
+                  <dd>
+                    <select
+                      value={transferTargetClassId}
+                      onChange={(event) => setTransferTargetClassId(event.target.value)}
+                      className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold dark:border-slate-700 dark:bg-slate-900"
+                    >
+                      {visibleClasses
+                        .filter((item) => item.id !== memberAction.classId)
+                        .map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                    </select>
+                  </dd>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-2 dark:border-slate-700">
+                  <dt className="text-slate-500 dark:text-slate-400">الفصل</dt>
+                  <dd className="font-semibold">{memberAction.className}</dd>
+                </div>
+              )}
+            </dl>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                className="btn flex-1"
+                disabled={memberActionSaving}
+                onClick={() => void executeMemberAction()}
+              >
+                {memberActionSaving ? "جارٍ التنفيذ..." : "تأكيد"}
+              </button>
+              <button
+                type="button"
+                className="btn ghost flex-1"
+                disabled={memberActionSaving}
+                onClick={closeMemberAction}
+              >
+                {t("common.cancel")}
+              </button>
+            </div>
+          </div>
         </Modal>
       )}
 

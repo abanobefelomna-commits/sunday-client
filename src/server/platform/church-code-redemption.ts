@@ -18,7 +18,7 @@ import { hashIp, sha256Hex } from './crypto.ts';
  * and the audit table. Nothing is silently dropped on an upgraded database.
  */
 
-export type CodePurpose = 'join' | 'admin' | 'priest';
+export type CodePurpose = 'join' | 'admin' | 'priest' | 'class_leader';
 
 export type RedemptionOutcome =
   | { ok: true; codeId: string }
@@ -263,7 +263,7 @@ export async function releaseChurchRoleCode(input: {
 }
 
 export function isCodePurpose(value: unknown): value is CodePurpose {
-  return value === 'join' || value === 'admin' || value === 'priest';
+  return value === 'join' || value === 'admin' || value === 'priest' || value === 'class_leader';
 }
 
 export type { RedemptionOutcome as ChurchCodeRedemptionOutcome };

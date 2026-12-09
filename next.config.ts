@@ -77,6 +77,17 @@ const nextConfig: NextConfig = {
           { key: "X-Robots-Tag", value: "noindex, nofollow" },
         ],
       },
+      {
+        // Content-hashed build output is immutable. This rule is declared after
+        // the catch-all so it overrides the private/no-store default for these
+        // files only; documents, RSC payloads, and API responses stay uncached.
+        source: "/_next/static/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
+        source: "/icons/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=86400" }],
+      },
     ];
   },
   experimental: {

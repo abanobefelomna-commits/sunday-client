@@ -16,6 +16,7 @@ import {
   Sparkles,
   Users,
   Search,
+  Bell,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -68,6 +69,16 @@ interface MembershipCodeEvent {
   churchId: string;
   churchName: string;
   churchSlug: string;
+  createdAt: string;
+}
+
+interface SuperAdminNotification {
+  id: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string | null;
+  readAt: string | null;
   createdAt: string;
 }
 
@@ -164,6 +175,9 @@ export default function SuperAdminDashboardPage() {
   const [revealedChurchCodes, setRevealedChurchCodes] = useState<Record<string, string>>({});
   const [revealingChurchCodeId, setRevealingChurchCodeId] = useState<string | null>(null);
   const [membershipCodeEvents, setMembershipCodeEvents] = useState<MembershipCodeEvent[]>([]);
+  const [notifications, setNotifications] = useState<SuperAdminNotification[]>([]);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [markingNotifications, setMarkingNotifications] = useState(false);
   const [activeTab, setActiveTab] = useState<"codes" | "churches" | "join-codes">("codes");
 
   // Create Code Modal / State
@@ -193,13 +207,14 @@ export default function SuperAdminDashboardPage() {
 
   async function loadData() {
     try {
-      const [authRes, codesRes, churchesRes, joinCodesRes, eventsRes, statsRes] = await Promise.all([
+      const [authRes, codesRes, churchesRes, joinCodesRes, eventsRes, statsRes, notificationsRes] = await Promise.all([
         fetch("/api/super-admin/me"),
         fetch("/api/super-admin/codes", { cache: "no-store" }),
         fetch("/api/super-admin/churches"),
         fetch("/api/super-admin/church-join-codes", { cache: "no-store" }),
         fetch("/api/super-admin/membership-code-events"),
         fetch("/api/super-admin/dashboard-stats", { cache: "no-store" }),
+        fetch("/api/super-admin/notifications", { cache: "no-store" }),
       ]);
 
       if (!authRes.ok) {
@@ -234,6 +249,17 @@ export default function SuperAdminDashboardPage() {
       } else {
         setDashboardStats(null);
       }
+      if (notificationsRes.ok) {
+        const notificationsData = await notificationsRes.json() as {
+          data?: SuperAdminNotification[];
+          unread?: number;
+        };
+        setNotifications(notificationsData.data ?? []);
+        setUnreadNotifications(notificationsData.unread ?? 0);
+      } else {
+        setNotifications([]);
+        setUnreadNotifications(0);
+      }
     } catch (err) {
       console.error("Dashboard data load error:", err);
       toast.error("حدث خطأ أثناء تحميل البيانات");
@@ -250,8 +276,29 @@ export default function SuperAdminDashboardPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function handleLogout() {
+  async function handleMarkNotificationsRead(id?: string) {
+    setMarkingNotifications(true);
     try {
+      const res = await fetch("/api/super-admin/notifications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(id ? { id } : {}),
+      });
+      if (!res.ok) throw new Error("تعذر تحديث التنبيهات");
+      setNotifications((current) =>
+        id
+          ? current.map((item) => (item.id === id ? { ...item, readAt: item.readAt || new Date().toISOString() } : item))
+          : current.map((item) => ({ ...item, readAt: item.readAt || new Date().toISOString() })),
+      );
+      setUnreadNotifications(id ? Math.max(0, unreadNotifications - 1) : 0);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "تعذر تحديث التنبيهات");
+    } finally {
+      setMarkingNotifications(false);
+    }
+  }
+
+  async function handleLogout() {    try {
       await fetch("/api/super-admin/logout", { method: "POST" });
       toast.success("تم تسجيل الخروج بنجاح");
       router.replace("/super-admin/access");
@@ -680,6 +727,73 @@ export default function SuperAdminDashboardPage() {
 
       {/* Main Container */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+        {notifications.length > 0 ? (
+          <section
+            className="rounded-2xl border border-amber-200 bg-amber-50 p-4 dark:border-amber-900/60 dark:bg-amber-950/30"
+            aria-label="تنبيهات المدير العام"
+          >
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="flex items-center gap-2 font-bold text-amber-900 dark:text-amber-100">
+                <Bell className="h-4 w-4" aria-hidden="true" />
+                {locale === "en" ? "Super Admin notifications" : "تنبيهات المدير العام"}
+                {unreadNotifications > 0 ? (
+                  <span className="rounded-full bg-amber-600 px-2 py-0.5 text-[11px] font-black text-white">
+                    {number(unreadNotifications)}
+                  </span>
+                ) : null}
+              </h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  onClick={() => setActiveTab("join-codes")}
+                >
+                  {locale === "en" ? "Manage codes" : "إدارة الأكواد"}
+                </button>
+                {unreadNotifications > 0 ? (
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    disabled={markingNotifications}
+                    onClick={() => void handleMarkNotificationsRead()}
+                  >
+                    {locale === "en" ? "Mark all read" : "تحديد الكل كمقروء"}
+                  </button>
+                ) : null}
+              </div>
+            </div>
+            <ul className="space-y-2">
+              {notifications.slice(0, 5).map((item) => (
+                <li
+                  key={item.id}
+                  className={`flex flex-wrap items-start justify-between gap-2 rounded-xl border p-3 text-sm ${
+                    item.readAt
+                      ? "border-amber-100 bg-white/60 dark:border-amber-900/30 dark:bg-slate-900/40"
+                      : "border-amber-300 bg-white dark:border-amber-800 dark:bg-slate-900"
+                  }`}
+                >
+                  <div className="min-w-0 space-y-1">
+                    <p className="font-bold text-slate-900 dark:text-slate-100">{item.title}</p>
+                    <p className="text-xs leading-5 text-slate-600 dark:text-slate-300">{item.body}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {new Date(item.createdAt).toLocaleString(locale === "en" ? "en-US" : "ar-EG")}
+                    </p>
+                  </div>
+                  {!item.readAt ? (
+                    <button
+                      type="button"
+                      className="btn ghost sm shrink-0"
+                      disabled={markingNotifications}
+                      onClick={() => void handleMarkNotificationsRead(item.id)}
+                    >
+                      {locale === "en" ? "Mark read" : "تم الاطلاع"}
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
         {membershipCodeEvents.length > 0 ? (
           <section className="rounded-2xl border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/30" aria-label="تنبيهات أكواد العضوية الجديدة">
             <div className="mb-2 flex items-center justify-between gap-3">

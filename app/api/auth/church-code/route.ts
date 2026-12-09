@@ -1,12 +1,15 @@
 import { NextResponse } from 'next/server';
-import { platformQueryOne } from '@/src/server/platform/db';
-import { churchCodeUsageAvailable } from '@/src/server/platform/church-code-redemption';
+import { resolveRegistrationCode } from '@/src/server/platform/registration-codes';
 import { getRequestIp, rateLimit } from '@/src/server/security';
 
+const NO_STORE = { 'Cache-Control': 'no-store, private, max-age=0', Pragma: 'no-cache' };
+
 /**
- * Validate a church invitation code for the public registration flow.
- * Only the church name and slug are returned. The code itself is never
- * echoed back, and no administrative information is exposed.
+ * Validate one registration code for the public join/registration flow.
+ *
+ * The server resolves the code's purpose, church, and authorized role. Only the
+ * church identity and the role the code grants are returned; the code itself is
+ * never echoed, and the client can never request a different role.
  */
 export async function POST(req: Request) {
   const ip = getRequestIp(req);
@@ -14,7 +17,7 @@ export async function POST(req: Request) {
   if (!limit.allowed) {
     return NextResponse.json(
       { message: 'محاولات كثيرة. حاول مرة أخرى بعد قليل.' },
-      { status: 429 },
+      { status: 429, headers: NO_STORE },
     );
   }
 
@@ -22,47 +25,50 @@ export async function POST(req: Request) {
   try {
     body = await req.json();
   } catch {
-    return NextResponse.json({ message: 'بيانات غير صالحة' }, { status: 400 });
+    return NextResponse.json({ message: 'بيانات غير صالحة' }, { status: 400, headers: NO_STORE });
   }
 
-  const code = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
-  if (!code) {
-    return NextResponse.json({ message: 'رمز دعوة الكنيسة مطلوب' }, { status: 400 });
-  }
-
-  let row: { id: string; slug: string; name: string } | null;
-  try {
-    const usage = await churchCodeUsageAvailable();
-    row = await platformQueryOne(
-      `SELECT c."id", c."slug", c."name"
-       FROM "church_codes" cc
-       JOIN "churches" c ON c."id" = cc."churchId"
-       WHERE upper(cc."code") = upper($1)
-         AND cc."purpose" = 'join'
-         AND cc."revoked" = false
-         AND (cc."expiresAt" IS NULL OR cc."expiresAt" > now())
-         ${usage ? 'AND (cc."maxUses" IS NULL OR cc."usedCount" < cc."maxUses")' : ''}
-         AND c."status" = 'active'
-       LIMIT 1`,
-      [code],
+  const code = typeof body.code === 'string' ? body.code.trim() : '';
+  if (!code || code.length > 64) {
+    return NextResponse.json(
+      { message: 'رمز التسجيل مطلوب' },
+      { status: 400, headers: NO_STORE },
     );
+  }
+
+  let resolved;
+  try {
+    resolved = await resolveRegistrationCode(code);
   } catch (error) {
     console.error(
       '[ChurchCodeLookup] platform query failed:',
       error instanceof Error ? error.name : 'UnknownError',
     );
     return NextResponse.json(
-      { message: 'تعذر التحقق من رمز الكنيسة الآن. حاول مرة أخرى لاحقًا.', code: 'CHURCH_CODE_LOOKUP_UNAVAILABLE' },
-      { status: 503 },
+      {
+        message: 'تعذر التحقق من رمز الكنيسة الآن. حاول مرة أخرى لاحقًا.',
+        code: 'CHURCH_CODE_LOOKUP_UNAVAILABLE',
+      },
+      { status: 503, headers: NO_STORE },
     );
   }
 
-  if (!row) {
+  if (!resolved) {
     return NextResponse.json(
-      { message: 'رمز دعوة الكنيسة غير صالح أو منتهي الصلاحية' },
-      { status: 404 },
+      { message: 'رمز التسجيل غير صالح أو منتهي الصلاحية أو تم استخدامه' },
+      { status: 404, headers: NO_STORE },
     );
   }
 
-  return NextResponse.json({ church: { id: row.id, slug: row.slug, name: row.name } });
+  return NextResponse.json(
+    {
+      church: { id: resolved.churchId, slug: resolved.churchSlug, name: resolved.churchName },
+      registration: {
+        purpose: resolved.purpose,
+        role: resolved.role,
+        className: resolved.purpose === 'class_leader' ? resolved.className : null,
+      },
+    },
+    { headers: NO_STORE },
+  );
 }
