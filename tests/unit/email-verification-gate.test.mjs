@@ -84,6 +84,7 @@ test('registration keeps email unverified while issuing the normal tenant sessio
   assert.match(page, /canRegisterOpen/);
   assert.match(page, /register\.openJoinRole/);
   assert.match(page, /withChurchParam\([\s\S]*"\/dashboard"/);
+  assert.doesNotMatch(read('app/lib/app-i18n.ts'), /"register\.subtitle": [^\n]*verify|["']verify\./i);
 });
 
 test('legacy verification links go to login and no auth source exposes verification gates', () => {

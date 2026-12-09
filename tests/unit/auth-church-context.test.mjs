@@ -68,6 +68,11 @@ test('the host/cookie church endpoint exists and exposes only public identity', 
   assert.doesNotMatch(route, /connectionString|encryptedUrl|databaseName|password/i);
 });
 
+test('super-admin root routes through the protected dashboard entry', () => {
+  assert.match(read('app/super-admin/page.tsx'), /redirect\("\/super-admin\/dashboard"\)/);
+  assert.match(read('proxy.ts'), /pathname === "\/super-admin\/dashboard"/);
+});
+
 test('legacy verification links redirect to login', () => {
   const page = read('app/verify-email/page.tsx');
 
