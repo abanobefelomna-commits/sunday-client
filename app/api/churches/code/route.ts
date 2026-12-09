@@ -181,5 +181,47 @@ async function POSTHandler(req: Request) {
   }
 }
 
+async function DELETEHandler(req: Request) {
+  const originError = requireSameOrigin(req);
+  if (originError) return originError;
+
+  try {
+    const auth = await getAuthUser(req);
+    if (!auth) return unauthorized();
+    const access = await getAccessContext(auth);
+    if (!canManageChurchMembership(access)) {
+      return forbidden('Church membership code management is available only to church administrators and priests.');
+    }
+
+    const { churchId } = requireTenantContext();
+    const usage = await churchCodeUsageAvailable();
+    const revoked = await platformQueryOne<{ id: string }>(
+      `UPDATE "church_codes"
+       SET "revoked" = true,
+           ${usage ? '"revokedAt" = COALESCE("revokedAt", now()), ' : ''}
+           "updatedAt" = now()
+       WHERE "churchId" = $1 AND "purpose" = 'join' AND "revoked" = false
+       RETURNING "id"`,
+      [churchId],
+    );
+    if (!revoked) return notFound('There is no active church membership code to revoke.');
+
+    await recordAudit({
+      actorId: auth.sub,
+      action: 'church_membership_code.revoked',
+      entityType: 'church_code',
+      entityId: revoked.id,
+      ip: getRequestIp(req),
+      after: { churchId, purpose: 'join' },
+    });
+
+    return jsonResponse({ success: true, message: 'The membership code was revoked. Existing members are not affected.' });
+  } catch (error: unknown) {
+    console.error('Revoke church membership code failed:', error instanceof Error ? error.name : 'UnknownError');
+    return serverError('Unable to revoke the church membership code.');
+  }
+}
+
 export const GET = withTenant(GETHandler);
 export const POST = withTenant(POSTHandler);
+export const DELETE = withTenant(DELETEHandler);

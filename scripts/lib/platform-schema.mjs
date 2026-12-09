@@ -66,7 +66,7 @@ export const REQUIRED_PLATFORM_COLUMNS = {  churches: [
     'databaseHost',
   ],
   church_codes: ['id', 'churchId', 'code', 'purpose', 'revoked', 'expiresAt', 'classId', 'className', 'createdAt', 'updatedAt'],
-  church_creation_codes: ['id', 'codeHash', 'codePrefix', 'status', 'createdAt'],
+  church_creation_codes: ['id', 'codeHash', 'encryptedCode', 'codePrefix', 'status', 'createdAt'],
   super_admin_auth_attempts: ['id', 'ipHash', 'action', 'success', 'createdAt'],
   super_admin_credentials: ['id', 'isSingleton', 'passwordHash', 'setupCompletedAt'],
   super_admin_recovery_tokens: ['credentialId', 'tokenHash', 'createdAt', 'expiresAt', 'consumedAt'],

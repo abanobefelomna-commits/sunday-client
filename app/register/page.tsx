@@ -72,6 +72,7 @@ export default function RegisterPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [churchCode, setChurchCode] = useState("");
   const [registration, setRegistration] = useState<ResolvedRegistration | null>(null);
+  const [requestingClassLeadership, setRequestingClassLeadership] = useState(false);
   const [churchName, setChurchName] = useState<string | null>(null);
   const [churchSlug, setChurchSlug] = useState<string | null>(null);
   const [requestedChurchSlug, setRequestedChurchSlug] = useState<string | null>(null);
@@ -85,9 +86,8 @@ export default function RegisterPage() {
   // The server returns the role authorized by the code; the page only displays
   // it. There is deliberately no role selector the client can submit.
   const hasTypedCode = Boolean(churchCode.trim());
-  const hasUnvalidatedCode = hasTypedCode && !registration;
   const openJoin = !hasTypedCode;
-  const needsGrade = !registration || registration.role === "servant";
+  const needsGrade = requestingClassLeadership || !registration || registration.role === "servant";
   const roleLabel = registration
     ? t(
         registration.role === "admin"
@@ -107,6 +107,7 @@ export default function RegisterPage() {
     setChurchName(body.church.name);
     setChurchSlug(body.church.slug);
     setRegistration(resolved);
+    setRequestingClassLeadership(false);
     setChurchCode(typedCode.toUpperCase());
     return true;
   }, []);
@@ -192,15 +193,14 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!registration && !requestingClassLeadership) {
+      setError(t("register.registrationCodeRequired"));
+      toast.error(t("register.registrationCodeRequired"));
+      return;
+    }
     if (!name.trim() || !email.trim() || !phone.trim() || !password) {
       setError(t("register.required"));
       toast.error(t("register.requiredToast"));
-      return;
-    }
-
-    if (hasUnvalidatedCode) {
-      setError(t("register.registrationCodeRequired"));
-      toast.error(t("register.registrationCodeRequired"));
       return;
     }
 
@@ -227,12 +227,10 @@ export default function RegisterPage() {
         email: email.trim().toLowerCase(),
         phone: phone.trim(),
         password,
-        // The server ignores this whenever a code is supplied and always
-        // derives the effective role from the resolved code.
-        servantRole: registration?.role ?? "servant",
         grades: needsGrade ? [grade] : [],
         churchCode: hasTypedCode ? churchCode.trim() : undefined,
         churchSlug: churchSlug || requestedChurchSlug || church.slug || undefined,
+        requestClassLeadership: requestingClassLeadership || undefined,
       });
 
       // Registration never creates a session before mailbox verification.
@@ -332,6 +330,7 @@ export default function RegisterPage() {
                   onChange={(event) => {
                     setChurchCode(event.target.value.toUpperCase());
                     setRegistration(null);
+                    setRequestingClassLeadership(false);
                     setChurchName(null);
                     setChurchSlug(null);
                     setChurchCodeError(null);
@@ -367,6 +366,20 @@ export default function RegisterPage() {
                   )}
                 </p>
               )}
+              {openJoin && !registration && !hasTypedCode && (church.slug || requestedChurchSlug) ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRequestingClassLeadership(true);
+                    setError(null);
+                  }}
+                  className="text-xs font-semibold text-indigo-600 underline dark:text-indigo-300"
+                >
+                  {locale === "en"
+                    ? "No code? Register as a Servant and request Class Leader approval."
+                    : "لا تملك رمزاً؟ سجّل كخادم واطلب اعتمادك قائداً للفصل."}
+                </button>
+              ) : null}
               {churchName && (
                 <p className="text-xs font-bold text-emerald-600 dark:text-emerald-400" role="status">
                   {t("register.churchCodeSuccess", { name: churchName })}
@@ -379,6 +392,8 @@ export default function RegisterPage() {
               )}
             </div>
 
+            {registration || requestingClassLeadership ? (
+            <div className="space-y-4">
             <FloatingLabelInput
               id="name"
               label={t("register.name")}
@@ -399,11 +414,13 @@ export default function RegisterPage() {
                 </p>
                 <p className="mt-1 flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100">
                   <ShieldCheck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
-                  {roleLabel ?? t("register.roleServant")}
+                  {requestingClassLeadership
+                    ? (locale === "en" ? "Servant · Class Leader request pending approval" : "خادم · طلب قيادة فصل بانتظار الموافقة")
+                    : roleLabel ?? t("register.roleServant")}
                 </p>
                 <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                  {hasUnvalidatedCode
-                    ? t("register.registrationCodeRequired")
+                  {requestingClassLeadership
+                    ? (locale === "en" ? "Church management must approve this request." : "يجب أن تعتمد إدارة الكنيسة هذا الطلب.")
                     : t("register.roleFromCode")}
                 </p>
                 {registration?.className && (
@@ -547,6 +564,8 @@ export default function RegisterPage() {
                 {t("register.loginNow")}
               </Link>
             </p>
+            </div>
+            ) : null}
           </form>
         </div>
       </MotionInView>

@@ -32,6 +32,7 @@ interface CreationCode {
   lastUsedAt: string | null;
   createdAt: string;
   churchNames: string[];
+  hasRecoverableCode: boolean;
 }
 
 interface ChurchItem {
@@ -54,7 +55,9 @@ interface ChurchJoinCode {
   churchName: string;
   churchSlug: string;
   churchStatus: string;
-  purpose: "join" | "admin" | "priest";
+  purpose: "join" | "admin" | "priest" | "class_leader";
+  classId: string | null;
+  className: string | null;
   codePrefix: string | null;
   status: "active" | "used" | "expired" | "revoked" | "missing";
   expiresAt: string | null;
@@ -90,6 +93,8 @@ interface ChurchCodeReadiness {
   migration008Applied: boolean;
   migration009Applied: boolean;
   migration011Applied: boolean;
+  classLeaderCodesPresent: boolean;
+  migration013Applied: boolean;
 }
 
 interface DashboardStats {
@@ -103,11 +108,13 @@ interface DashboardStats {
     membership: number;
     administrator: number;
     priest: number;
+    classLeader: number;
   };
   schema: ChurchCodeReadiness;
 }
 
 function churchCodePurposeLabel(purpose: ChurchJoinCode["purpose"], locale: string): string {
+  if (purpose === "class_leader") return locale === "en" ? "Class Leader invitation" : "دعوة قائد فصل";
   if (locale === "en") {
     if (purpose === "admin") return "Administrator invitation";
     if (purpose === "priest") return "Priest invitation";
@@ -174,6 +181,8 @@ export default function SuperAdminDashboardPage() {
   const [dashboardStats, setDashboardStats] = useState<DashboardStats | null>(null);
   const [revealedChurchCodes, setRevealedChurchCodes] = useState<Record<string, string>>({});
   const [revealingChurchCodeId, setRevealingChurchCodeId] = useState<string | null>(null);
+  const [revealedCreationCodes, setRevealedCreationCodes] = useState<Record<string, string>>({});
+  const [revealingCreationCodeId, setRevealingCreationCodeId] = useState<string | null>(null);
   const [membershipCodeEvents, setMembershipCodeEvents] = useState<MembershipCodeEvent[]>([]);
   const [notifications, setNotifications] = useState<SuperAdminNotification[]>([]);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
@@ -224,7 +233,12 @@ export default function SuperAdminDashboardPage() {
 
       if (codesRes.ok) {
         const codesData = await codesRes.json();
-        setCodes(codesData.data || []);
+        const nextCodes = (codesData.data || []) as CreationCode[];
+        setCodes(nextCodes);
+        const activeCreationIds = new Set(nextCodes.filter((code) => code.status === "active").map((code) => code.id));
+        setRevealedCreationCodes((current) => Object.fromEntries(
+          Object.entries(current).filter(([id]) => activeCreationIds.has(id)),
+        ));
       }
 
       if (churchesRes.ok) {
@@ -234,7 +248,14 @@ export default function SuperAdminDashboardPage() {
 
       if (joinCodesRes.ok) {
         const joinCodesData = await joinCodesRes.json();
-        setChurchJoinCodes(joinCodesData.data || []);
+        const nextJoinCodes = (joinCodesData.data || []) as ChurchJoinCode[];
+        setChurchJoinCodes(nextJoinCodes);
+        const activeChurchCodeIds = new Set(
+          nextJoinCodes.filter((code) => code.status === "active" && code.codeId).map((code) => code.codeId!),
+        );
+        setRevealedChurchCodes((current) => Object.fromEntries(
+          Object.entries(current).filter(([id]) => activeChurchCodeIds.has(id)),
+        ));
         setCodeReadiness(joinCodesData.readiness ?? null);
       } else {
         throw new Error("تعذر تحميل رموز الكنائس");
@@ -359,6 +380,11 @@ export default function SuperAdminDashboardPage() {
       if (!res.ok) throw new Error(data.message || "فشل إلغاء الرمز");
 
       toast.success("تم إلغاء الرمز بنجاح.");
+      setRevealedCreationCodes((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
       loadData();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "تعذر إلغاء الرمز";
@@ -390,12 +416,61 @@ export default function SuperAdminDashboardPage() {
         prefix: data.codePrefix,
         note: data.note,
       });
+      setRevealedCreationCodes((current) => {
+        const next = { ...current };
+        delete next[id];
+        return next;
+      });
 
       toast.success("تم تدوير الرمز بنجاح!");
       loadData();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "تعذر تدوير الرمز";
       toast.error(msg);
+    }
+  }
+
+  async function getFullCreationCode(codeId: string): Promise<string> {
+    const res = await fetch(`/api/super-admin/codes/${codeId}`, { cache: "no-store" });
+    const data = await res.json() as { data?: { code?: unknown }; message?: string };
+    if (!res.ok || typeof data.data?.code !== "string") {
+      throw new Error(data.message || (locale === "en"
+        ? "This code is hash-only or no longer valid. Rotate it to issue a recoverable replacement."
+        : "هذا الرمز محفوظ كبصمة فقط أو لم يعد صالحاً. دوّره لإصدار بديل يمكن استعادته."));
+    }
+    return data.data.code;
+  }
+
+  async function handleRevealCreationCode(code: CreationCode) {
+    if (code.status !== "active") return;
+    if (revealedCreationCodes[code.id]) {
+      setRevealedCreationCodes((current) => {
+        const next = { ...current };
+        delete next[code.id];
+        return next;
+      });
+      return;
+    }
+
+    setRevealingCreationCodeId(code.id);
+    try {
+      const fullCode = await getFullCreationCode(code.id);
+      setRevealedCreationCodes((current) => ({ ...current, [code.id]: fullCode }));
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "تعذر عرض الرمز");
+    } finally {
+      setRevealingCreationCodeId(null);
+    }
+  }
+
+  async function handleCopyCreationCode(code: CreationCode) {
+    if (code.status !== "active") return;
+    try {
+      const fullCode = revealedCreationCodes[code.id] || await getFullCreationCode(code.id);
+      setRevealedCreationCodes((current) => ({ ...current, [code.id]: fullCode }));
+      await copyToClipboard(fullCode);
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "تعذر نسخ الرمز");
     }
   }
 
@@ -584,6 +659,7 @@ export default function SuperAdminDashboardPage() {
   const canManageChurchCodes = Boolean(codeReadiness?.migration008Applied);
   const canIssuePurposeCode = (purpose: ChurchJoinCode["purpose"], churchId: string) => {
     if (!codeReadiness?.migration008Applied) return false;
+    if (purpose === "class_leader") return false;
     if (purpose === "join") {
       return codeReadiness.migration011Applied && !churchJoinCodes.some(
         (row) => row.churchId === churchId && row.purpose === "join" && row.status === "active",
@@ -595,6 +671,7 @@ export default function SuperAdminDashboardPage() {
   const renderManagedCodeActions = (church: ChurchJoinCode) => {
     const revealed = church.codeId ? revealedChurchCodes[church.codeId] : undefined;
     const canRotate = canManageChurchCodes &&
+      church.purpose !== "class_leader" &&
       (church.purpose !== "join" || Boolean(codeReadiness?.migration011Applied));
     const canIssue = canIssuePurposeCode(church.purpose, church.churchId);
     const rowIndex = churchJoinCodes.indexOf(church);
@@ -866,8 +943,8 @@ export default function SuperAdminDashboardPage() {
               {dashboardStats ? (
                 <p className="mt-1 text-[10px] leading-4 text-slate-500 dark:text-slate-400">
                   {locale === "en"
-                    ? `Creation ${number(dashboardStats.activeByType.churchCreation)} · Membership ${number(dashboardStats.activeByType.membership)} · Admin ${number(dashboardStats.activeByType.administrator)} · Priest ${number(dashboardStats.activeByType.priest)}`
-                    : `إنشاء ${number(dashboardStats.activeByType.churchCreation)} · عضوية ${number(dashboardStats.activeByType.membership)} · مسؤول ${number(dashboardStats.activeByType.administrator)} · كاهن ${number(dashboardStats.activeByType.priest)}`}
+                    ? `Creation ${number(dashboardStats.activeByType.churchCreation)} · Membership ${number(dashboardStats.activeByType.membership)} · Admin ${number(dashboardStats.activeByType.administrator)} · Priest ${number(dashboardStats.activeByType.priest)} · Class Leader ${number(dashboardStats.activeByType.classLeader)}`
+                    : `إنشاء ${number(dashboardStats.activeByType.churchCreation)} · عضوية ${number(dashboardStats.activeByType.membership)} · مسؤول ${number(dashboardStats.activeByType.administrator)} · كاهن ${number(dashboardStats.activeByType.priest)} · قائد فصل ${number(dashboardStats.activeByType.classLeader)}`}
                 </p>
               ) : null}
             </div>
@@ -1024,12 +1101,14 @@ export default function SuperAdminDashboardPage() {
                           >
                             <td className="py-3.5 px-4 max-w-56">
                               <code className="block max-w-full break-all font-mono font-bold text-slate-800 dark:text-slate-200" dir="ltr">
-                                {code.codePrefix}…
+                                {revealedCreationCodes[code.id] || `${code.codePrefix}…`}
                               </code>
                               <span className="mt-1 block text-[10px] leading-4 text-slate-500">
-                                {locale === "en"
-                                  ? "Hash only. Rotate to issue a new full code."
-                                  : "محفوظ كبصمة فقط. دوّر الرمز لإصدار رمز كامل جديد."}
+                                {revealedCreationCodes[code.id]
+                                  ? (locale === "en" ? "Visible in this session only." : "ظاهر في هذه الجلسة فقط.")
+                                  : code.hasRecoverableCode
+                                    ? (locale === "en" ? "Encrypted retrieval is available to Super Admin." : "الاسترجاع المشفر متاح للمدير العام.")
+                                    : (locale === "en" ? "Legacy hash-only code. Rotate individually to replace." : "رمز قديم محفوظ كبصمة فقط. دوّره منفرداً لاستبداله.")}
                               </span>
                             </td>
                             <td className="py-3.5 px-4 text-slate-700 dark:text-slate-300">
@@ -1090,6 +1169,34 @@ export default function SuperAdminDashboardPage() {
                             <td className="py-3.5 px-4 text-end space-x-1 space-x-reverse">
                               {code.status === "active" && (
                                 <>
+                                  {code.hasRecoverableCode ? (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleRevealCreationCode(code)}
+                                        disabled={revealingCreationCodeId === code.id}
+                                        title={revealedCreationCodes[code.id]
+                                          ? (locale === "en" ? "Hide full code" : "إخفاء الرمز الكامل")
+                                          : (locale === "en" ? "Reveal full code" : "إظهار الرمز الكامل")}
+                                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-slate-600 hover:bg-slate-100 hover:text-indigo-600 disabled:opacity-50 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-indigo-400"
+                                      >
+                                        {revealingCreationCodeId === code.id
+                                          ? (locale === "en" ? "Loading…" : "جارٍ التحميل…")
+                                          : revealedCreationCodes[code.id]
+                                            ? (locale === "en" ? "Hide" : "إخفاء")
+                                            : (locale === "en" ? "Reveal" : "إظهار")}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleCopyCreationCode(code)}
+                                        title={locale === "en" ? "Copy full code" : "نسخ الرمز الكامل"}
+                                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-indigo-700 hover:bg-indigo-50 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                                      >
+                                        <Copy className="h-3.5 w-3.5" />
+                                        <span>{locale === "en" ? "Copy" : "نسخ"}</span>
+                                      </button>
+                                    </>
+                                  ) : null}
                                   <button
                                     onClick={() => handleRotateCode(code.id)}
                                     title={locale === "en" ? "Issue and reveal a replacement code" : "إصدار وإظهار رمز بديل"}
@@ -1249,6 +1356,13 @@ export default function SuperAdminDashboardPage() {
                   : "لم يتم التحقق من Migration 011. إصدار أو تدوير رمز عضوية الكنيسة القابل لإعادة الاستخدام متوقف."}
               </div>
             ) : null}
+            {codeReadiness && !codeReadiness.migration013Applied ? (
+              <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                {locale === "en"
+                  ? "Platform Migration 013 is not verified. Class Leader invitations are not listed or issued until their class scope is present."
+                  : "لم يتم التحقق من Migration 013. لن تظهر دعوات قائد الفصل أو تصدر حتى يتوفر ربطها بفصل محدد."}
+              </div>
+            ) : null}
 
             <div className="space-y-3 md:hidden">
               {churchJoinCodes.length === 0 ? (
@@ -1270,6 +1384,9 @@ export default function SuperAdminDashboardPage() {
                     </div>
                     <div>
                       <p className="text-xs font-bold text-slate-600 dark:text-slate-300">{churchCodePurposeLabel(church.purpose, locale)}</p>
+                      {church.purpose === "class_leader" && church.className ? (
+                        <p className="mt-1 text-[11px] text-slate-500">{locale === "en" ? "Class: " : "الفصل: "}{church.className}</p>
+                      ) : null}
                       <div className="mt-1 min-h-7">
                         {revealed ? (
                           <code className="block max-w-full break-all rounded-lg bg-slate-100 px-2 py-1.5 text-xs font-bold text-slate-900 dark:bg-slate-800 dark:text-slate-100" dir="ltr">{revealed}</code>
@@ -1326,7 +1443,12 @@ export default function SuperAdminDashboardPage() {
                             <div className="break-words font-bold text-slate-900 dark:text-slate-100">{church.churchName}</div>
                             <div className="font-mono text-[11px] text-slate-500" dir="ltr">{church.churchSlug}</div>
                           </td>
-                          <td className="max-w-56 px-4 py-3.5">{churchCodePurposeLabel(church.purpose, locale)}</td>
+                          <td className="max-w-56 px-4 py-3.5">
+                            <div>{churchCodePurposeLabel(church.purpose, locale)}</div>
+                            {church.purpose === "class_leader" && church.className ? (
+                              <div className="mt-1 text-[11px] text-slate-500">{locale === "en" ? "Class: " : "الفصل: "}{church.className}</div>
+                            ) : null}
+                          </td>
                           <td className="max-w-64 px-4 py-3.5">
                             {revealed ? (
                               <code className="block max-w-full break-all rounded-lg bg-slate-100 px-2 py-1.5 font-bold text-slate-900 dark:bg-slate-800 dark:text-slate-100" dir="ltr">{revealed}</code>

@@ -55,18 +55,19 @@ const SERVICE_ROLES = [
 const ROLE_KEYS: Record<string, string> = SERVICE_ROLE_KEYS;
 
 type MemberClassAction = {
-  kind: "promote" | "demote" | "transfer";
+  kind: "promote" | "demote" | "transfer" | "remove-assignment";
   servantId: string;
   memberName: string;
   classId: string;
   className: string;
   isLeader: boolean;
+  otherClassNames: string[];
   toClassId?: string;
   toClassName?: string;
 };
 
 export default function ServantsPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filterClassId, setFilterClassId] = useState("");
@@ -218,6 +219,9 @@ export default function ServantsPage() {
       classId: memberClass.id,
       className: memberClass.name,
       isLeader: memberClass.isClassLeader === true,
+      otherClassNames: (servant.classes || [])
+        .filter((assignedClass) => assignedClass.id !== memberClass.id)
+        .map((assignedClass) => assignedClass.name),
       toClassId: kind === "transfer" ? alternatives[0]?.id : undefined,
       toClassName: kind === "transfer" ? alternatives[0]?.name : undefined,
     });
@@ -262,7 +266,9 @@ export default function ServantsPage() {
       if (!response.ok) throw new Error(result.message || "تعذر تنفيذ الإجراء");
       await refreshServants();
       toast.success(
-        memberAction.kind === "transfer"
+        memberAction.kind === "remove-assignment"
+          ? (locale === "en" ? "Class assignment removed." : "تمت إزالة تعيين الفصل.")
+          : memberAction.kind === "transfer"
           ? `تم نقل ${memberAction.memberName} إلى ${result.toClassName || "الفصل الجديد"}.`
           : memberAction.kind === "promote"
             ? "تم تعيين قائد الفصل."
@@ -463,9 +469,9 @@ export default function ServantsPage() {
                 <button type="button" className="btn" onClick={openAddModal}>
                   <Plus className="h-4 w-4" aria-hidden="true" />
                   {t("servants.add")}
-                </button>
-              ) : null}
-            </div>
+                                </button>
+                              ) : null}
+                            </div>
           }
         />
 
@@ -678,6 +684,19 @@ export default function ServantsPage() {
                                 >
                                   {isClassLeader ? "إلغاء صفة قائد الفصل" : "ترقية إلى قائد فصل"}
                                 </button>
+                                {!isClassLeader ? (
+                                  <button
+                                    type="button"
+                                    className="block w-full rounded-lg px-3 py-2 text-start text-xs font-semibold text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/40"
+                                    onClick={(event) => {
+                                      const menu = event.currentTarget.closest("details");
+                                      if (menu instanceof HTMLDetailsElement) menu.open = false;
+                                      openMemberAction(s, memberClass, "remove-assignment");
+                                    }}
+                                  >
+                                    {locale === "en" ? "Remove from this class" : "إزالة من هذا الفصل"}
+                                  </button>
+                                ) : null}
                                 {!isClassLeader && visibleClasses.length > 1 ? (
                                   <button
                                     type="button"
@@ -901,7 +920,9 @@ export default function ServantsPage() {
       {memberAction && (
         <Modal
           title={
-            memberAction.kind === "transfer"
+            memberAction.kind === "remove-assignment"
+              ? (locale === "en" ? "Remove class assignment" : "إزالة تعيين الفصل")
+              : memberAction.kind === "transfer"
               ? "نقل عضو إلى فصل آخر"
               : memberAction.kind === "promote"
                 ? "ترقية إلى قائد فصل"
@@ -962,6 +983,13 @@ export default function ServantsPage() {
                 </div>
               )}
             </dl>
+            {memberAction.kind === "remove-assignment" ? (
+              <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950/30 dark:text-red-100">
+                {locale === "en"
+                  ? `Remove ${memberAction.memberName} from ${memberAction.className}. Remaining assignments: ${memberAction.otherClassNames.join(", ") || "none"}. Attendance and follow-up history remain.`
+                  : `إزالة ${memberAction.memberName} من ${memberAction.className}. التعيينات المتبقية: ${memberAction.otherClassNames.join("، ") || "لا يوجد"}. سيظل سجل الحضور والمتابعة محفوظاً.`}
+              </p>
+            ) : null}
             <div className="flex gap-3">
               <button
                 type="button"

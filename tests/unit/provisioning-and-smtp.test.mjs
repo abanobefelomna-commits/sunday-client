@@ -60,8 +60,8 @@ test('register route defers class leadership until email verification completes'
   // Guards registration may roll back a half-provisioned class-leader account.
   assert.match(route, /const rollbackRegistration = async \(\) => \{/);
   assert.doesNotMatch(route, /claimClassLeadership\(/);
-  assert.match(read('src/server/class-leader.ts'), /claimClassLeadership\(servant\.id, candidates\[0\]\.id\)/);
-  assert.match(read('app/api/auth/verify-email/route.ts'), /claimPendingClassLeadership\(activatedUser\.id\)/);
+  assert.doesNotMatch(read('app/api/auth/verify-email/route.ts'), /claimPendingClassLeadership/);
+  assert.match(read('app/api/class-leader-requests/route.ts'), /u\."emailVerified" = true/);
 });
 
 test('register route validates church code length before DB query', () => {

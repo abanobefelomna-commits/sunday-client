@@ -60,8 +60,7 @@ export async function POST(req: Request) {
     email?: string;
     phone?: string;
     password?: string;
-    servantRole?: string;
-    roleCode?: string;
+    requestClassLeadership?: boolean;
     grades?: unknown;
     church?: string;
     churchSlug?: string;
@@ -88,9 +87,9 @@ export async function POST(req: Request) {
   // purpose, church, and authorized role; the client cannot choose a role and
   // cannot name a different church id.
   const rawChurchCode = typeof body.churchCode === 'string' ? body.churchCode.trim() : '';
-  const submittedRole = typeof body.servantRole === 'string' ? body.servantRole.trim() : 'servant';
-  if (!['servant', 'class_leader', 'admin', 'priest'].includes(submittedRole)) {
-    return badRequest('نوع العضوية غير صالح');
+  const leadershipRequestIntent = body.requestClassLeadership === true;
+  if (body.requestClassLeadership !== undefined && typeof body.requestClassLeadership !== 'boolean') {
+    return badRequest('Invalid class leadership request.');
   }
   let resolvedCode: ResolvedRegistrationCode | null = null;
   if (rawChurchCode) {
@@ -115,12 +114,13 @@ export async function POST(req: Request) {
     explicitSlug = resolvedCode.churchSlug;
   }
 
-  if (!rawChurchCode && (submittedRole === 'admin' || submittedRole === 'priest')) {
+  if (!rawChurchCode && !leadershipRequestIntent) {
     return badRequest('استخدم رمز الدعوة الذي أرسله مسؤول الكنيسة.');
   }
 
   // Without a code the tenant must come from an explicit slug or its verified
-  // church host. Either way only a plain servant can register.
+  // church host. This exception is only for a pending leadership request; its
+  // account remains a Servant until an authorized manager approves it.
   if (!rawChurchCode && !explicitSlug) {
     let hostOk = false;
     try {
@@ -176,19 +176,19 @@ export async function POST(req: Request) {
       // -----------------------------------------------------------------------
       // A client never chooses its role. The resolved registration code decides
       // whether this account is a servant, a class leader, an administrator, or
-      // a priest. Without a code only a plain servant (or a pending, separately
-      // approved class-leadership request) can be created.
+      // a priest. A no-code leadership request is only an intent; the account
+      // remains a Servant until an authorized manager approves it.
       const codePurpose = resolvedCode?.purpose ?? null;
       const authorizedRole = resolvedCode?.role ?? 'servant';
       if (resolvedCode && resolvedCode.churchId !== tenant.churchId) {
         return badRequest('رمز الدعوة لا يخص الكنيسة المحددة');
       }
-      if (!resolvedCode && (submittedRole === 'admin' || submittedRole === 'priest')) {
+      if (!resolvedCode && !leadershipRequestIntent) {
         return badRequest('استخدم رمز الدعوة الذي أرسله مسؤول الكنيسة.');
       }
 
       const invitedClassLeader = codePurpose === 'class_leader';
-      const pendingClassLeaderRequest = !resolvedCode && submittedRole === 'class_leader';
+      const pendingClassLeaderRequest = !resolvedCode && leadershipRequestIntent;
       const isPrivileged = authorizedRole === 'admin' || authorizedRole === 'priest';
       const accountRole: 'servant' | 'admin' | 'priest' = isPrivileged
         ? (authorizedRole as 'admin' | 'priest')
@@ -197,12 +197,11 @@ export async function POST(req: Request) {
         ? 'admin'
         : authorizedRole === 'priest'
           ? 'priest'
-          : invitedClassLeader || pendingClassLeaderRequest
+          : invitedClassLeader
             ? 'class_leader'
             : 'servant';
 
       const grades = body.grades === undefined ? [] : body.grades;
-      const openJoin = !resolvedCode;
 
       if (
         !isPrivileged && !invitedClassLeader && !pendingClassLeaderRequest && (
@@ -260,9 +259,7 @@ export async function POST(req: Request) {
           ? [classLeaderTarget.grade]
           : pendingClassLeaderRequest
             ? []
-            : openJoin
-              ? []
-              : (Array.isArray(grades) ? grades as string[] : []);
+            : (Array.isArray(grades) ? grades as string[] : []);
 
       const [existing, emailTakenGlobally] = await Promise.all([
         queryOne<{ id: string }>(

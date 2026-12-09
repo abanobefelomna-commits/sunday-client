@@ -54,7 +54,11 @@ test('dashboard reveals and copies each authorized full code and uses server sta
   assert.match(dashboard, /handleCopyChurchCode/);
   assert.match(dashboard, /handleRevealChurchCode/);
   assert.match(dashboard, /handleRotateJoinCode/);
-  assert.match(dashboard, /Hash only/);
+  assert.match(dashboard, /Legacy hash-only code/);
+  assert.match(dashboard, /handleRevealCreationCode/);
+  assert.match(dashboard, /getFullCreationCode/);
+  assert.match(dashboard, /activeByType\.classLeader/);
+  assert.match(dashboard, /church\.className/);
   assert.doesNotMatch(dashboard, /localStorage|sessionStorage/);
   assert.match(statsService, /listChurchCreationCodes\(\)/);
   assert.match(statsService, /listChurchJoinCodes\(\)/);
@@ -127,8 +131,9 @@ test('registration roles are derived from one centrally resolved code', () => {
   assert.match(registerPage, /sessionStorage\.removeItem\("churchJoinCode"\)/);
   assert.doesNotMatch(registerPage, /roleCode/);
   assert.doesNotMatch(registerPage, /setServantRole/);
-  assert.match(registerPage, /servantRole: registration\?\.role \?\? "servant"/);
-  assert.match(registerPage, /registration\?\.role/);
+  assert.match(registerPage, /requestClassLeadership: requestingClassLeadership \|\| undefined/);
+  assert.doesNotMatch(registerPage, /servantRole:/);
+  assert.match(registerPage, /registration\.role/);
   // While verification is paused the server mints a session and the page
   // enters the app; when verification is active it still routes to the
   // verification screen first.
@@ -144,6 +149,7 @@ test('registration roles are derived from one centrally resolved code', () => {
 
 test('class leader invitations are single-use, class-scoped, and manager-only', () => {
   const service = read('src/server/platform/class-leader-invitations.ts');
+  const readiness = read('src/server/platform/registration-codes.ts');
   const route = read('app/api/class-leader-invitations/route.ts');
   const migration = read('db/platform/013_class_leader_invitation_codes.sql');
 
@@ -157,7 +163,29 @@ test('class leader invitations are single-use, class-scoped, and manager-only', 
   assert.match(route, /requireSameOrigin/);
   assert.match(route, /canManageMembership/);
   assert.match(route, /revokeClassLeaderInvitation/);
+  assert.match(route, /getClassLeaderInvitationCode/);
+  assert.match(route, /codeId/);
+  assert.match(route, /no-store, private/);
+  assert.match(readiness, /classScopeCheck/);
   assert.match(migration, /class_leader/);
+});
+
+test('recoverable church-creation codes retain a hash and use authenticated encryption', () => {
+  const migration = read('db/platform/015_recoverable_church_creation_codes.sql');
+  const crypto = read('src/server/super-admin/code-crypto.ts');
+  const service = read('src/server/super-admin/codes.ts');
+  const route = read('app/api/super-admin/codes/[id]/route.ts');
+
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS "encryptedCode"/);
+  assert.match(migration, /legacy rows remain NULL/i);
+  assert.match(crypto, /createCipheriv\('aes-256-gcm'/);
+  assert.match(crypto, /setAAD/);
+  assert.match(crypto, /hkdfSync/);
+  assert.match(service, /"codeHash", "encryptedCode"/);
+  assert.match(service, /safeEqual\(hashCreationCode\(code\), row\.codeHash\)/);
+  assert.match(route, /requireSuperAdmin/);
+  assert.match(route, /no-store, private/);
+  assert.doesNotMatch(route, /console\.error\([^\n]*code\s*[,)]/i);
 });
 
 test('super admin code notifications never carry the code itself', () => {

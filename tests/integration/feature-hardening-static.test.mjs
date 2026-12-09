@@ -118,7 +118,8 @@ test('registration derives its role from the resolved code and rejects client-ch
   assert.match(registerRoute, /explicitSlug = resolvedCode\.churchSlug/);
   assert.match(registerRoute, /resolvedCode\.churchId !== tenant\.churchId/);
   assert.match(registerRoute, /const authorizedRole = resolvedCode\?\.role \?\? 'servant'/);
-  assert.match(registerRoute, /submittedRole === 'admin' \|\| submittedRole === 'priest'/);
+  assert.match(registerRoute, /if \(!rawChurchCode && !leadershipRequestIntent\)/);
+  assert.doesNotMatch(registerRoute, /submittedRole|body\.servantRole/);
   assert.match(registerRoute, /consumeChurchJoinCode\(\{/);
   assert.match(registerRoute, /consumeChurchRoleCode\(\{/);
   assert.match(registerRoute, /VALUES \(uuid_generate_v4\(\), \$1, \$2, false, true, \$3, \$4, \$5, \$6, \$7::users_grades_enum\[\]/);

@@ -17,6 +17,9 @@ export interface ClassLeaderInvitation {
   codePrefix: string;
   expiresAt: Date | null;
   createdAt: Date;
+  status: 'active' | 'used' | 'expired' | 'revoked';
+  maxUses: number;
+  usedCount: number;
 }
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -38,31 +41,59 @@ function auditBestEffort(input: Parameters<typeof recordPlatformAudit>[0]): Prom
   });
 }
 
-/** Active, unused, unexpired class-scoped invitation codes for one church. */
+/** Class-scoped invitation history for one active church. */
 export async function listClassLeaderInvitations(
   churchId: string,
 ): Promise<ClassLeaderInvitation[]> {
   if (!(await classLeaderInvitationCodesAvailable())) return [];
   return platformQuery<ClassLeaderInvitation>(
     `SELECT cc."id" AS "codeId", cc."classId", COALESCE(cc."className", '') AS "className",
-            left(cc."code", 5) AS "codePrefix", cc."expiresAt", cc."createdAt"
+            left(cc."code", 5) AS "codePrefix", cc."expiresAt", cc."createdAt",
+            cc."maxUses", cc."usedCount",
+            CASE
+              WHEN cc."maxUses" IS NOT NULL AND cc."usedCount" >= cc."maxUses" THEN 'used'
+              WHEN cc."revoked" = true THEN 'revoked'
+              WHEN cc."expiresAt" IS NOT NULL AND cc."expiresAt" <= now() THEN 'expired'
+              ELSE 'active'
+            END AS "status"
      FROM "church_codes" cc
      JOIN "churches" c ON c."id" = cc."churchId"
      WHERE cc."churchId" = $1
        AND cc."purpose" = 'class_leader'
-       AND cc."revoked" = false
-       AND (cc."expiresAt" IS NULL OR cc."expiresAt" > now())
-       AND (cc."maxUses" IS NULL OR cc."usedCount" < cc."maxUses")
        AND c."status" = 'active'
      ORDER BY cc."createdAt" DESC, cc."id" DESC`,
     [churchId],
   );
 }
 
+/** Retrieve one valid, unused code for an authorized church manager. */
+export async function getClassLeaderInvitationCode(input: {
+  churchId: string;
+  codeId: string;
+}): Promise<{ codeId: string; className: string; code: string; expiresAt: Date | null } | null> {
+  if (!(await classLeaderInvitationCodesAvailable())) return null;
+  if (!UUID_PATTERN.test(input.churchId) || !UUID_PATTERN.test(input.codeId)) return null;
+
+  return platformQueryOne(
+    `SELECT cc."id" AS "codeId", COALESCE(cc."className", '') AS "className",
+            cc."code", cc."expiresAt"
+     FROM "church_codes" cc
+     JOIN "churches" c ON c."id" = cc."churchId"
+     WHERE cc."id" = $1 AND cc."churchId" = $2
+       AND cc."purpose" = 'class_leader' AND cc."revoked" = false
+       AND (cc."expiresAt" IS NULL OR cc."expiresAt" > now())
+       AND (cc."maxUses" IS NULL OR cc."usedCount" < cc."maxUses")
+       AND c."status" = 'active'
+     LIMIT 1`,
+    [input.codeId, input.churchId],
+  );
+}
+
 /**
  * Issue exactly one single-use invitation for one class. The plaintext code is
- * returned once to the authorized caller and never written to the database,
- * audit log, notification, or application log.
+ * returned to the authorized caller and stored only in the protected platform
+ * code table so managers can retrieve it while valid. It is never written to
+ * audit logs, notifications, or application logs.
  */
 export async function issueClassLeaderInvitation(input: {
   churchId: string;

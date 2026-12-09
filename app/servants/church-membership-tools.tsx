@@ -16,6 +16,7 @@ interface LeadershipRequest {
   classId: string;
   className: string;
   requestedAt: string;
+  emailVerified: boolean;
 }
 
 interface ClassOption {
@@ -31,6 +32,9 @@ interface ClassLeaderInvitation {
   codePrefix: string;
   expiresAt: string | null;
   createdAt: string;
+  status: "active" | "used" | "expired" | "revoked";
+  maxUses: number;
+  usedCount: number;
 }
 
 export default function ChurchMembershipTools() {
@@ -39,6 +43,7 @@ export default function ChurchMembershipTools() {
   const [code, setCode] = useState<MembershipCode | null>(null);
   const [requests, setRequests] = useState<LeadershipRequest[]>([]);
   const [busy, setBusy] = useState(false);
+  const [membershipExpiryHours, setMembershipExpiryHours] = useState(720);
 
   // Class Leader single-use invitations
   const [invitationsReady, setInvitationsReady] = useState(false);
@@ -48,6 +53,7 @@ export default function ChurchMembershipTools() {
   const [invitationExpiryHours, setInvitationExpiryHours] = useState(24);
   const [issuedInvitation, setIssuedInvitation] = useState<{ code: string; className: string } | null>(null);
   const [invitationBusy, setInvitationBusy] = useState(false);
+  const [revealedInvitations, setRevealedInvitations] = useState<Record<string, string>>({});
 
   const loadCode = useCallback(async () => {
     const response = await fetch("/api/churches/code", { cache: "no-store" });
@@ -80,7 +86,12 @@ export default function ChurchMembershipTools() {
       setInvitationsReady(Boolean(result.ready));
       const nextClasses = result.classes ?? [];
       setInvitationClasses(nextClasses);
-      setInvitations(result.data ?? []);
+      const nextInvitations = result.data ?? [];
+      setInvitations(nextInvitations);
+      const activeIds = new Set(nextInvitations.filter((item) => item.status === "active").map((item) => item.codeId));
+      setRevealedInvitations((current) => Object.fromEntries(
+        Object.entries(current).filter(([id]) => activeIds.has(id)),
+      ));
       setInvitationClassId((current) =>
         current && nextClasses.some((item) => item.id === current)
           ? current
@@ -114,7 +125,7 @@ export default function ChurchMembershipTools() {
       const response = await fetch("/api/churches/code", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expiresInHours: 720 }),
+        body: JSON.stringify({ expiresInHours: membershipExpiryHours }),
       });
       const result = await response.json() as MembershipCode & { message?: string };
       if (!response.ok) throw new Error(result.message || "Unable to rotate the code.");
@@ -122,6 +133,24 @@ export default function ChurchMembershipTools() {
       toast.success(isArabic ? "تم تدوير كود العضوية." : "Membership code rotated.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Unable to rotate the code.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function revokeCode() {
+    if (!window.confirm(isArabic
+      ? "Ø³ÙŠØªÙˆÙ‚Ù Ø§Ù„ÙƒÙˆØ¯ Ø¹Ù† Ø§Ù„Ø¹Ù…Ù„ ÙÙŠ ØªØ³Ø¬ÙŠÙ„Ø§Øª Ø¬Ø¯ÙŠØ¯Ø©. Ù„Ù† ÙŠØªØ£Ø«Ø± Ø§Ù„Ø£Ø¹Ø¶Ø§Ø¡ Ø§Ù„Ø­Ø§Ù„ÙŠÙˆÙ†. Ù‡Ù„ ØªØ±ÙŠØ¯ Ø§Ù„Ù…ØªØ§Ø¨Ø¹Ø©ØŸ"
+      : "Revoke this code? It will stop new registrations, and existing members will remain unchanged.")) return;
+    setBusy(true);
+    try {
+      const response = await fetch("/api/churches/code", { method: "DELETE" });
+      const result = await response.json() as { message?: string };
+      if (!response.ok) throw new Error(result.message || "Unable to revoke the code.");
+      setCode(null);
+      toast.success(isArabic ? "ØªÙ… Ø¥Ø¨Ø·Ø§Ù„ Ø§Ù„ÙƒÙˆØ¯." : "Membership code revoked.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to revoke the code.");
     } finally {
       setBusy(false);
     }
@@ -198,6 +227,50 @@ export default function ChurchMembershipTools() {
     }
   }
 
+  async function getInvitationCode(codeId: string): Promise<string> {
+    const response = await fetch(`/api/class-leader-invitations?codeId=${encodeURIComponent(codeId)}`, {
+      cache: "no-store",
+    });
+    const result = await response.json() as { data?: { code?: unknown }; message?: string };
+    if (!response.ok || typeof result.data?.code !== "string") {
+      throw new Error(result.message || "The invitation is no longer active.");
+    }
+    return result.data.code;
+  }
+
+  async function revealInvitation(invitation: ClassLeaderInvitation) {
+    if (invitation.status !== "active") return;
+    if (revealedInvitations[invitation.codeId]) {
+      setRevealedInvitations((current) => {
+        const next = { ...current };
+        delete next[invitation.codeId];
+        return next;
+      });
+      return;
+    }
+    setInvitationBusy(true);
+    try {
+      const fullCode = await getInvitationCode(invitation.codeId);
+      setRevealedInvitations((current) => ({ ...current, [invitation.codeId]: fullCode }));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to reveal the invitation.");
+    } finally {
+      setInvitationBusy(false);
+    }
+  }
+
+  async function copyManagedInvitation(invitation: ClassLeaderInvitation) {
+    if (invitation.status !== "active") return;
+    try {
+      const fullCode = revealedInvitations[invitation.codeId] || await getInvitationCode(invitation.codeId);
+      setRevealedInvitations((current) => ({ ...current, [invitation.codeId]: fullCode }));
+      await navigator.clipboard.writeText(fullCode);
+      toast.success(isArabic ? "تم نسخ الدعوة." : "Invitation copied.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to copy the invitation.");
+    }
+  }
+
   async function decideRequest(requestId: string, action: "approve" | "reject") {
     setBusy(true);
     try {
@@ -237,6 +310,20 @@ export default function ChurchMembershipTools() {
             ? "كود مشترك صالح حتى انتهاء صلاحيته أو تدويره. تدوير الكود لا يغيّر عضويات الأعضاء الحاليين."
             : "This shared code works until it expires or is rotated. Rotation does not affect current members."}
         </p>
+        <label htmlFor="membership-code-expiry" className="mb-3 flex items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+          {isArabic ? "ØµÙ„Ø§Ø­ÙŠØ© Ø§Ù„ÙƒÙˆØ¯ (Ø³Ø§Ø¹Ø§Øª)" : "Code expiry (hours)"}
+          <input
+            id="membership-code-expiry"
+            type="number"
+            min={1}
+            max={8760}
+            value={membershipExpiryHours}
+            onChange={(event) => setMembershipExpiryHours(Number(event.target.value) || 1)}
+            disabled={busy}
+            className="h-9 w-24 rounded-lg border border-slate-200 bg-white px-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+            dir="ltr"
+          />
+        </label>
         {code?.code ? (
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <code className="min-w-0 break-all rounded-lg bg-slate-100 px-3 py-2 font-mono font-bold tracking-wider dark:bg-slate-800" dir="ltr">
@@ -256,6 +343,12 @@ export default function ChurchMembershipTools() {
             {new Date(code.expiresAt).toLocaleString(isArabic ? "ar-EG" : "en-US")}
           </p>
         ) : null}
+        {code?.code ? (
+          <button type="button" className="btn ghost sm mt-3 text-red-600 dark:text-red-400" onClick={() => void revokeCode()} disabled={busy}>
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            {isArabic ? "Ø¥Ø¨Ø·Ø§Ù„ Ø§Ù„ÙƒÙˆØ¯" : "Revoke code"}
+          </button>
+        ) : null}
       </article>
 
       <article id="class-leader-requests" className="surface min-w-0 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
@@ -272,9 +365,14 @@ export default function ChurchMembershipTools() {
                 <div className="min-w-0">
                   <p className="font-semibold">{request.memberName}</p>
                   <p className="text-sm text-slate-500">{request.className}</p>
+                  {!request.emailVerified ? (
+                    <p className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                      {isArabic ? "ينتظر تأكيد البريد الإلكتروني قبل المراجعة." : "Email verification is required before approval."}
+                    </p>
+                  ) : null}
                 </div>
                 <div className="flex gap-2">
-                  <button type="button" className="btn sm" disabled={busy} onClick={() => void decideRequest(request.id, "approve")}>
+                  <button type="button" className="btn sm" disabled={busy || !request.emailVerified} onClick={() => void decideRequest(request.id, "approve")}>
                     <Check className="h-4 w-4" aria-hidden="true" />
                     {isArabic ? "اعتماد" : "Approve"}
                   </button>
@@ -391,22 +489,52 @@ export default function ChurchMembershipTools() {
                     <div className="min-w-0">
                       <p className="font-semibold">{invitation.className || (isArabic ? "فصل" : "Class")}</p>
                       <p className="text-xs text-slate-500">
-                        {isArabic ? "بادئة الرمز: " : "Code prefix: "}
-                        <span className="font-mono" dir="ltr">{invitation.codePrefix}…</span>
+                        <span className="font-mono" dir="ltr">
+                          {revealedInvitations[invitation.codeId] || `${invitation.codePrefix}…`}
+                        </span>
                         {invitation.expiresAt
                           ? ` · ${isArabic ? "ينتهي" : "expires"} ${new Date(invitation.expiresAt).toLocaleString(isArabic ? "ar-EG" : "en-US")}`
                           : ""}
+                        {` · ${invitation.usedCount}/${invitation.maxUses} ${isArabic ? "استخدام" : "uses"}`}
+                        {` · ${isArabic
+                          ? ({ active: "نشط", used: "مستنفد", expired: "منتهي", revoked: "ملغي" } as const)[invitation.status]
+                          : ({ active: "Active", used: "Exhausted", expired: "Expired", revoked: "Revoked" } as const)[invitation.status]}`}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      className="btn ghost sm"
-                      disabled={invitationBusy}
-                      onClick={() => void revokeInvitation(invitation.codeId)}
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      {isArabic ? "إبطال" : "Revoke"}
-                    </button>
+                    {invitation.status === "active" ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          className="btn ghost sm"
+                          disabled={invitationBusy}
+                          onClick={() => void revealInvitation(invitation)}
+                          aria-label={isArabic ? "إظهار أو إخفاء رمز الدعوة" : "Reveal or hide invitation code"}
+                        >
+                          {revealedInvitations[invitation.codeId]
+                            ? (isArabic ? "إخفاء" : "Hide")
+                            : (isArabic ? "إظهار" : "Reveal")}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost sm"
+                          disabled={invitationBusy}
+                          onClick={() => void copyManagedInvitation(invitation)}
+                          aria-label={isArabic ? "نسخ رمز الدعوة" : "Copy invitation code"}
+                        >
+                          <Copy className="h-4 w-4" aria-hidden="true" />
+                          {isArabic ? "نسخ" : "Copy"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn ghost sm text-red-600 dark:text-red-400"
+                          disabled={invitationBusy}
+                          onClick={() => void revokeInvitation(invitation.codeId)}
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          {isArabic ? "إبطال" : "Revoke"}
+                        </button>
+                      </div>
+                    ) : null}
                   </li>
                 ))}
               </ul>

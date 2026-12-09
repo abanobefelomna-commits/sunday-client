@@ -12,24 +12,26 @@ const resolver = readFileSync(
   'utf8',
 );
 
-test('open registration derives the tenant from slug or host and grants only a servant role', () => {
-  assert.match(route, /const openJoin = !resolvedCode;/);
-  assert.match(route, /if \(!rawChurchCode && !explicitSlug\)/);
+test('ordinary registration requires a resolved code; no-code leadership requests stay unprivileged', () => {
+  assert.match(route, /if \(!rawChurchCode && !leadershipRequestIntent\)/);
   assert.match(route, /hostIdentifiesTenant/);
   assert.match(route, /const authorizedRole = resolvedCode\?\.role \?\? 'servant'/);
-  // A client cannot ask for a privileged role without a resolved code.
-  assert.match(
-    route,
-    /if \(!rawChurchCode && \(submittedRole === 'admin' \|\| submittedRole === 'priest'\)\)/,
-  );
+  assert.match(route, /requestClassLeadership\?: boolean/);
+  assert.match(route, /const pendingClassLeaderRequest = !resolvedCode && leadershipRequestIntent/);
+  assert.match(route, /: invitedClassLeader\s*\? 'class_leader'\s*: 'servant'/);
+  assert.doesNotMatch(route, /submittedRole|body\.servantRole/);
 });
 
-test('class-leader registration rolls back if its approval request is not recorded', () => {
+test('class-leader registration requests stay pending until manager approval', () => {
   assert.match(route, /if \(!leadershipRequest\) \{\s+throw new Error/);
   assert.match(
     route,
     /class leadership request creation failed:[\s\S]*?await rollbackRegistration\(\);[\s\S]*?await releaseReservedCodes\(\);[\s\S]*?return serverError\('تعذر تسجيل طلب قيادة الفصل/,
   );
+  assert.doesNotMatch(route, /claimPendingClassLeadership/);
+  const approval = readFileSync(new URL('../../app/api/class-leader-requests/route.ts', import.meta.url), 'utf8');
+  assert.match(approval, /u\."emailVerified" = true/);
+  assert.match(approval, /action === 'approve'/);
 });
 
 test('an invited class leader is assigned the class named by the resolved code', () => {

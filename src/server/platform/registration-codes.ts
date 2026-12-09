@@ -48,22 +48,42 @@ export function resetRegistrationCodeSupportForTests(): void {
 
 async function detectSupport(): Promise<ClassLeaderCodeSupport> {
   try {
-    const row = await platformQueryOne<{ column: boolean; purposeCheck: boolean }>(
+    const row = await platformQueryOne<{
+      classIdColumn: boolean;
+      classNameColumn: boolean;
+      purposeCheck: boolean;
+      classScopeCheck: boolean;
+    }>(
       `SELECT
          EXISTS (
            SELECT 1 FROM information_schema.columns
            WHERE table_schema = current_schema()
              AND table_name = 'church_codes'
              AND column_name = 'classId'
-         ) AS "column",
+         ) AS "classIdColumn",
+         EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = current_schema()
+             AND table_name = 'church_codes'
+             AND column_name = 'className'
+         ) AS "classNameColumn",
          EXISTS (
            SELECT 1 FROM pg_constraint
            WHERE conrelid = to_regclass('church_codes')
              AND conname = 'CHK_church_codes_purpose'
              AND pg_get_constraintdef(oid) LIKE '%class_leader%'
-         ) AS "purposeCheck"`,
+         ) AS "purposeCheck",
+         EXISTS (
+           SELECT 1 FROM pg_constraint
+           WHERE conrelid = to_regclass('church_codes')
+             AND conname = 'CHK_church_codes_class_scope'
+         ) AS "classScopeCheck"`,
     );
-    return { classLeaderCodes: Boolean(row?.column && row?.purposeCheck) };
+    return {
+      classLeaderCodes: Boolean(
+        row?.classIdColumn && row.classNameColumn && row.purposeCheck && row.classScopeCheck,
+      ),
+    };
   } catch {
     return { classLeaderCodes: false };
   }
@@ -75,7 +95,11 @@ export function registrationCodeSchemaReadiness(): Promise<ClassLeaderCodeSuppor
 }
 
 export async function classLeaderInvitationCodesAvailable(): Promise<boolean> {
-  return (await registrationCodeSchemaReadiness()).classLeaderCodes;
+  const [schema, usage] = await Promise.all([
+    registrationCodeSchemaReadiness(),
+    churchCodeUsageAvailable(),
+  ]);
+  return schema.classLeaderCodes && usage;
 }
 
 /**
@@ -119,6 +143,9 @@ export async function resolveRegistrationCode(
        AND cc."revoked" = false
        AND (cc."expiresAt" IS NULL OR cc."expiresAt" > now())
        ${usage ? 'AND (cc."maxUses" IS NULL OR cc."usedCount" < cc."maxUses")' : ''}
+       AND (cc."purpose" = 'join' OR cc."expiresAt" IS NOT NULL)
+       ${usage ? 'AND (cc."purpose" = \'join\' OR cc."maxUses" = 1)' : ''}
+       ${support.classLeaderCodes ? 'AND (cc."purpose" <> \'class_leader\' OR cc."classId" IS NOT NULL)' : ''}
        AND c."status" = 'active'
      LIMIT 1`,
     [code, purposes],

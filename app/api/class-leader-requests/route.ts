@@ -40,9 +40,10 @@ async function GETHandler(req: Request) {
       classId: string;
       className: string;
       requestedAt: Date;
+      emailVerified: boolean;
     }>(
       `SELECT r."id", r."userId", u."name" AS "memberName", r."servantId",
-              r."classId", c."name" AS "className", r."requestedAt"
+              r."classId", c."name" AS "className", r."requestedAt", u."emailVerified"
        FROM "class_leadership_requests" r
        JOIN "users" u ON u."id" = r."userId"
        JOIN "servants" s ON s."id" = r."servantId"
@@ -109,7 +110,7 @@ async function POSTHandler(req: Request) {
            JOIN "users" u ON u."id" = r."userId"
            WHERE r."id" = $1 AND r."status" = 'pending'
              AND c."churchId" = $2 AND c."deletedAt" IS NULL
-             AND u."role" = 'servant'
+             AND u."role" = 'servant' AND u."isActive" = true AND u."emailVerified" = true
              AND s."role" NOT IN ('مسؤول', 'أب كاهن')
            FOR UPDATE OF r, c, s
          ),
@@ -262,6 +263,71 @@ async function POSTHandler(req: Request) {
         await notifyApplicant(target.userId, null, `${target.classId}:${target.servantId}`, isLeader);
       }
       return jsonResponse({ success: true, isLeader });
+    }
+
+    if (action === 'remove-assignment') {
+      if (!isUuid(body.servantId) || !isUuid(body.classId)) {
+        return badRequest('Invalid servant or class id.');
+      }
+      if (body.servantId === access.servantId) {
+        return forbidden('You cannot remove your own class assignment.');
+      }
+
+      const removed = await queryOne<{
+        servantId: string;
+        userId: string | null;
+        memberName: string;
+        classId: string;
+        className: string;
+      }>(
+        `WITH candidate AS MATERIALIZED (
+           SELECT s."id" AS "servantId", s."userId", s."name" AS "memberName",
+                  c."id" AS "classId", c."name" AS "className",
+                  (EXISTS (
+                     SELECT 1 FROM "class_leaders" cl
+                     WHERE cl."classId" = c."id" AND cl."servantsId" = s."id"
+                   ) OR c."leadServantId" = s."id") AS "isLeader"
+           FROM "servants" s
+           JOIN "servants_classes" sc ON sc."servantsId" = s."id" AND sc."classesId" = $2
+           JOIN "classes" c ON c."id" = sc."classesId" AND c."churchId" = $3 AND c."deletedAt" IS NULL
+           LEFT JOIN "users" u ON u."id" = s."userId"
+           WHERE s."id" = $1
+             AND (u."role" IS NULL OR u."role" = 'servant')
+             AND s."role" NOT IN ('مسؤول', 'أب كاهن')
+           FOR UPDATE OF s, c
+         ),
+         removed AS (
+           DELETE FROM "servants_classes" sc
+           USING candidate
+           WHERE sc."servantsId" = candidate."servantId"
+             AND sc."classesId" = candidate."classId"
+             AND candidate."isLeader" = false
+           RETURNING sc."servantsId" AS "servantId"
+         )
+         SELECT candidate."servantId", candidate."userId", candidate."memberName",
+                candidate."classId", candidate."className"
+         FROM candidate JOIN removed USING ("servantId")`,
+        [body.servantId, body.classId, churchId],
+      );
+      if (!removed) {
+        return notFound('The assignment was not found. Demote a Class Leader before removing an assignment.');
+      }
+
+      await recordAudit({
+        actorId: access.userId,
+        action: 'class_member.assignment_removed',
+        entityType: 'servant_class_membership',
+        entityId: removed.servantId,
+        before: { classId: removed.classId, className: removed.className },
+        after: { classId: null, className: null },
+        ip: requestIp(req),
+      });
+      return jsonResponse({
+        success: true,
+        servantId: removed.servantId,
+        classId: removed.classId,
+        className: removed.className,
+      });
     }
 
     if (action === 'transfer') {

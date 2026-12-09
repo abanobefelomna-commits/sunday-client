@@ -2,7 +2,7 @@ import { generateChurchCode } from '../platform/churches.ts';
 import { platformQuery, platformQueryOne } from '../platform/db.ts';
 import { recordPlatformAudit } from '../platform/audit.ts';
 
-export type ChurchCodePurpose = 'join' | 'admin' | 'priest';
+export type ChurchCodePurpose = 'join' | 'admin' | 'priest' | 'class_leader';
 export type ManagedChurchCodeStatus = 'active' | 'used' | 'expired' | 'revoked' | 'missing';
 
 export interface ChurchJoinCodeRecord {
@@ -12,6 +12,8 @@ export interface ChurchJoinCodeRecord {
   churchSlug: string;
   churchStatus: string;
   purpose: ChurchCodePurpose;
+  classId: string | null;
+  className: string | null;
   codePrefix: string | null;
   status: ManagedChurchCodeStatus;
   expiresAt: Date | null;
@@ -30,6 +32,8 @@ export interface ChurchCodeSchemaReadiness {
   migration008Applied: boolean;
   migration009Applied: boolean;
   migration011Applied: boolean;
+  classLeaderCodesPresent: boolean;
+  migration013Applied: boolean;
 }
 
 export interface RotateChurchCodeOptions {
@@ -61,6 +65,14 @@ export class ChurchCodeIssueConflictError extends Error {
   }
 }
 
+export class ClassLeaderCodeManagementError extends Error {
+  readonly code = 'CLASS_LEADER_CODE_MANAGED_BY_CHURCH';
+
+  constructor() {
+    super('Class Leader invitations must be issued and managed by an authorized church Administrator or Priest.');
+  }
+}
+
 let readinessPromise: Promise<ChurchCodeSchemaReadiness> | null = null;
 
 const MIGRATION_NAMES = [
@@ -70,6 +82,8 @@ const MIGRATION_NAMES = [
   '009_multi_role_codes.sql',
   '011_reusable_church_membership_codes',
   '011_reusable_church_membership_codes.sql',
+  '013_class_leader_invitation_codes',
+  '013_class_leader_invitation_codes.sql',
 ];
 
 async function detectChurchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadiness> {
@@ -81,7 +95,7 @@ async function detectChurchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadin
          WHERE table_schema = current_schema()
            AND table_name = 'church_codes'
            AND column_name = ANY($1::text[])`,
-        [['maxUses', 'usedCount', 'lastUsedAt', 'revokedAt', 'createdBy']],
+        [['maxUses', 'usedCount', 'lastUsedAt', 'revokedAt', 'createdBy', 'classId', 'className']],
       ),
       platformQueryOne<{
         auditTable: boolean;
@@ -90,6 +104,8 @@ async function detectChurchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadin
         expiryIndex: boolean;
         activePurposeIndex: boolean;
         legacyUniqueIndex: boolean;
+        classLeaderPurposeCheck: boolean;
+        classLeaderScopeCheck: boolean;
       }>(
         `SELECT
            to_regclass('church_code_redemptions') IS NOT NULL AS "auditTable",
@@ -119,7 +135,18 @@ async function detectChurchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadin
              SELECT 1 FROM pg_indexes
              WHERE schemaname = current_schema()
                AND indexname = 'UQ_church_codes_active_purpose'
-           ) AS "legacyUniqueIndex"`,
+           ) AS "legacyUniqueIndex",
+           EXISTS (
+             SELECT 1 FROM pg_constraint
+             WHERE conrelid = to_regclass('church_codes')
+               AND conname = 'CHK_church_codes_purpose'
+               AND pg_get_constraintdef(oid) LIKE '%class_leader%'
+           ) AS "classLeaderPurposeCheck",
+           EXISTS (
+             SELECT 1 FROM pg_constraint
+             WHERE conrelid = to_regclass('church_codes')
+               AND conname = 'CHK_church_codes_class_scope'
+           ) AS "classLeaderScopeCheck"`,
       ),
       platformQueryOne<{ present: boolean }>(
         `SELECT to_regclass('platform_migrations') IS NOT NULL AS present`,
@@ -133,6 +160,9 @@ async function detectChurchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadin
       'revokedAt',
       'createdBy',
     ].every((column) => columns.some((row) => row.columnName === column));
+    const classLeaderColumnsPresent = ['classId', 'className'].every((column) =>
+      columns.some((row) => row.columnName === column),
+    );
     const redemptionAuditPresent = Boolean(objects?.auditTable && objects.auditIndexes);
     const migrationRows = migrationTable?.present
       ? await platformQuery<{ name: string }>(
@@ -167,6 +197,15 @@ async function detectChurchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadin
         !objects?.legacyUniqueIndex,
       migration011Applied:
         migrations.has('011_reusable_church_membership_codes') && reusableMembershipCodes,
+      classLeaderCodesPresent:
+        classLeaderColumnsPresent &&
+        Boolean(objects?.classLeaderPurposeCheck) &&
+        Boolean(objects?.classLeaderScopeCheck),
+      migration013Applied:
+        migrations.has('013_class_leader_invitation_codes') &&
+        classLeaderColumnsPresent &&
+        Boolean(objects?.classLeaderPurposeCheck) &&
+        Boolean(objects?.classLeaderScopeCheck),
     };
   } catch {
     return {
@@ -177,6 +216,8 @@ async function detectChurchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadin
       migration008Applied: false,
       migration009Applied: false,
       migration011Applied: false,
+      classLeaderCodesPresent: false,
+      migration013Applied: false,
     };
   }
 }
@@ -228,11 +269,30 @@ function recordAuditBestEffort(input: Parameters<typeof recordPlatformAudit>[0])
 export async function listChurchJoinCodes(): Promise<ChurchJoinCodeRecord[]> {
   const readiness = await churchCodeSchemaReadiness();
   const usage = readiness.usageFieldsPresent;
+  const classLeaderUnion = readiness.classLeaderCodesPresent
+    ? `UNION ALL
+       SELECT c."id" AS "churchId", c."name" AS "churchName",
+              c."slug" AS "churchSlug", c."status" AS "churchStatus",
+              cc."id" AS "codeId", cc."purpose", cc."classId", cc."className",
+              left(cc."code", 5) AS "codePrefix", cc."expiresAt", cc."createdAt",
+              ${usage ? 'cc."lastUsedAt", cc."maxUses", cc."usedCount"' : 'NULL::timestamptz AS "lastUsedAt", NULL::integer AS "maxUses", 0::integer AS "usedCount"'},
+              CASE
+                ${usage ? 'WHEN cc."maxUses" IS NOT NULL AND cc."usedCount" >= cc."maxUses" THEN \'used\'' : ''}
+                ${usage ? 'WHEN cc."revoked" = true AND cc."expiresAt" IS NOT NULL AND cc."expiresAt" <= now() AND cc."revokedAt" IS NOT NULL AND cc."revokedAt" >= cc."expiresAt" THEN \'expired\'' : ''}
+                WHEN cc."revoked" = true THEN 'revoked'
+                WHEN cc."expiresAt" IS NOT NULL AND cc."expiresAt" <= now() THEN 'expired'
+                ELSE 'active'
+              END AS "status"
+       FROM "church_codes" cc
+       JOIN "churches" c ON c."id" = cc."churchId"
+       WHERE c."status" <> 'archived' AND cc."purpose" = 'class_leader'`
+    : '';
 
   const rows = await platformQuery<ChurchJoinCodeRecord>(
     `SELECT c."id" AS "churchId", c."name" AS "churchName",
             c."slug" AS "churchSlug", c."status" AS "churchStatus",
             cc."id" AS "codeId", purposes."purpose",
+            NULL::uuid AS "classId", NULL::text AS "className",
             CASE WHEN cc."id" IS NULL THEN NULL ELSE left(cc."code", 5) END AS "codePrefix",
             cc."expiresAt", cc."createdAt"${usage ? ', cc."lastUsedAt", cc."maxUses", cc."usedCount"' : ', NULL::timestamptz AS "lastUsedAt", NULL::integer AS "maxUses", 0::integer AS "usedCount"'},
             CASE
@@ -248,7 +308,8 @@ export async function listChurchJoinCodes(): Promise<ChurchJoinCodeRecord[]> {
      LEFT JOIN "church_codes" cc
        ON cc."churchId" = c."id" AND cc."purpose" = purposes."purpose"
      WHERE c."status" <> 'archived'
-     ORDER BY c."name", c."id", purposes."purpose", cc."createdAt" DESC NULLS LAST, cc."id" DESC`,
+     ${classLeaderUnion}
+     ORDER BY "churchName", "churchId", "purpose", "createdAt" DESC NULLS LAST, "codeId" DESC`,
   );
 
   return rows.map((row) => ({
@@ -265,24 +326,30 @@ export async function getChurchCodeForSuperAdmin(codeId: string): Promise<{
   churchId: string;
   churchName: string;
   purpose: ChurchCodePurpose;
+  classId: string | null;
+  className: string | null;
   code: string;
   expiresAt: Date | null;
   maxUses: number | null;
   usedCount: number;
 } | null> {
-  const usage = (await churchCodeSchemaReadiness()).usageFieldsPresent;
+  const readiness = await churchCodeSchemaReadiness();
+  const usage = readiness.usageFieldsPresent;
   return platformQueryOne<{
     codeId: string;
     churchId: string;
     churchName: string;
     purpose: ChurchCodePurpose;
+    classId: string | null;
+    className: string | null;
     code: string;
     expiresAt: Date | null;
     maxUses: number | null;
     usedCount: number;
   }>(
     `SELECT cc."id" AS "codeId", cc."churchId", c."name" AS "churchName",
-            cc."purpose", cc."code", cc."expiresAt"${usage ? ', cc."maxUses", cc."usedCount"' : ', NULL::integer AS "maxUses", 0::integer AS "usedCount"'}
+            cc."purpose", ${readiness.classLeaderCodesPresent ? 'cc."classId", cc."className"' : 'NULL::uuid AS "classId", NULL::text AS "className"'},
+            cc."code", cc."expiresAt"${usage ? ', cc."maxUses", cc."usedCount"' : ', NULL::integer AS "maxUses", 0::integer AS "usedCount"'}
      FROM "church_codes" cc
      JOIN "churches" c ON c."id" = cc."churchId"
      WHERE cc."id" = $1
@@ -351,6 +418,7 @@ export async function issueChurchInvitationCode(
   purpose: Exclude<ChurchCodePurpose, 'join'> = 'admin',
   options: RotateChurchCodeOptions = {},
 ): Promise<string | null> {
+  if (purpose === 'class_leader') throw new ClassLeaderCodeManagementError();
   const readiness = await churchCodeSchemaReadiness();
   requireMigration(readiness.migration008Applied, '008');
   requireMigration(readiness.migration009Applied, '009');
@@ -406,6 +474,7 @@ export async function rotateChurchCodeById(
     [codeId],
   );
   if (!target) return null;
+  if (target.purpose === 'class_leader') throw new ClassLeaderCodeManagementError();
 
   const readiness = await churchCodeSchemaReadiness();
   requireMigration(readiness.migration008Applied, '008');

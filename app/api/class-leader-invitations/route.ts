@@ -17,6 +17,7 @@ import { isUuid } from '@/src/server/validation';
 import { getRequestIp, requireSameOrigin } from '@/src/server/security';
 import {
   ClassLeaderInvitationUnavailableError,
+  getClassLeaderInvitationCode,
   issueClassLeaderInvitation,
   listClassLeaderInvitations,
   revokeClassLeaderInvitation,
@@ -49,6 +50,14 @@ async function GETHandler(req: Request) {
     if (!canManageMembership(access)) return forbidden();
 
     const { churchId } = requireTenantContext();
+    const requestedCodeId = new URL(req.url).searchParams.get('codeId');
+    if (requestedCodeId !== null) {
+      if (!isUuid(requestedCodeId)) return badRequest('Invalid invitation id.');
+      const record = await getClassLeaderInvitationCode({ churchId, codeId: requestedCodeId });
+      if (!record) return notFound('The invitation is no longer valid or belongs to another church.');
+      return NextResponse.json({ data: record }, { headers: NO_STORE });
+    }
+
     const [ready, platformReady, classes, invitations] = await Promise.all([
       tenantSupportsClassLeaders(),
       classLeaderInvitationCodesAvailable(),

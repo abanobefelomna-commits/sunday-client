@@ -1,12 +1,51 @@
 import { NextResponse } from 'next/server';
 import { requireSuperAdmin, applySuperAdminRefreshCookies } from '@/src/server/super-admin/guard';
 import {
+  getChurchCreationCodeForSuperAdmin,
   revokeChurchCreationCode,
   rotateChurchCreationCode,
 } from '@/src/server/super-admin/codes';
 import { getRequestIp, requireSameOrigin } from '@/src/server/security';
 
 type RouteContext = { params: Promise<{ id: string }> };
+const PRIVATE_HEADERS = {
+  'Cache-Control': 'no-store, private, max-age=0, must-revalidate',
+  Pragma: 'no-cache',
+  Vary: 'Cookie',
+};
+
+export async function GET(req: Request, context: RouteContext) {
+  const originError = requireSameOrigin(req);
+  if (originError) return originError;
+
+  const { errorResponse, auth } = await requireSuperAdmin(req);
+  if (errorResponse) return errorResponse;
+
+  const { id } = await context.params;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
+    return NextResponse.json({ code: 'INVALID_CODE_ID' }, { status: 400, headers: PRIVATE_HEADERS });
+  }
+
+  try {
+    const data = await getChurchCreationCodeForSuperAdmin(id);
+    if (!data) {
+      return NextResponse.json(
+        {
+          code: 'CREATION_CODE_NOT_RECOVERABLE',
+          message: 'This code is hash-only or is no longer valid. Rotate this code to issue a recoverable replacement.',
+        },
+        { status: 404, headers: PRIVATE_HEADERS },
+      );
+    }
+    return applySuperAdminRefreshCookies(
+      NextResponse.json({ data }, { headers: PRIVATE_HEADERS }),
+      auth.newTokens,
+    );
+  } catch (error: unknown) {
+    console.error('Reveal creation code failed:', error instanceof Error ? error.name : 'UnknownError');
+    return NextResponse.json({ code: 'REVEAL_CODE_FAILED' }, { status: 503, headers: PRIVATE_HEADERS });
+  }
+}
 
 export async function DELETE(req: Request, context: RouteContext) {
   const originError = requireSameOrigin(req);

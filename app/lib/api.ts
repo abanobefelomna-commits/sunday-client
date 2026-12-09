@@ -669,8 +669,7 @@ export async function registerUser(payload: {
   email: string;
   phone: string;
   password: string;
-  servantRole?: string;
-  roleCode?: string;
+  requestClassLeadership?: boolean;
   classIds?: string[];
   grades?: string[];
   churchCode?: string;

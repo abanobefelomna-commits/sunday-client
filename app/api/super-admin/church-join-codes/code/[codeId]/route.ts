@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { requireSuperAdmin, applySuperAdminRefreshCookies } from '@/src/server/super-admin/guard';
 import {
+  ClassLeaderCodeManagementError,
   ChurchCodeMigrationRequiredError,
   ChurchCodeIssueConflictError,
   getChurchCodeForSuperAdmin,
@@ -92,6 +93,12 @@ export async function PATCH(req: Request, context: RouteContext) {
     );
   } catch (error: unknown) {
     console.error('Rotate church code failed:', error instanceof Error ? error.name : 'UnknownError');
+    if (error instanceof ClassLeaderCodeManagementError) {
+      return NextResponse.json(
+        { code: error.code, message: 'Class Leader invitations must be managed by an authorized church Administrator or Priest.' },
+        { status: 403, headers: PRIVATE_HEADERS },
+      );
+    }
     if (error instanceof ChurchCodeMigrationRequiredError) {
       return NextResponse.json(
         { code: error.code, migration: error.migration, message: migrationMessage(error) },
