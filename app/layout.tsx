@@ -71,6 +71,13 @@ const PWA_METADATA: Pick<Metadata, "manifest" | "icons" | "appleWebApp" | "appli
   },
 };
 
+// Deployment identity is public build metadata, not a credential. It versions
+// the worker cache namespace even when a deployment reuses the same source SHA.
+const pwaBuildId =
+  process.env.VERCEL_DEPLOYMENT_ID ||
+  process.env.VERCEL_GIT_COMMIT_SHA ||
+  "local";
+
 async function requestLocale(): Promise<Locale> {
   const cookieStore = await cookies();
   const cookieLocale = cookieStore.get(LOCALE_COOKIE)?.value;
@@ -123,7 +130,10 @@ export default async function RootLayout({
         <LocaleProvider initialLocale={locale}>
           <OnlineStatusBar />
           {children}
-          <PwaRegister />
+          <PwaRegister
+            buildId={pwaBuildId}
+            productionBuild={process.env.NODE_ENV === "production"}
+          />
           <InstallPrompt />
           <SafeAnalytics />
           <Toaster position="top-center" richColors closeButton duration={3500} />

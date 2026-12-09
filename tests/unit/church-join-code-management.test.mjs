@@ -8,13 +8,20 @@ const read = (path) => readFileSync(resolve(process.cwd(), path), 'utf8');
 test('Super Admin join-code endpoints are guarded and write operations are same-origin protected', () => {
   const listRoute = read('app/api/super-admin/church-join-codes/route.ts');
   const churchRoute = read('app/api/super-admin/church-join-codes/[churchId]/route.ts');
+  const fullCodeRoute = read('app/api/super-admin/church-join-codes/code/[codeId]/route.ts');
 
   assert.match(listRoute, /requireSuperAdmin/);
   assert.match(listRoute, /Cache-Control.*no-store/);
+  assert.match(listRoute, /readiness/);
   assert.match(churchRoute, /requireSuperAdmin/);
   assert.equal((churchRoute.match(/requireSameOrigin\(req\)/g) || []).length, 2);
   assert.match(churchRoute, /UUID_PATTERN/);
   assert.match(churchRoute, /body\.action !== 'rotate'/);
+  assert.match(fullCodeRoute, /requireSuperAdmin/);
+  assert.equal((fullCodeRoute.match(/requireSameOrigin\(req\)/g) || []).length, 3);
+  assert.match(fullCodeRoute, /getChurchCodeForSuperAdmin\(codeId\)/);
+  assert.match(fullCodeRoute, /no-store, private/);
+  assert.doesNotMatch(fullCodeRoute, /searchParams\.get\(['"]churchId/);
 });
 
 test('join-code management reuses church_codes and never audits plaintext codes', () => {
@@ -30,6 +37,51 @@ test('join-code management reuses church_codes and never audits plaintext codes'
   assert.match(service, /"purpose" = \$2/);
   assert.doesNotMatch(service, /after:\s*\{[^}]*code\s*[,}]/);
   assert.match(service, /WHERE c\."status" <> 'archived'/);
+  const listing = service.slice(service.indexOf('export async function listChurchJoinCodes'), service.indexOf('export async function getChurchCodeForSuperAdmin'));
+  assert.match(listing, /left\(cc\."code", 5\)/);
+  assert.doesNotMatch(listing, /cc\."code" AS "code"/);
+  assert.match(service, /requireMigration\(readiness\.migration008Applied, '008'\)/);
+  assert.match(service, /cc\."maxUses"/);
+});
+
+test('dashboard reveals and copies each authorized full code and uses server statistics', () => {
+  const dashboard = read('app/super-admin/dashboard/page.tsx');
+  const statsService = read('src/server/super-admin/dashboard-stats.ts');
+  const statsRoute = read('app/api/super-admin/dashboard-stats/route.ts');
+
+  assert.match(dashboard, /fetch\("\/api\/super-admin\/dashboard-stats", \{ cache: "no-store" \}\)/);
+  assert.match(dashboard, /getFullChurchCode\(codeId\)/);
+  assert.match(dashboard, /handleCopyChurchCode/);
+  assert.match(dashboard, /handleRevealChurchCode/);
+  assert.match(dashboard, /handleRotateJoinCode/);
+  assert.match(dashboard, /Hash only/);
+  assert.doesNotMatch(dashboard, /localStorage|sessionStorage/);
+  assert.match(statsService, /listChurchCreationCodes\(\)/);
+  assert.match(statsService, /listChurchJoinCodes\(\)/);
+  assert.match(statsService, /status === 'active'/);
+  assert.match(statsService, /status === 'expired'/);
+  assert.match(statsRoute, /requireSuperAdmin/);
+  assert.match(statsRoute, /no-store, private/);
+});
+
+test('service worker does not cache authenticated documents or development chunks', () => {
+  const worker = read('public/sw.js');
+  const layout = read('app/layout.tsx');
+  const header = read('app/components/AppHeader.tsx');
+  const dashboard = read('app/dashboard/page.tsx');
+
+  assert.match(worker, /cache: "no-store"/);
+  assert.match(worker, /request\.headers\.has\("RSC"\)/);
+  assert.match(worker, /url\.searchParams\.has\("_rsc"\)/);
+  assert.match(worker, /url\.pathname\.startsWith\("\/_next\/static\/"\)/);
+  assert.match(worker, /if \(IS_PRODUCTION\)/);
+  assert.match(worker, /key !== SHELL_CACHE && key !== ASSETS_CACHE/);
+  assert.match(worker, /STALE_DEPLOYMENT_ASSET/);
+  assert.doesNotMatch(worker, /const PAGES_CACHE/);
+  assert.match(layout, /buildId=\{pwaBuildId\}/);
+  assert.match(layout, /VERCEL_DEPLOYMENT_ID/);
+  assert.doesNotMatch(header, /SeasonalTheme/);
+  assert.doesNotMatch(dashboard, /SeasonalTheme/);
 });
 
 test('dashboard distinguishes church join codes from church creation codes', () => {

@@ -1,17 +1,17 @@
 import { generateChurchCode } from '../platform/churches.ts';
-import { platformQuery, platformTransaction } from '../platform/db.ts';
+import { platformQuery, platformQueryOne } from '../platform/db.ts';
 import { recordPlatformAudit } from '../platform/audit.ts';
 
 export type ChurchCodePurpose = 'join' | 'admin' | 'priest';
 export type ManagedChurchCodeStatus = 'active' | 'used' | 'expired' | 'revoked' | 'missing';
 
 export interface ChurchJoinCodeRecord {
+  codeId: string | null;
   churchId: string;
   churchName: string;
   churchSlug: string;
   churchStatus: string;
   purpose: ChurchCodePurpose;
-  /** A short identifying prefix only; the complete secret is returned once on rotation. */
   codePrefix: string | null;
   status: ManagedChurchCodeStatus;
   expiresAt: Date | null;
@@ -20,266 +20,538 @@ export interface ChurchJoinCodeRecord {
   maxUses: number | null;
   usedCount: number;
   isExpired: boolean;
-  activeCount?: number;
+}
+
+export interface ChurchCodeSchemaReadiness {
+  usageFieldsPresent: boolean;
+  redemptionAuditPresent: boolean;
+  expiryIndexPresent: boolean;
+  reusableMembershipCodes: boolean;
+  migration008Applied: boolean;
+  migration009Applied: boolean;
+  migration011Applied: boolean;
 }
 
 export interface RotateChurchCodeOptions {
-  /** Shared join codes default to 30 days; privileged codes default to 24 hours. */
   expiresInHours?: number;
   createdBy?: string | null;
 }
 
 export class ChurchCodeMigrationRequiredError extends Error {
-  code = 'CHURCH_CODE_MIGRATION_REQUIRED';
-  constructor() {
-    super('Platform migration 008 is required for expiring, usage-limited church codes.');
+  readonly code = 'CHURCH_CODE_MIGRATION_REQUIRED';
+
+  constructor(readonly migration: '008' | '009' | '011') {
+    super(`Platform migration ${migration} is required for this church-code operation.`);
   }
 }
 
-let usageColumnsPromise: Promise<boolean> | null = null;
+export class ActiveChurchCodeExistsError extends Error {
+  readonly code = 'CHURCH_CODE_ALREADY_ACTIVE';
 
-/** Migration 008 adds bounded-use fields and the redemption audit table. */
-function hasUsageColumns(): Promise<boolean> {
-  if (!usageColumnsPromise) {
-    usageColumnsPromise = platformQuery<{ present: boolean }>(
-      `SELECT EXISTS (
-         SELECT 1 FROM information_schema.columns
-         WHERE table_schema = current_schema()
-           AND table_name = 'church_codes' AND column_name = 'maxUses'
-       ) AS present`,
-    )
-      .then((rows) => Boolean(rows[0]?.present))
-      .catch(() => false);
+  constructor() {
+    super('An active membership code already exists for this church.');
   }
-  return usageColumnsPromise;
+}
+
+export class ChurchCodeIssueConflictError extends Error {
+  readonly code = 'CHURCH_CODE_ISSUE_CONFLICT';
+
+  constructor() {
+    super('A code with this purpose is already active for the church.');
+  }
+}
+
+let readinessPromise: Promise<ChurchCodeSchemaReadiness> | null = null;
+
+const MIGRATION_NAMES = [
+  '008_church_code_expiry_audit',
+  '008_church_code_expiry_audit.sql',
+  '009_multi_role_codes',
+  '009_multi_role_codes.sql',
+  '011_reusable_church_membership_codes',
+  '011_reusable_church_membership_codes.sql',
+];
+
+async function detectChurchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadiness> {
+  try {
+    const [columns, objects, migrationTable] = await Promise.all([
+      platformQuery<{ columnName: string }>(
+        `SELECT column_name AS "columnName"
+         FROM information_schema.columns
+         WHERE table_schema = current_schema()
+           AND table_name = 'church_codes'
+           AND column_name = ANY($1::text[])`,
+        [['maxUses', 'usedCount', 'lastUsedAt', 'revokedAt', 'createdBy']],
+      ),
+      platformQueryOne<{
+        auditTable: boolean;
+        auditIndexes: boolean;
+        usageConstraint: boolean;
+        expiryIndex: boolean;
+        activePurposeIndex: boolean;
+        legacyUniqueIndex: boolean;
+      }>(
+        `SELECT
+           to_regclass('church_code_redemptions') IS NOT NULL AS "auditTable",
+           EXISTS (
+             SELECT 1 FROM pg_indexes
+             WHERE schemaname = current_schema()
+               AND indexname IN ('IDX_church_code_redemptions_church', 'IDX_church_code_redemptions_code')
+             GROUP BY schemaname
+             HAVING COUNT(DISTINCT indexname) = 2
+           ) AS "auditIndexes",
+           EXISTS (
+             SELECT 1 FROM pg_constraint
+             WHERE conrelid = to_regclass('church_codes')
+               AND conname = 'CHK_church_codes_usage'
+           ) AS "usageConstraint",
+           EXISTS (
+             SELECT 1 FROM pg_indexes
+             WHERE schemaname = current_schema()
+               AND indexname = 'IDX_church_codes_expiry'
+           ) AS "expiryIndex",
+           EXISTS (
+             SELECT 1 FROM pg_indexes
+             WHERE schemaname = current_schema()
+               AND indexname = 'IDX_church_codes_active_purpose'
+           ) AS "activePurposeIndex",
+           EXISTS (
+             SELECT 1 FROM pg_indexes
+             WHERE schemaname = current_schema()
+               AND indexname = 'UQ_church_codes_active_purpose'
+           ) AS "legacyUniqueIndex"`,
+      ),
+      platformQueryOne<{ present: boolean }>(
+        `SELECT to_regclass('platform_migrations') IS NOT NULL AS present`,
+      ),
+    ]);
+
+    const usageFieldsPresent = [
+      'maxUses',
+      'usedCount',
+      'lastUsedAt',
+      'revokedAt',
+      'createdBy',
+    ].every((column) => columns.some((row) => row.columnName === column));
+    const redemptionAuditPresent = Boolean(objects?.auditTable && objects.auditIndexes);
+    const migrationRows = migrationTable?.present
+      ? await platformQuery<{ name: string }>(
+          `SELECT "name" FROM "platform_migrations" WHERE "name" = ANY($1::text[])`,
+          [MIGRATION_NAMES],
+        )
+      : [];
+    const migrations = new Set(migrationRows.map((row) => row.name.replace(/\.sql$/i, '')));
+    const reusableMembershipCodes = usageFieldsPresent
+      ? Boolean((await platformQueryOne<{ ready: boolean }>(
+          `SELECT NOT EXISTS (
+             SELECT 1 FROM "church_codes"
+             WHERE "purpose" = 'join' AND "maxUses" IS NOT NULL
+           ) AS "ready"`,
+        ))?.ready)
+      : false;
+
+    return {
+      usageFieldsPresent,
+      redemptionAuditPresent,
+      expiryIndexPresent: Boolean(objects?.expiryIndex),
+      reusableMembershipCodes,
+      migration008Applied:
+        migrations.has('008_church_code_expiry_audit') &&
+        usageFieldsPresent &&
+        redemptionAuditPresent &&
+        Boolean(objects?.expiryIndex) &&
+        Boolean(objects?.usageConstraint),
+      migration009Applied:
+        migrations.has('009_multi_role_codes') &&
+        Boolean(objects?.activePurposeIndex) &&
+        !objects?.legacyUniqueIndex,
+      migration011Applied:
+        migrations.has('011_reusable_church_membership_codes') && reusableMembershipCodes,
+    };
+  } catch {
+    return {
+      usageFieldsPresent: false,
+      redemptionAuditPresent: false,
+      expiryIndexPresent: false,
+      reusableMembershipCodes: false,
+      migration008Applied: false,
+      migration009Applied: false,
+      migration011Applied: false,
+    };
+  }
+}
+
+export function churchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadiness> {
+  if (!readinessPromise) readinessPromise = detectChurchCodeSchemaReadiness();
+  return readinessPromise;
+}
+
+export async function churchCodeUsageMigrationApplied(): Promise<boolean> {
+  return (await churchCodeSchemaReadiness()).migration008Applied;
 }
 
 export function resetChurchCodeUsageCacheForTests(): void {
-  usageColumnsPromise = null;
+  readinessPromise = null;
 }
 
-export function churchCodeUsageMigrationApplied(): Promise<boolean> {
-  return hasUsageColumns();
+function requireMigration(
+  ready: boolean,
+  migration: '008' | '009' | '011',
+): void {
+  if (!ready) throw new ChurchCodeMigrationRequiredError(migration);
 }
 
-export async function listChurchJoinCodes(): Promise<ChurchJoinCodeRecord[]> {
-  const usage = await hasUsageColumns();
-
-  // Expiration is evaluated and recorded using PostgreSQL's clock. The
-  // `revoked` bit remains reserved for an explicit revoke or one-time use.
-  const expired = await platformQuery<{ id: string; churchId: string; purpose: string }>(
-    `UPDATE "church_codes"
-     SET "revokedAt" = COALESCE("revokedAt", now()), "updatedAt" = now()
-     WHERE "revoked" = false AND "expiresAt" IS NOT NULL AND "expiresAt" <= now()
-       AND "revokedAt" IS NULL
-     RETURNING "id", "churchId", "purpose"`,
-  ).catch(() => []);
-  for (const code of expired) {
-    await recordPlatformAudit({
-      actorType: 'system',
-      action: 'church_code.expired',
-      entityType: 'church_code',
-      entityId: code.id,
-      after: { churchId: code.churchId, purpose: code.purpose },
-    });
+function validateExpiryHours(rawHours: number, defaultHours: number): number {
+  const hours = rawHours ?? defaultHours;
+  if (!Number.isFinite(hours) || hours < 1 || hours > 8760) {
+    throw new RangeError('Church invitation expiry must be from 1 to 8760 hours.');
   }
+  return Math.floor(hours);
+}
+
+function recordAuditBestEffort(input: Parameters<typeof recordPlatformAudit>[0]): Promise<void> {
+  return recordPlatformAudit(input).catch((error: unknown) => {
+    // Audit metadata contains IDs and prefixes only. A logging failure must not
+    // hide a newly generated plaintext code from the authorized operator.
+    console.error(
+      '[church-code] audit write failed:',
+      error instanceof Error ? error.name : 'UnknownError',
+    );
+  });
+}
+
+/**
+ * Lists every existing church code, plus one "missing" row per church/purpose.
+ * Full code values are intentionally retrieved through a separate no-store,
+ * Super Admin-only endpoint.
+ */
+export async function listChurchJoinCodes(): Promise<ChurchJoinCodeRecord[]> {
+  const readiness = await churchCodeSchemaReadiness();
+  const usage = readiness.usageFieldsPresent;
 
   const rows = await platformQuery<ChurchJoinCodeRecord>(
     `SELECT c."id" AS "churchId", c."name" AS "churchName",
             c."slug" AS "churchSlug", c."status" AS "churchStatus",
-            purposes."purpose",
+            cc."id" AS "codeId", purposes."purpose",
             CASE WHEN cc."id" IS NULL THEN NULL ELSE left(cc."code", 5) END AS "codePrefix",
             cc."expiresAt", cc."createdAt"${usage ? ', cc."lastUsedAt", cc."maxUses", cc."usedCount"' : ', NULL::timestamptz AS "lastUsedAt", NULL::integer AS "maxUses", 0::integer AS "usedCount"'},
             CASE
               WHEN cc."id" IS NULL THEN 'missing'
               ${usage ? 'WHEN cc."maxUses" IS NOT NULL AND cc."usedCount" >= cc."maxUses" THEN \'used\'' : ''}
-              ${usage ? 'WHEN cc."revoked" = true AND cc."usedCount" > 0 THEN \'used\'' : ''}
+              ${usage ? 'WHEN cc."revoked" = true AND cc."expiresAt" IS NOT NULL AND cc."expiresAt" <= now() AND cc."revokedAt" IS NOT NULL AND cc."revokedAt" >= cc."expiresAt" THEN \'expired\'' : ''}
               WHEN cc."revoked" = true THEN 'revoked'
               WHEN cc."expiresAt" IS NOT NULL AND cc."expiresAt" <= now() THEN 'expired'
               ELSE 'active'
-            END AS "status",
-            (cc."expiresAt" IS NOT NULL AND cc."expiresAt" <= now()) AS "isExpired",
-            COALESCE((
-              SELECT COUNT(*)::integer
-              FROM "church_codes" ac
-              WHERE ac."churchId" = c."id"
-                AND ac."purpose" = purposes."purpose"
-                AND ac."revoked" = false
-                AND (ac."expiresAt" IS NULL OR ac."expiresAt" > now())
-                ${usage ? 'AND (ac."maxUses" IS NULL OR ac."usedCount" < ac."maxUses")' : ''}
-            ), 0) AS "activeCount"
+            END AS "status"
      FROM "churches" c
      CROSS JOIN (VALUES ('join'), ('admin'), ('priest')) AS purposes("purpose")
-     LEFT JOIN LATERAL (
-       SELECT "id", "code", "revoked", "expiresAt", "createdAt"${usage ? ', "lastUsedAt", "maxUses", "usedCount"' : ''}
-       FROM "church_codes"
-       WHERE "churchId" = c."id" AND "purpose" = purposes."purpose"
-       ORDER BY "createdAt" DESC, "id" DESC
-       LIMIT 1
-     ) cc ON true
+     LEFT JOIN "church_codes" cc
+       ON cc."churchId" = c."id" AND cc."purpose" = purposes."purpose"
      WHERE c."status" <> 'archived'
-     ORDER BY c."name", c."id", purposes."purpose"`,
+     ORDER BY c."name", c."id", purposes."purpose", cc."createdAt" DESC NULLS LAST, cc."id" DESC`,
   );
 
   return rows.map((row) => ({
     ...row,
+    codeId: row.codeId ?? null,
     maxUses: row.maxUses ?? null,
     usedCount: row.usedCount ?? 0,
-    isExpired: Boolean(row.isExpired),
+    isExpired: row.status === 'expired',
   }));
 }
 
-export async function rotateChurchJoinCode(
-  churchId: string,
-  ip?: string | null,
-  purpose: ChurchCodePurpose = 'join',
-  options: RotateChurchCodeOptions = {},
-): Promise<string | null> {
-  if (!(await hasUsageColumns())) throw new ChurchCodeMigrationRequiredError();
-
-  const rawHours = options.expiresInHours ?? (purpose === 'join' ? 720 : 24);
-  if (!Number.isFinite(rawHours) || rawHours < 1 || rawHours > 8760) {
-    throw new RangeError('Church invitation expiry must be from 1 to 8760 hours.');
-  }
-  const expiresInHours = Math.floor(rawHours);
-  const maxUses = purpose === 'join' ? null : 1;
-  const code = generateChurchCode();
-
-  const [, , insertedRows] = await platformTransaction<{ id: string; code: string }>([
-    {
-      text: `SELECT "id" FROM "churches"
-             WHERE "id" = $1 AND "status" <> 'archived'
-             FOR UPDATE`,
-      params: [churchId],
-    },
-    {
-      text: `UPDATE "church_codes"
-             SET "revoked" = true, "revokedAt" = COALESCE("revokedAt", now()), "updatedAt" = now()
-             WHERE "churchId" = $1 AND "purpose" = $2 AND "revoked" = false
-               AND EXISTS (
-                 SELECT 1 FROM "churches" c
-                 WHERE c."id" = $1 AND c."status" <> 'archived'
-               )`,
-      params: [churchId, purpose],
-    },
-    {
-      text: `INSERT INTO "church_codes"
-               ("id", "churchId", "code", "purpose", "revoked", "expiresAt", "maxUses", "usedCount", "createdBy", "createdAt", "updatedAt")
-             SELECT uuid_generate_v4(), c."id", $3, $2, false,
-                    now() + ($4 || ' hours')::interval, $5, 0, $6, now(), now()
-             FROM "churches" c
-             WHERE c."id" = $1 AND c."status" <> 'archived'
-             RETURNING "id", "code"`,
-      params: [churchId, purpose, code, String(expiresInHours), maxUses, options.createdBy ?? null],
-    },
-  ]);
-  const inserted = insertedRows?.[0];
-  if (!inserted) return null;
-
-  await recordPlatformAudit({
-    actorId: options.createdBy ?? null,
-    actorType: 'platform_admin',
-    action: purpose === 'join' ? 'church_join_code.rotated' : `church_${purpose}_code.rotated`,
-    entityType: 'church',
-    entityId: churchId,
-    ip,
-    after: { purpose, maxUses, expiresInHours, reusable: purpose === 'join' },
-  });
-  return inserted.code;
+export async function getChurchCodeForSuperAdmin(codeId: string): Promise<{
+  codeId: string;
+  churchId: string;
+  churchName: string;
+  purpose: ChurchCodePurpose;
+  code: string;
+  expiresAt: Date | null;
+  maxUses: number | null;
+  usedCount: number;
+} | null> {
+  const usage = (await churchCodeSchemaReadiness()).usageFieldsPresent;
+  return platformQueryOne<{
+    codeId: string;
+    churchId: string;
+    churchName: string;
+    purpose: ChurchCodePurpose;
+    code: string;
+    expiresAt: Date | null;
+    maxUses: number | null;
+    usedCount: number;
+  }>(
+    `SELECT cc."id" AS "codeId", cc."churchId", c."name" AS "churchName",
+            cc."purpose", cc."code", cc."expiresAt"${usage ? ', cc."maxUses", cc."usedCount"' : ', NULL::integer AS "maxUses", 0::integer AS "usedCount"'}
+     FROM "church_codes" cc
+     JOIN "churches" c ON c."id" = cc."churchId"
+     WHERE cc."id" = $1
+       AND c."status" <> 'archived'
+       AND cc."revoked" = false
+       AND (cc."expiresAt" IS NULL OR cc."expiresAt" > now())
+       ${usage ? 'AND (cc."maxUses" IS NULL OR cc."usedCount" < cc."maxUses")' : ''}
+     LIMIT 1`,
+    [codeId],
+  );
 }
 
-/**
- * Issue an additional active invitation code (e.g., for onboarding multiple
- * administrators or multiple priests concurrently with 24h single-use codes)
- * without revoking other still-valid invitations.
- */
+export async function issueChurchJoinCode(
+  churchId: string,
+  options: RotateChurchCodeOptions = {},
+): Promise<string | null> {
+  const readiness = await churchCodeSchemaReadiness();
+  requireMigration(readiness.migration008Applied, '008');
+  requireMigration(readiness.migration011Applied, '011');
+
+  const expiresInHours = validateExpiryHours(options.expiresInHours ?? 720, 720);
+  const code = generateChurchCode();
+  const inserted = await platformQueryOne<{ id: string; expiresAt: Date }>(
+    `INSERT INTO "church_codes"
+       ("id", "churchId", "code", "purpose", "revoked", "expiresAt", "maxUses", "usedCount", "createdBy", "createdAt", "updatedAt")
+     SELECT uuid_generate_v4(), c."id", $2, 'join', false,
+            now() + ($3 || ' hours')::interval, NULL, 0, $4, now(), now()
+     FROM "churches" c
+     WHERE c."id" = $1 AND c."status" <> 'archived'
+       AND NOT EXISTS (
+         SELECT 1 FROM "church_codes" active
+         WHERE active."churchId" = c."id" AND active."purpose" = 'join'
+           AND active."revoked" = false
+           AND (active."expiresAt" IS NULL OR active."expiresAt" > now())
+           AND (active."maxUses" IS NULL OR active."usedCount" < active."maxUses")
+       )
+     RETURNING "id", "expiresAt"`,
+    [churchId, code, String(expiresInHours), options.createdBy ?? null],
+  );
+
+  if (!inserted) {
+    const activeChurch = await platformQueryOne<{ churchId: string }>(
+      `SELECT c."id" AS "churchId" FROM "churches" c
+       WHERE c."id" = $1 AND c."status" <> 'archived'`,
+      [churchId],
+    );
+    if (activeChurch) throw new ActiveChurchCodeExistsError();
+    return null;
+  }
+
+  await recordAuditBestEffort({
+    actorId: options.createdBy ?? null,
+    actorType: 'platform_admin',
+    action: 'church_join_code.issued',
+    entityType: 'church',
+    entityId: churchId,
+    after: { purpose: 'join', expiresInHours, reusable: true },
+  });
+  return code;
+}
+
+/** Issue an additional, single-use administrator or priest invitation. */
 export async function issueChurchInvitationCode(
   churchId: string,
   ip?: string | null,
   purpose: Exclude<ChurchCodePurpose, 'join'> = 'admin',
   options: RotateChurchCodeOptions = {},
 ): Promise<string | null> {
-  if (!(await hasUsageColumns())) throw new ChurchCodeMigrationRequiredError();
+  const readiness = await churchCodeSchemaReadiness();
+  requireMigration(readiness.migration008Applied, '008');
+  requireMigration(readiness.migration009Applied, '009');
 
-  const rawHours = options.expiresInHours ?? 24;
-  if (!Number.isFinite(rawHours) || rawHours < 1 || rawHours > 8760) {
-    throw new RangeError('Church invitation expiry must be from 1 to 8760 hours.');
-  }
-  const expiresInHours = Math.floor(rawHours);
-  const maxUses = 1;
+  const expiresInHours = validateExpiryHours(options.expiresInHours ?? 24, 24);
   const code = generateChurchCode();
-
-  let insertedRows: Array<{ id: string; code: string }> | undefined;
+  let inserted: { id: string } | null = null;
   try {
-    const [, rows] = await platformTransaction<{ id: string; code: string }>([
-      {
-        text: `SELECT "id" FROM "churches"
-               WHERE "id" = $1 AND "status" <> 'archived'
-               FOR UPDATE`,
-        params: [churchId],
-      },
-      {
-        text: `INSERT INTO "church_codes"
-                 ("id", "churchId", "code", "purpose", "revoked", "expiresAt", "maxUses", "usedCount", "createdBy", "createdAt", "updatedAt")
-               SELECT uuid_generate_v4(), c."id", $3, $2, false,
-                      now() + ($4 || ' hours')::interval, $5, 0, $6, now(), now()
-               FROM "churches" c
-               WHERE c."id" = $1 AND c."status" <> 'archived'
-               RETURNING "id", "code"`,
-        params: [churchId, purpose, code, String(expiresInHours), maxUses, options.createdBy ?? null],
-      },
-    ]);
-    insertedRows = rows;
+    inserted = await platformQueryOne<{ id: string }>(
+      `INSERT INTO "church_codes"
+         ("id", "churchId", "code", "purpose", "revoked", "expiresAt", "maxUses", "usedCount", "createdBy", "createdAt", "updatedAt")
+       SELECT uuid_generate_v4(), c."id", $3, $2, false,
+              now() + ($4 || ' hours')::interval, 1, 0, $5, now(), now()
+       FROM "churches" c
+       WHERE c."id" = $1 AND c."status" <> 'archived'
+       RETURNING "id"`,
+      [churchId, purpose, code, String(expiresInHours), options.createdBy ?? null],
+    );
   } catch (error: unknown) {
-    const pgCode = typeof error === 'object' && error !== null && 'code' in error ? String((error as { code?: unknown }).code) : '';
-    if (pgCode === '23505') {
-      return rotateChurchJoinCode(churchId, ip, purpose, options);
+    // Never turn a duplicate-key failure into a rotation: that could revoke a
+    // different invitation that is already being shared.
+    if ((error as { code?: string } | null)?.code === '23505') {
+      throw new ChurchCodeIssueConflictError();
     }
     throw error;
   }
 
-  const inserted = insertedRows?.[0];
   if (!inserted) return null;
-
-  await recordPlatformAudit({
+  await recordAuditBestEffort({
     actorId: options.createdBy ?? null,
     actorType: 'platform_admin',
     action: `church_${purpose}_code.issued`,
     entityType: 'church',
     entityId: churchId,
     ip,
-    after: { purpose, maxUses, expiresInHours, reusable: false },
+    after: { purpose, maxUses: 1, expiresInHours, reusable: false },
   });
-  return inserted.code;
+  return code;
 }
 
+/**
+ * Rotate exactly one active code by its server-side record ID. The old row is
+ * revoked and the replacement inserted in one statement/transaction; expiry,
+ * purpose, use limit, and accumulated usage are copied without alteration.
+ */
+export async function rotateChurchCodeById(
+  codeId: string,
+  ip?: string | null,
+  options: RotateChurchCodeOptions = {},
+): Promise<{ id: string; code: string; purpose: ChurchCodePurpose; churchName: string; expiresAt: Date | null; maxUses: number | null; usedCount: number } | null> {
+  const target = await platformQueryOne<{ purpose: ChurchCodePurpose }>(
+    `SELECT "purpose" FROM "church_codes" WHERE "id" = $1 AND "revoked" = false LIMIT 1`,
+    [codeId],
+  );
+  if (!target) return null;
+
+  const readiness = await churchCodeSchemaReadiness();
+  requireMigration(readiness.migration008Applied, '008');
+  if (target.purpose === 'join') requireMigration(readiness.migration011Applied, '011');
+
+  const code = generateChurchCode();
+  const rotated = await platformQueryOne<{
+    id: string;
+    code: string;
+    purpose: ChurchCodePurpose;
+    churchName: string;
+    oldCodePrefix: string;
+    expiresAt: Date | null;
+    maxUses: number | null;
+    usedCount: number;
+  }>(
+    `WITH target AS (
+       SELECT cc."id", cc."churchId", c."name" AS "churchName", cc."purpose",
+              cc."expiresAt", cc."maxUses", cc."usedCount", cc."lastUsedAt",
+              left(cc."code", 5) AS "oldCodePrefix"
+       FROM "church_codes" cc
+       JOIN "churches" c ON c."id" = cc."churchId"
+       WHERE cc."id" = $1 AND cc."revoked" = false AND c."status" <> 'archived'
+         AND (cc."expiresAt" IS NULL OR cc."expiresAt" > now())
+         AND (cc."maxUses" IS NULL OR cc."usedCount" < cc."maxUses")
+       FOR UPDATE OF cc
+     ), revoked AS (
+       UPDATE "church_codes" current
+       SET "revoked" = true, "revokedAt" = now(), "updatedAt" = now()
+       FROM target
+       WHERE current."id" = target."id" AND current."revoked" = false
+       RETURNING target."churchId", target."churchName", target."purpose",
+                 target."expiresAt", target."maxUses", target."usedCount",
+                 target."lastUsedAt", target."oldCodePrefix"
+     ), inserted AS (
+       INSERT INTO "church_codes"
+         ("id", "churchId", "code", "purpose", "revoked", "expiresAt", "maxUses", "usedCount", "lastUsedAt", "createdBy", "createdAt", "updatedAt")
+       SELECT uuid_generate_v4(), revoked."churchId", $2, revoked."purpose", false,
+              revoked."expiresAt", revoked."maxUses", revoked."usedCount", revoked."lastUsedAt", $3, now(), now()
+       FROM revoked
+       RETURNING "id", "code", "purpose", "expiresAt", "maxUses", "usedCount"
+     )
+     SELECT inserted."id", inserted."code", inserted."purpose", revoked."churchName",
+            revoked."oldCodePrefix", inserted."expiresAt", inserted."maxUses", inserted."usedCount"
+     FROM inserted CROSS JOIN revoked`,
+    [codeId, code, options.createdBy ?? null],
+  );
+  if (!rotated) return null;
+
+  await recordAuditBestEffort({
+    actorId: options.createdBy ?? null,
+    actorType: 'platform_admin',
+    action: rotated.purpose === 'join' ? 'church_join_code.rotated' : `church_${rotated.purpose}_code.rotated`,
+    entityType: 'church_code',
+    entityId: rotated.id,
+    ip,
+    before: { codePrefix: rotated.oldCodePrefix },
+    after: { purpose: rotated.purpose, codePrefix: code.slice(0, 5), expiresAt: rotated.expiresAt, maxUses: rotated.maxUses, usedCount: rotated.usedCount },
+  });
+  return rotated;
+}
+
+/** Compatibility helper for callers that still address a church/purpose pair. */
+export async function rotateChurchJoinCode(
+  churchId: string,
+  ip?: string | null,
+  purpose: ChurchCodePurpose = 'join',
+  options: RotateChurchCodeOptions = {},
+): Promise<string | null> {
+  const readiness = await churchCodeSchemaReadiness();
+  requireMigration(readiness.migration008Applied, '008');
+  if (purpose === 'join') requireMigration(readiness.migration011Applied, '011');
+  else requireMigration(readiness.migration009Applied, '009');
+
+  const active = await platformQueryOne<{ id: string }>(
+    `SELECT cc."id" FROM "church_codes" cc
+     JOIN "churches" c ON c."id" = cc."churchId"
+     WHERE cc."churchId" = $1 AND cc."purpose" = $2 AND cc."revoked" = false
+       AND c."status" <> 'archived'
+       AND (cc."expiresAt" IS NULL OR cc."expiresAt" > now())
+       AND (cc."maxUses" IS NULL OR cc."usedCount" < cc."maxUses")
+     ORDER BY cc."createdAt" DESC, cc."id" DESC LIMIT 1`,
+    [churchId, purpose],
+  );
+  if (active) {
+    const rotated = await rotateChurchCodeById(active.id, ip, options);
+    return rotated?.code ?? null;
+  }
+  return purpose === 'join'
+    ? issueChurchJoinCode(churchId, options)
+    : issueChurchInvitationCode(churchId, ip, purpose, options);
+}
+
+export async function revokeChurchCodeById(
+  codeId: string,
+  ip?: string | null,
+  actorId?: string | null,
+): Promise<boolean> {
+  const readiness = await churchCodeSchemaReadiness();
+  requireMigration(readiness.migration008Applied, '008');
+
+  const revoked = await platformQueryOne<{
+    id: string;
+    churchId: string;
+    purpose: ChurchCodePurpose;
+    codePrefix: string;
+  }>(
+    `UPDATE "church_codes"
+     SET "revoked" = true, "revokedAt" = COALESCE("revokedAt", now()), "updatedAt" = now()
+     WHERE "id" = $1 AND "revoked" = false
+     RETURNING "id", "churchId", "purpose", left("code", 5) AS "codePrefix"`,
+    [codeId],
+  );
+  if (!revoked) return false;
+
+  await recordAuditBestEffort({
+    actorId: actorId ?? null,
+    actorType: 'platform_admin',
+    action: revoked.purpose === 'join' ? 'church_join_code.revoked' : `church_${revoked.purpose}_code.revoked`,
+    entityType: 'church_code',
+    entityId: revoked.id,
+    ip,
+    after: { churchId: revoked.churchId, purpose: revoked.purpose, codePrefix: revoked.codePrefix },
+  });
+  return true;
+}
+
+/** Compatibility helper; revokes one active code, never every code of a role. */
 export async function revokeChurchJoinCode(
   churchId: string,
   ip?: string | null,
   purpose: ChurchCodePurpose = 'join',
   actorId?: string | null,
 ): Promise<boolean> {
-  const [rows] = await platformQuery<{ id: string }>(
-    `UPDATE "church_codes"
-     SET "revoked" = true, "revokedAt" = COALESCE("revokedAt", now()), "updatedAt" = now()
-     WHERE "churchId" = $1 AND "purpose" = $2 AND "revoked" = false
-       AND EXISTS (
-         SELECT 1 FROM "churches" c
-         WHERE c."id" = $1 AND c."status" <> 'archived'
-       )
-     RETURNING "id"`,
+  const readiness = await churchCodeSchemaReadiness();
+  requireMigration(readiness.migration008Applied, '008');
+
+  const active = await platformQueryOne<{ id: string }>(
+    `SELECT cc."id" FROM "church_codes" cc
+     JOIN "churches" c ON c."id" = cc."churchId"
+     WHERE cc."churchId" = $1 AND cc."purpose" = $2 AND cc."revoked" = false
+       AND c."status" <> 'archived'
+       AND (cc."expiresAt" IS NULL OR cc."expiresAt" > now())
+       AND (cc."maxUses" IS NULL OR cc."usedCount" < cc."maxUses")
+     ORDER BY cc."createdAt" DESC, cc."id" DESC LIMIT 1`,
     [churchId, purpose],
   );
-  if (!rows) return false;
-
-  await recordPlatformAudit({
-    actorId: actorId ?? null,
-    actorType: 'platform_admin',
-    action: purpose === 'join' ? 'church_join_code.revoked' : `church_${purpose}_code.revoked`,
-    entityType: 'church_code',
-    entityId: rows.id,
-    ip,
-    after: { churchId, purpose },
-  });
-  return true;
+  return active ? revokeChurchCodeById(active.id, ip, actorId) : false;
 }

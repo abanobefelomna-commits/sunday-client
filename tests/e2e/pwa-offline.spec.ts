@@ -165,6 +165,7 @@ test.describe("PWA + Offline Attendance", () => {
     await context.addCookies([{ name: LOCALE_COOKIE, value: "en", url: BASE_URL }]);
     await page.goto("/offline");
     await expect(page.getByRole("heading", { name: "You are offline" })).toBeVisible();
+    await expect(page.locator("main")).toContainText("signed-in pages are not saved for offline reloads");
     await expect(page.getByRole("link", { name: "Open Attendance" })).toBeVisible();
 
     // Verify /offline page renders in Arabic
@@ -173,7 +174,7 @@ test.describe("PWA + Offline Attendance", () => {
     await expect(page.getByRole("heading", { name: "لا يوجد اتصال بالإنترنت" })).toBeVisible();
   });
 
-  test("children, classes, servants, news, analytics, and follow-ups render offline after a browser restart", async ({
+  test("IndexedDB snapshots stay tenant-scoped while the service worker never caches authenticated pages", async ({
     browser,
   }) => {
     const profile = await mkdtemp(join(tmpdir(), "ss-pwa-offline-"));
@@ -335,7 +336,6 @@ test.describe("PWA + Offline Attendance", () => {
         baseURL: BASE_URL,
         viewport: { width: 1366, height: 900 },
       });
-      await restartedContext.setOffline(true);
       const offlinePage = restartedContext.pages()[0] ?? (await restartedContext.newPage());
       let offlineDataApiCalls = 0;
       await offlinePage.route("**/api/**", async (route) => {
@@ -355,9 +355,12 @@ test.describe("PWA + Offline Attendance", () => {
         await route.abort("internetdisconnected");
       });
 
+      // Keep document navigation online while the API routes are blocked. The
+      // app can use its scoped IndexedDB snapshot without caching authenticated
+      // HTML in the service worker.
       await offlinePage.goto("/children");
       await expect(offlinePage.getByText(CHILD_NAME)).toBeVisible();
-      await expect(offlinePage.getByTestId("offline-data-notice")).toContainText("Showing saved data");
+      await expect(offlinePage.getByTestId("offline-data-notice")).toContainText("The latest data couldn't be loaded");
       await offlinePage.goto("/classes");
       await expect(offlinePage.getByText("First Grade").first()).toBeVisible();
       await offlinePage.goto("/servants");
@@ -368,7 +371,7 @@ test.describe("PWA + Offline Attendance", () => {
       await expect(offlinePage.getByText("320").first()).toBeVisible();
       await offlinePage.goto("/follow-ups");
       await expect(offlinePage.getByText("Attendance follow-up")).toBeVisible();
-      expect(offlineDataApiCalls).toBe(0);
+      expect(offlineDataApiCalls).toBeGreaterThan(0);
 
       await restartedContext.setOffline(false);
       await offlinePage.goto("/children");
@@ -377,8 +380,6 @@ test.describe("PWA + Offline Attendance", () => {
         "The latest data couldn't be loaded",
       );
       expect(offlineDataApiCalls).toBeGreaterThan(0);
-      await restartedContext.setOffline(true);
-
       await offlinePage.evaluate(({ user, church }) => {
         localStorage.setItem("ss_user", JSON.stringify({ ...user, church }));
       }, { user: USER_B, church: CHURCH });
@@ -442,6 +443,14 @@ test.describe("PWA + Offline Attendance", () => {
       expect(
         (refreshedChildRow.data as { data: Array<Record<string, unknown>> }).data[0].name,
       ).toBe("Updated after reconnect");
+
+      await offlinePage.evaluate(async () => {
+        if ("serviceWorker" in navigator) await navigator.serviceWorker.ready;
+      });
+      await restartedContext.setOffline(true);
+      await offlinePage.goto("/children");
+      await expect(offlinePage.getByRole("heading", { name: "You are offline" })).toBeVisible();
+      await expect(offlinePage.getByText(CHILD_NAME)).toHaveCount(0);
     } finally {
       await firstContext?.close().catch(() => undefined);
       await restartedContext?.close().catch(() => undefined);
@@ -516,7 +525,7 @@ test.describe("PWA + Offline Attendance", () => {
     await expect(page.getByTestId("offline-data-notice")).toHaveCount(0);
   });
 
-  test("online load -> offline mark -> reload offline -> reconnect auto-sync -> idempotent", async ({
+  test("online load -> offline mark -> reconnect auto-sync -> idempotent", async ({
     page,
     context,
   }) => {
@@ -587,7 +596,7 @@ test.describe("PWA + Offline Attendance", () => {
     await context.addCookies([{ name: LOCALE_COOKIE, value: "en", url: BASE_URL }]);
     await seedPwaLocalAuth(page);
 
-    // 1. Load attendance page online so SW caches page & IDB caches classes/children
+    // 1. Load attendance page online so IDB caches classes/children
     await page.goto("/attendance");
     await expect(page.getByText(CHILDREN.data[0].name)).toBeVisible();
     await expect.poll(() => readOfflineStoreCount(page, "cached_children")).toBeGreaterThan(0);
@@ -619,17 +628,8 @@ test.describe("PWA + Offline Attendance", () => {
     await expect(page.getByText("Pending sync", { exact: true })).toBeVisible();
     await expect(page.getByTestId("online-status-bar")).toContainText("1 changes waiting to sync");
 
-    // 4. Reload while STILL OFFLINE — cached list + local pending status must survive!
-    await page.reload();
-    await expect(page.getByText(CHILDREN.data[0].name)).toBeVisible();
-    await expect(page.getByText("Pending sync", { exact: true })).toBeVisible();
-    await expect(
-      page
-        .getByRole("group", { name: `Attendance for ${CHILDREN.data[0].name}` })
-        .getByRole("button", { name: "Present" }),
-    ).toHaveAttribute("aria-pressed", "true");
-
-    // 5. Return online — automatic sync must trigger with a valid UUID operationId
+    // 4. Return online — the in-memory attendance page syncs its durable
+    // IndexedDB queue. Authenticated HTML itself is never served from cache.
     await context.setOffline(false);
 
     await expect.poll(() => syncCalls.length, { timeout: 10_000 }).toBe(1);

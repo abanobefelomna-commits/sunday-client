@@ -84,6 +84,7 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
 
   const { registerChurch } = await import('../../src/server/platform/churches.ts');
   const {
+    getChurchCodeForSuperAdmin,
     listChurchJoinCodes,
     revokeChurchJoinCode,
     rotateChurchJoinCode,
@@ -410,13 +411,16 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
       assert.notEqual(replacement, oldJoinCode.code);
 
       const listed = await listChurchJoinCodes();
-      const churchCode = listed.find((row) => row.churchId === result.churchId);
-      assert.equal(churchCode?.code, replacement);
+      const churchCode = listed.find((row) => row.churchId === result.churchId && row.purpose === 'join' && row.status === 'active');
+      assert.ok(churchCode?.codeId);
+      assert.equal(churchCode?.codePrefix, replacement.slice(0, 5));
+      assert.equal(Object.hasOwn(churchCode ?? {}, 'code'), false, 'list endpoint must not return plaintext codes');
       assert.equal(churchCode?.churchName, `Test Saint Mary ${slug}`);
+      assert.equal((await getChurchCodeForSuperAdmin(churchCode.codeId))?.code, replacement);
 
       assert.equal(await revokeChurchJoinCode(result.churchId, '127.0.0.1'), true);
       const afterRevoke = await listChurchJoinCodes();
-      assert.equal(afterRevoke.find((row) => row.churchId === result.churchId)?.code, null);
+      assert.equal(afterRevoke.find((row) => row.churchId === result.churchId && row.purpose === 'join')?.status, 'revoked');
       assert.equal(await revokeChurchJoinCode(result.churchId), false);
     });
 

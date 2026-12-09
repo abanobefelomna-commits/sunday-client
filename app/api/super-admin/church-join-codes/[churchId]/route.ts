@@ -2,8 +2,11 @@ import { NextResponse } from 'next/server';
 import { requireSuperAdmin, applySuperAdminRefreshCookies } from '@/src/server/super-admin/guard';
 import {
   type ChurchCodePurpose,
+  ActiveChurchCodeExistsError,
+  ChurchCodeIssueConflictError,
   ChurchCodeMigrationRequiredError,
   issueChurchInvitationCode,
+  issueChurchJoinCode,
   revokeChurchJoinCode,
   rotateChurchJoinCode,
 } from '@/src/server/super-admin/church-join-codes';
@@ -56,13 +59,6 @@ export async function PATCH(req: Request, context: RouteContext) {
   }
   const action = body.action;
   const purpose = isChurchCodePurpose(body.purpose) ? body.purpose : 'join';
-  if (action === 'issue' && purpose === 'join') {
-    return NextResponse.json(
-      { message: 'كود العضوية المشترك يُدار بالتدوير فقط', code: 'JOIN_CODE_ROTATE_ONLY' },
-      { status: 400, headers: { 'Cache-Control': 'no-store' } },
-    );
-  }
-
   const expiresInHours = body.expiresInHours === undefined
     ? purpose === 'join' ? 720 : 24
     : Number(body.expiresInHours);
@@ -75,10 +71,15 @@ export async function PATCH(req: Request, context: RouteContext) {
 
   try {
     const code = action === 'issue'
-      ? await issueChurchInvitationCode(churchId, getRequestIp(req), purpose as 'admin' | 'priest', {
-          expiresInHours,
-          createdBy: auth.user?.sub ?? null,
-        })
+      ? purpose === 'join'
+        ? await issueChurchJoinCode(churchId, {
+            expiresInHours,
+            createdBy: auth.user?.sub ?? null,
+          })
+        : await issueChurchInvitationCode(churchId, getRequestIp(req), purpose, {
+            expiresInHours,
+            createdBy: auth.user?.sub ?? null,
+          })
       : await rotateChurchJoinCode(churchId, getRequestIp(req), purpose, {
           expiresInHours,
           createdBy: auth.user?.sub ?? null,
@@ -97,9 +98,26 @@ export async function PATCH(req: Request, context: RouteContext) {
   } catch (error: unknown) {
     console.error('Rotate church code failed:', error instanceof Error ? error.name : 'UnknownError');
     if (error instanceof ChurchCodeMigrationRequiredError) {
+      const migrationName = error.migration === '008'
+        ? 'Migration 008 (expiry, use limits, and redemption audit)'
+        : error.migration === '009'
+          ? 'Migration 009 (multiple role invitations)'
+          : 'Migration 011 (reusable church membership codes)';
       return NextResponse.json(
-        { message: 'تحديث قاعدة بيانات المنصة مطلوب لتفعيل مدة الصلاحية وحد الاستخدام (Migration 008).', code: error.code },
+        { message: `Required platform schema is missing: ${migrationName}. Code visibility remains available.`, code: error.code, migration: error.migration },
         { status: 503, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+    if (error instanceof ActiveChurchCodeExistsError) {
+      return NextResponse.json(
+        { message: 'An active membership code already exists for this church.', code: error.code },
+        { status: 409, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+    if (error instanceof ChurchCodeIssueConflictError) {
+      return NextResponse.json(
+        { message: 'An active code of this role already exists. No existing code was changed.', code: error.code },
+        { status: 409, headers: { 'Cache-Control': 'no-store' } },
       );
     }
     return NextResponse.json(
@@ -147,6 +165,12 @@ export async function DELETE(req: Request, context: RouteContext) {
     );
   } catch (error: unknown) {
     console.error('Revoke church join code failed:', error instanceof Error ? error.name : 'UnknownError');
+    if (error instanceof ChurchCodeMigrationRequiredError) {
+      return NextResponse.json(
+        { message: 'Migration 008 is required before revoking church codes.', code: error.code, migration: error.migration },
+        { status: 503, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
     return NextResponse.json(
       { message: 'تعذر إلغاء الرمز', code: 'REVOKE_CHURCH_CODE_FAILED' },
       { status: 500, headers: { 'Cache-Control': 'no-store' } },

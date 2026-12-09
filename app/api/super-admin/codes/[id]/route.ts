@@ -60,7 +60,7 @@ export async function PATCH(req: Request, context: RouteContext) {
 
   try {
     if (body.action === 'rotate') {
-      const newCode = await rotateChurchCreationCode(id, ip);
+      const newCode = await rotateChurchCreationCode(id, ip, auth.user?.sub ?? null);
       if (!newCode) {
         return NextResponse.json(
           { message: 'الرمز المراد تدويره غير موجود', code: 'CODE_NOT_FOUND' },

@@ -361,8 +361,9 @@ function clearServiceWorkerCaches(): Promise<void> {
     );
   }
 
-  // Belt-and-suspenders: also delete cached HTML pages directly via Cache API
-  // in case the SW controller wasn't attached yet.
+  // Belt-and-suspenders: delete only this app's old page caches directly in
+  // case the SW controller wasn't attached yet. Current worker versions do
+  // not cache authenticated HTML, but this also cleans up legacy page caches.
   if ('caches' in window) {
     tasks.push(
       window.caches
