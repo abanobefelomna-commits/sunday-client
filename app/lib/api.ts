@@ -233,6 +233,13 @@ export interface ServantItem {
   classes?: ClassItem[];
   generalService?: boolean;
   createdAt?: string;
+  lastTransfer?: {
+    fromClassId: string;
+    fromClassName: string;
+    toClassId: string;
+    toClassName: string;
+    at: string;
+  } | null;
 }
 
 export interface AttendanceRecord {
@@ -1136,6 +1143,36 @@ export async function updateServant(
 
 export async function deleteServant(id: string): Promise<void> {
   return request(`/api/servants/${id}`, { method: 'DELETE' });
+}
+
+export type ServantMembershipAction =
+  | 'promote'
+  | 'cancel-promotion'
+  | 'transfer'
+  | 'cancel-transfer';
+
+export interface ServantMembershipResult {
+  success: boolean;
+  action: ServantMembershipAction;
+  classId?: string;
+  className?: string;
+  fromClassId?: string;
+  fromClassName?: string;
+  toClassId?: string;
+  toClassName?: string;
+  role?: string;
+}
+
+export async function updateServantMembership(
+  id: string,
+  action: ServantMembershipAction,
+  classId: string,
+  toClassId?: string,
+): Promise<ServantMembershipResult> {
+  return request(`/api/servants/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ action, classId, toClassId }),
+  });
 }
 
 export async function uploadServantAvatar(

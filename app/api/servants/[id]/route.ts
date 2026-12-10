@@ -25,11 +25,13 @@ import {
   normalizeServantRole,
   reconcileServantLeadership,
   servantRoleLabel,
+  type ServantAccessRecord,
 } from '@/src/server/servants';
 import { revokeAllUserRefreshTokens } from '@/src/server/auth';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { isUuid } from '@/src/server/validation';
 import { canManagePrivilegedServants } from '@/src/server/access';
+import type { AccessContext } from '@/src/server/middleware';
 import {
   isGeneralServiceGrade,
   membershipDelta,
@@ -58,6 +60,302 @@ function serviceSelectionMessage(error: ServiceSelectionError): { status: 400 | 
     default:
       return { status: 400, message: 'أحد أماكن الخدمة المختارة غير صالح' };
   }
+}
+
+const MEMBERSHIP_ACTIONS = new Set([
+  'promote',
+  'cancel-promotion',
+  'transfer',
+  'cancel-transfer',
+]);
+
+type ActionClass = { id: string; name: string; grade: string };
+
+async function loadActionClass(churchId: string, classId: string): Promise<ActionClass | null> {
+  return queryOne<ActionClass>(
+    `SELECT "id", "name", "grade"::text AS "grade"
+     FROM "classes"
+     WHERE "id" = $1 AND "churchId" = $2
+       AND "deletedAt" IS NULL AND "isActive" = true
+     LIMIT 1`,
+    [classId, churchId],
+  );
+}
+
+async function isClassMember(servantId: string, classId: string): Promise<boolean> {
+  const row = await queryOne<{ present: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM "servants_classes"
+       WHERE "servantsId" = $1 AND "classesId" = $2
+     ) AS "present"`,
+    [servantId, classId],
+  );
+  return row?.present === true;
+}
+
+async function isClassLeaderOf(servantId: string, classId: string): Promise<boolean> {
+  const row = await queryOne<{ present: boolean }>(
+    `SELECT EXISTS (
+       SELECT 1 FROM "class_leaders"
+       WHERE "servantsId" = $1 AND "classId" = $2
+     ) AS "present"`,
+    [servantId, classId],
+  );
+  return row?.present === true;
+}
+
+/**
+ * Promotion, transfer, and their cancellations are church-wide membership
+ * operations. They are deliberately limited to administrators and priests (the
+ * same authority that manages privileged servants); class leaders and ordinary
+ * servants never reach this branch even if they can edit a servant profile.
+ */
+async function handleMembershipAction(
+  req: Request,
+  access: AccessContext,
+  servantId: string,
+  record: ServantAccessRecord,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const action = String(body.action || '');
+  if (!MEMBERSHIP_ACTIONS.has(action)) return badRequest('الإجراء غير صالح');
+  if (!canManagePrivilegedServants(access)) {
+    return forbidden('هذا الإجراء متاح للمسؤول والكاهن فقط');
+  }
+  if (record.userId && record.userId === access.userId) {
+    return forbidden('لا يمكنك تغيير صفتك القيادية بنفسك');
+  }
+  if (isPrivilegedServantRole(record.role)) {
+    return forbidden('لا يمكن تعديل المسؤول أو الأب الكاهن بهذا الإجراء');
+  }
+  if (record.userId) {
+    const linked = await queryOne<{ role: string }>(
+      `SELECT "role" FROM "users" WHERE "id" = $1 LIMIT 1`,
+      [record.userId],
+    );
+    if (linked && (linked.role === 'admin' || linked.role === 'priest')) {
+      return forbidden('لا يمكن تعديل حساب المسؤول أو الأب الكاهن بهذا الإجراء');
+    }
+  }
+
+  const { churchId } = requireTenantContext();
+  const isTransferAction = action === 'transfer' || action === 'cancel-transfer';
+  const classId = typeof body.classId === 'string' ? body.classId.trim() : '';
+  const toClassId = typeof body.toClassId === 'string' ? body.toClassId.trim() : '';
+  if (!isUuid(classId)) return badRequest('معرّف الفصل غير صالح');
+  if (isTransferAction && !isUuid(toClassId)) return badRequest('معرّف الفصل الجديد غير صالح');
+  if (isTransferAction && classId === toClassId) {
+    return badRequest('اختر فصلًا مختلفًا عن الفصل الحالي');
+  }
+
+  const actionClass = await loadActionClass(churchId, classId);
+  if (!actionClass) return notFound('الفصل غير موجود');
+  const targetClass = isTransferAction ? await loadActionClass(churchId, toClassId) : null;
+  if (isTransferAction && !targetClass) return notFound('الفصل الجديد غير موجود');
+
+  if (action === 'promote') {
+    if (actionClass.grade === 'general') {
+      return badRequest('لا يمكن ترقية خادم الفقرة العامة إلى قائد فصل');
+    }
+    if (!(await isClassMember(servantId, classId))) {
+      return badRequest('الخادم ليس عضوًا في هذا الفصل');
+    }
+    if (await isClassLeaderOf(servantId, classId)) {
+      return badRequest('الخادم قائد لهذا الفصل بالفعل');
+    }
+
+    const assigned = await queryOne<{ classId: string; servantId: string }>(
+      `WITH assigned AS (
+         INSERT INTO "class_leaders" ("classId", "servantsId", "assignedBy")
+         VALUES ($1, $2, $3)
+         ON CONFLICT ("classId", "servantsId") DO NOTHING
+         RETURNING "classId", "servantsId"
+       ),
+       primary_leader AS (
+         UPDATE "classes" c
+         SET "leadServantId" = assigned."servantsId", "updatedAt" = now()
+         FROM assigned
+         WHERE c."id" = assigned."classId" AND c."leadServantId" IS NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM "classes" existing
+             WHERE existing."leadServantId" = assigned."servantsId"
+               AND existing."id" <> c."id"
+           )
+         RETURNING c."id"
+       )
+       SELECT "classId", "servantsId" AS "servantId" FROM assigned`,
+      [classId, servantId, access.userId],
+    );
+    if (!assigned) return notFound('تعذر تعيين قائد الفصل');
+
+    await query(
+      `UPDATE "servants" SET "role" = 'قائد فصل', "updatedAt" = now() WHERE "id" = $1`,
+      [servantId],
+    );
+    await recordAudit({
+      actorId: access.userId,
+      action: 'servant.promoted',
+      entityType: 'servant_class_membership',
+      entityId: servantId,
+      before: { classId, className: actionClass.name, isLeader: false },
+      after: { classId, className: actionClass.name, isLeader: true },
+      ip: requestIp(req),
+    });
+    return jsonResponse({
+      success: true,
+      action,
+      classId,
+      className: actionClass.name,
+      role: 'قائد فصل',
+    });
+  }
+
+  if (action === 'cancel-promotion') {
+    const removed = await queryOne<{ classId: string; servantId: string }>(
+      `WITH removed AS (
+         DELETE FROM "class_leaders"
+         WHERE "classId" = $1 AND "servantsId" = $2
+         RETURNING "classId", "servantsId"
+       ),
+       primary_leader AS (
+         UPDATE "classes" c
+         SET "leadServantId" = NULL, "updatedAt" = now()
+         FROM removed
+         WHERE c."id" = removed."classId" AND c."leadServantId" = removed."servantsId"
+         RETURNING c."id"
+       )
+       SELECT "classId", "servantsId" AS "servantId" FROM removed`,
+      [classId, servantId],
+    );
+    if (!removed) return notFound('الخادم ليس قائدًا لهذا الفصل');
+
+    const remaining = await queryOne<{ count: number }>(
+      `SELECT COUNT(*)::int AS count FROM "class_leaders" WHERE "servantsId" = $1`,
+      [servantId],
+    );
+    let nextRole = record.role;
+    if ((remaining?.count ?? 0) === 0 && normalizeServantRole(record.role) === 'class_leader') {
+      await query(
+        `UPDATE "servants" SET "role" = 'خادم', "updatedAt" = now() WHERE "id" = $1`,
+        [servantId],
+      );
+      nextRole = 'خادم';
+    }
+
+    await recordAudit({
+      actorId: access.userId,
+      action: 'servant.promotion_cancelled',
+      entityType: 'servant_class_membership',
+      entityId: servantId,
+      before: { classId, className: actionClass.name, isLeader: true },
+      after: { classId, className: actionClass.name, isLeader: false },
+      ip: requestIp(req),
+    });
+    return jsonResponse({
+      success: true,
+      action,
+      classId,
+      className: actionClass.name,
+      role: nextRole,
+    });
+  }
+
+  if (action === 'transfer') {
+    if (!(await isClassMember(servantId, classId))) {
+      return notFound('الخادم ليس عضوًا في الفصل الحالي');
+    }
+    if (await isClassLeaderOf(servantId, classId)) {
+      return badRequest('ألغِ ترقية الخادم قبل نقله إلى فصل آخر');
+    }
+    if (await isClassMember(servantId, toClassId)) {
+      return badRequest('الخادم عضو في الفصل المطلوب بالفعل');
+    }
+
+    await transaction([
+      {
+        text: `DELETE FROM "servants_classes" WHERE "servantsId" = $1 AND "classesId" = $2`,
+        params: [servantId, classId],
+      },
+      {
+        text: `INSERT INTO "servants_classes" ("servantsId", "classesId")
+               VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+        params: [servantId, toClassId],
+      },
+    ]);
+
+    await recordAudit({
+      actorId: access.userId,
+      action: 'servant.transferred',
+      entityType: 'servant_class_membership',
+      entityId: servantId,
+      before: { classId, className: actionClass.name },
+      after: { classId: toClassId, className: targetClass?.name ?? null },
+      ip: requestIp(req),
+    });
+    return jsonResponse({
+      success: true,
+      action,
+      fromClassId: classId,
+      fromClassName: actionClass.name,
+      toClassId,
+      toClassName: targetClass?.name ?? null,
+    });
+  }
+
+  // cancel-transfer: `classId` is the class the servant was moved to and
+  // `toClassId` is the class they should return to.
+  if (!(await isClassMember(servantId, classId))) {
+    return notFound('الخادم ليس عضوًا في الفصل الحالي');
+  }
+  if (await isClassLeaderOf(servantId, classId)) {
+    return badRequest('ألغِ الترقية قبل إلغاء النقل');
+  }
+  if (await isClassMember(servantId, toClassId)) {
+    return badRequest('الخادم عضو في الفصل الأصلي بالفعل');
+  }
+
+  const previousTransfer = await queryOne<{ id: string }>(
+    `SELECT "id" FROM "audit_logs"
+     WHERE "entityType" = 'servant_class_membership'
+       AND "action" = 'servant.transferred'
+       AND "entityId" = $1
+       AND ("before"->>'classId') = $2
+       AND ("after"->>'classId') = $3
+     ORDER BY "createdAt" DESC
+     LIMIT 1`,
+    [servantId, toClassId, classId],
+  );
+  if (!previousTransfer) return notFound('لا يوجد نقل سابق لهذا الخادم يمكن إلغاؤه');
+
+  await transaction([
+    {
+      text: `DELETE FROM "servants_classes" WHERE "servantsId" = $1 AND "classesId" = $2`,
+      params: [servantId, classId],
+    },
+    {
+      text: `INSERT INTO "servants_classes" ("servantsId", "classesId")
+             VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+      params: [servantId, toClassId],
+    },
+  ]);
+
+  await recordAudit({
+    actorId: access.userId,
+    action: 'servant.transfer_cancelled',
+    entityType: 'servant_class_membership',
+    entityId: servantId,
+    before: { classId, className: actionClass.name },
+    after: { classId: toClassId, className: targetClass?.name ?? null },
+    ip: requestIp(req),
+  });
+  return jsonResponse({
+    success: true,
+    action,
+    fromClassId: classId,
+    fromClassName: actionClass.name,
+    toClassId,
+    toClassName: targetClass?.name ?? null,
+  });
 }
 
 async function GETHandler(
@@ -141,6 +439,16 @@ async function PATCHHandler(
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') return badRequest('بيانات غير صالحة');
+    const action = (body as Record<string, unknown>).action;
+    if (typeof action === 'string' && MEMBERSHIP_ACTIONS.has(action)) {
+      return handleMembershipAction(
+        req,
+        access,
+        id,
+        record,
+        body as Record<string, unknown>,
+      );
+    }
     const { name, phone, email, role, classIds, generalService } = body as Record<string, unknown>;
 
     let canonicalRole: string | null = null;

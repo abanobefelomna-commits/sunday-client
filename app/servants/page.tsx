@@ -7,7 +7,7 @@ import BottomNav from "../components/BottomNav";
 import OfflineDataNotice from "../components/OfflineDataNotice";
 import { Modal, PageHeader } from "../components/ui";
 import { toast } from "sonner";
-import { CalendarPlus, CalendarCheck, Pencil, Plus, Search, Sparkles, Trash2 } from "lucide-react";
+import { CalendarPlus, CalendarCheck, MoreVertical, Pencil, Plus, Search, Sparkles, Trash2 } from "lucide-react";
 import { ServicePlacesSelector } from "../components/ServicePlacesSelector";
 import ChurchMembershipTools from "./church-membership-tools";
 import {
@@ -25,6 +25,7 @@ import {
   getChildren,
   bookServantVisitation,
   isClassLeaderUser,
+  updateServantMembership,
   type AuthUser,
   type ClassItem,
   type ServantItem,
@@ -55,7 +56,7 @@ const SERVICE_ROLES = [
 const ROLE_KEYS: Record<string, string> = SERVICE_ROLE_KEYS;
 
 type MemberClassAction = {
-  kind: "promote" | "demote" | "transfer" | "remove-assignment";
+  kind: "promote" | "cancel-promotion" | "transfer" | "cancel-transfer";
   servantId: string;
   memberName: string;
   classId: string;
@@ -67,7 +68,7 @@ type MemberClassAction = {
 };
 
 export default function ServantsPage() {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [filterClassId, setFilterClassId] = useState("");
@@ -99,10 +100,12 @@ export default function ServantsPage() {
   const [bookingDate, setBookingDate] = useState("");
   const [bookingSaving, setBookingSaving] = useState(false);
 
-  // Promotion / demotion / class transfer confirmation dialog.
+  // Promotion / promotion cancellation / class transfer confirmation dialog.
   const [memberAction, setMemberAction] = useState<MemberClassAction | null>(null);
   const [memberActionSaving, setMemberActionSaving] = useState(false);
   const [transferTargetClassId, setTransferTargetClassId] = useState("");
+  const [memberMenuId, setMemberMenuId] = useState<string | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -123,6 +126,12 @@ export default function ServantsPage() {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [search]);
+
+  useEffect(() => () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+    }
+  }, []);
 
   const servantsQuery = useCachedQuery<{ data: ServantItem[]; total: number }>({
     type: "servants",
@@ -211,7 +220,17 @@ export default function ServantsPage() {
     kind: MemberClassAction["kind"],
   ) => {
     const alternatives = visibleClasses.filter((item) => item.id !== memberClass.id);
-    setTransferTargetClassId(alternatives[0]?.id ?? "");
+    let toClassId: string | undefined;
+    let toClassName: string | undefined;
+    if (kind === "transfer") {
+      toClassId = alternatives[0]?.id;
+      toClassName = alternatives[0]?.name;
+    } else if (kind === "cancel-transfer") {
+      toClassId = servant.lastTransfer?.fromClassId;
+      toClassName = servant.lastTransfer?.fromClassName;
+    }
+    setTransferTargetClassId(toClassId ?? "");
+    setMemberMenuId(null);
     setMemberAction({
       kind,
       servantId: servant.id,
@@ -222,9 +241,40 @@ export default function ServantsPage() {
       otherClassNames: (servant.classes || [])
         .filter((assignedClass) => assignedClass.id !== memberClass.id)
         .map((assignedClass) => assignedClass.name),
-      toClassId: kind === "transfer" ? alternatives[0]?.id : undefined,
-      toClassName: kind === "transfer" ? alternatives[0]?.name : undefined,
+      toClassId,
+      toClassName,
     });
+  };
+
+  const canUseMemberActions = (servant: ServantItem) =>
+    isAdminOrPriest &&
+    servant.id !== currentUser?.servantId &&
+    !["مسؤول", "أب كاهن"].includes(servant.role) &&
+    ((servant.classes?.length ?? 0) > 0 || Boolean(servant.lastTransfer));
+
+  const cancelLongPress = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const handleCardLongPressStart = (servant: ServantItem, event: React.PointerEvent) => {
+    if (!canUseMemberActions(servant)) return;
+    const target = event.target as HTMLElement;
+    if (target.closest("a,button,select,input,textarea,summary")) return;
+    cancelLongPress();
+    longPressTimerRef.current = window.setTimeout(() => {
+      setMemberMenuId(servant.id);
+      longPressTimerRef.current = null;
+    }, 500);
+  };
+
+  const handleCardDoubleClick = (servant: ServantItem, event: React.MouseEvent) => {
+    if (!canUseMemberActions(servant)) return;
+    const target = event.target as HTMLElement;
+    if (target.closest("a,button,select,input,textarea,summary")) return;
+    setMemberMenuId(servant.id);
   };
 
   const closeMemberAction = () => {
@@ -242,37 +292,27 @@ export default function ServantsPage() {
       }
       toClassId = transferTargetClassId;
     }
+    if (memberAction.kind === "cancel-transfer" && !toClassId) {
+      toast.error("لا يوجد فصل أصلي يمكن العودة إليه");
+      return;
+    }
     setMemberActionSaving(true);
     try {
-      const payload =
-        memberAction.kind === "transfer"
-          ? {
-              action: "transfer",
-              servantId: memberAction.servantId,
-              fromClassId: memberAction.classId,
-              toClassId,
-            }
-          : {
-              action: memberAction.kind,
-              servantId: memberAction.servantId,
-              classId: memberAction.classId,
-            };
-      const response = await fetch("/api/class-leader-requests", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const result = await response.json() as { message?: string; toClassName?: string };
-      if (!response.ok) throw new Error(result.message || "تعذر تنفيذ الإجراء");
+      const result = await updateServantMembership(
+        memberAction.servantId,
+        memberAction.kind,
+        memberAction.classId,
+        toClassId,
+      );
       await refreshServants();
       toast.success(
-        memberAction.kind === "remove-assignment"
-          ? (locale === "en" ? "Class assignment removed." : "تمت إزالة تعيين الفصل.")
-          : memberAction.kind === "transfer"
-          ? `تم نقل ${memberAction.memberName} إلى ${result.toClassName || "الفصل الجديد"}.`
-          : memberAction.kind === "promote"
-            ? "تم تعيين قائد الفصل."
-            : "تمت إزالة صفة قائد الفصل.",
+        memberAction.kind === "promote"
+          ? `تمت ترقية ${memberAction.memberName} إلى قائد فصل.`
+          : memberAction.kind === "cancel-promotion"
+            ? `تم إلغاء ترقية ${memberAction.memberName}.`
+            : memberAction.kind === "transfer"
+              ? `تم نقل ${memberAction.memberName} إلى ${result.toClassName || "الفصل الجديد"}.`
+              : `تم إلغاء نقل ${memberAction.memberName} وإعادته إلى ${result.toClassName || "فصله الأصلي"}.`,
       );
       setMemberAction(null);
     } catch (error) {
@@ -541,6 +581,11 @@ export default function ServantsPage() {
                           ? "border-2 border-violet-400 bg-violet-50/70 dark:bg-violet-950/20 shadow-lg"
                           : ""
                   }`}
+                  onDoubleClick={(event) => handleCardDoubleClick(s, event)}
+                  onPointerDown={(event) => handleCardLongPressStart(s, event)}
+                  onPointerUp={cancelLongPress}
+                  onPointerLeave={cancelLongPress}
+                  onPointerCancel={cancelLongPress}
                 >
                   {hasAvatar ? (
                     <img
@@ -653,70 +698,81 @@ export default function ServantsPage() {
                         <Pencil className="h-4 w-4" aria-hidden="true" />
                       </button>
                     )}
-                    {isAdminOrPriest && s.id !== currentUser?.servantId && !["مسؤول", "أب كاهن"].includes(s.role) && s.classes?.length ? (
-                      <details className="relative">
-                        <summary
-                          className="ib cursor-pointer list-none text-lg font-black"
+                    {canUseMemberActions(s) ? (
+                      <div className="relative">
+                        <button
+                          type="button"
+                          className="ib text-lg font-black"
+                          onClick={() =>
+                            setMemberMenuId(memberMenuId === s.id ? null : s.id)
+                          }
                           aria-label={`إجراءات ${s.name}`}
+                          aria-expanded={memberMenuId === s.id}
                           title="إجراءات عضوية الفصول"
                         >
-                          ⋮
-                        </summary>
-                        <div className="absolute end-0 z-20 mt-2 min-w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
-                          {s.classes.map((memberClass) => {
-                            const isClassLeader = memberClass.isClassLeader === true;
-                            return (
-                              <div
-                                key={memberClass.id}
-                                className="border-b border-slate-100 py-1 last:border-b-0 dark:border-slate-800"
+                          <MoreVertical className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        {memberMenuId === s.id ? (
+                          <div className="absolute end-0 z-20 mt-2 min-w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-xl dark:border-slate-700 dark:bg-slate-900">
+                            {(s.classes ?? []).map((memberClass) => {
+                              const isClassLeader = memberClass.isClassLeader === true;
+                              return (
+                                <div
+                                  key={memberClass.id}
+                                  className="border-b border-slate-100 py-1 last:border-b-0 dark:border-slate-800"
+                                >
+                                  <p className="px-3 py-1 text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                                    {memberClass.name} — {isClassLeader ? "قائد فصل" : "خادم"}
+                                  </p>
+                                  {memberClass.grade !== "general" ? (
+                                    <button
+                                      type="button"
+                                      className="block w-full rounded-lg px-3 py-2 text-start text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      onClick={() =>
+                                        openMemberAction(
+                                          s,
+                                          memberClass,
+                                          isClassLeader ? "cancel-promotion" : "promote",
+                                        )
+                                      }
+                                    >
+                                      {isClassLeader ? "إلغاء الترقية" : "ترقيته لقائد فصل"}
+                                    </button>
+                                  ) : null}
+                                  {!isClassLeader ? (
+                                    <button
+                                      type="button"
+                                      className="block w-full rounded-lg px-3 py-2 text-start text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+                                      onClick={() => openMemberAction(s, memberClass, "transfer")}
+                                    >
+                                      نقله لفصل
+                                    </button>
+                                  ) : null}
+                                </div>
+                              );
+                            })}
+                            {s.lastTransfer ? (
+                              <button
+                                type="button"
+                                className="mt-1 block w-full rounded-lg px-3 py-2 text-start text-xs font-semibold text-amber-700 hover:bg-amber-50 dark:text-amber-300 dark:hover:bg-amber-950/40"
+                                onClick={() =>
+                                  openMemberAction(
+                                    s,
+                                    {
+                                      id: s.lastTransfer!.toClassId,
+                                      name: s.lastTransfer!.toClassName,
+                                      isClassLeader: false,
+                                    },
+                                    "cancel-transfer",
+                                  )
+                                }
                               >
-                                <p className="px-3 py-1 text-[11px] font-bold text-slate-500 dark:text-slate-400">
-                                  {memberClass.name} — {isClassLeader ? "قائد فصل" : "خادم"}
-                                </p>
-                                {memberClass.grade !== "general" ? (
-                                  <button
-                                    type="button"
-                                    className="block w-full rounded-lg px-3 py-2 text-start text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                                    onClick={(event) => {
-                                      const menu = event.currentTarget.closest("details");
-                                      if (menu instanceof HTMLDetailsElement) menu.open = false;
-                                      openMemberAction(s, memberClass, isClassLeader ? "demote" : "promote");
-                                    }}
-                                  >
-                                    {isClassLeader ? "إلغاء صفة قائد الفصل" : "ترقية إلى قائد فصل"}
-                                  </button>
-                                ) : null}
-                                {!isClassLeader ? (
-                                  <button
-                                    type="button"
-                                    className="block w-full rounded-lg px-3 py-2 text-start text-xs font-semibold text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950/40"
-                                    onClick={(event) => {
-                                      const menu = event.currentTarget.closest("details");
-                                      if (menu instanceof HTMLDetailsElement) menu.open = false;
-                                      openMemberAction(s, memberClass, "remove-assignment");
-                                    }}
-                                  >
-                                    {locale === "en" ? "Remove from this class" : "إزالة من هذا الفصل"}
-                                  </button>
-                                ) : null}
-                                {!isClassLeader && visibleClasses.length > 1 ? (
-                                  <button
-                                    type="button"
-                                    className="block w-full rounded-lg px-3 py-2 text-start text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
-                                    onClick={(event) => {
-                                      const menu = event.currentTarget.closest("details");
-                                      if (menu instanceof HTMLDetailsElement) menu.open = false;
-                                      openMemberAction(s, memberClass, "transfer");
-                                    }}
-                                  >
-                                    نقل إلى فصل آخر
-                                  </button>
-                                ) : null}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </details>
+                                إلغاء النقل
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
                     ) : null}
                     {canManageRecord && (
                       <button
@@ -918,17 +974,17 @@ export default function ServantsPage() {
         </Modal>
       )}
 
-      {/* Promotion / demotion / class transfer confirmation */}
+      {/* Promotion / cancellation / class transfer confirmation */}
       {memberAction && (
         <Modal
           title={
-            memberAction.kind === "remove-assignment"
-              ? (locale === "en" ? "Remove class assignment" : "إزالة تعيين الفصل")
-              : memberAction.kind === "transfer"
-              ? "نقل عضو إلى فصل آخر"
-              : memberAction.kind === "promote"
-                ? "ترقية إلى قائد فصل"
-                : "إلغاء صفة قائد الفصل"
+            memberAction.kind === "promote"
+              ? "ترقية إلى قائد فصل"
+              : memberAction.kind === "cancel-promotion"
+                ? "إلغاء ترقية قائد الفصل"
+                : memberAction.kind === "transfer"
+                  ? "نقل خادم إلى فصل آخر"
+                  : "إلغاء نقل الخادم"
           }
           subtitle="راجع التفاصيل قبل المتابعة"
           onClose={closeMemberAction}
@@ -950,13 +1006,7 @@ export default function ServantsPage() {
               <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-2 dark:border-slate-700">
                 <dt className="text-slate-500 dark:text-slate-400">الدور المقترح</dt>
                 <dd className="font-bold text-indigo-700 dark:text-indigo-300">
-                  {memberAction.kind === "promote"
-                    ? "قائد فصل"
-                    : memberAction.kind === "demote"
-                      ? "خادم"
-                      : memberAction.isLeader
-                        ? "قائد فصل"
-                        : "خادم"}
+                  {memberAction.kind === "promote" ? "قائد فصل" : "خادم"}
                 </dd>
               </div>
               {memberAction.kind === "transfer" ? (
@@ -980,16 +1030,25 @@ export default function ServantsPage() {
                 </div>
               ) : (
                 <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-2 dark:border-slate-700">
-                  <dt className="text-slate-500 dark:text-slate-400">الفصل</dt>
-                  <dd className="font-semibold">{memberAction.className}</dd>
+                  <dt className="text-slate-500 dark:text-slate-400">
+                    {memberAction.kind === "cancel-transfer" ? "العودة إلى" : "الفصل"}
+                  </dt>
+                  <dd className="font-semibold">
+                    {memberAction.kind === "cancel-transfer"
+                      ? memberAction.toClassName || "الفصل الأصلي"
+                      : memberAction.className}
+                  </dd>
                 </div>
               )}
             </dl>
-            {memberAction.kind === "remove-assignment" ? (
-              <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900 dark:border-red-900 dark:bg-red-950/30 dark:text-red-100">
-                {locale === "en"
-                  ? `Remove ${memberAction.memberName} from ${memberAction.className}. Remaining assignments: ${memberAction.otherClassNames.join(", ") || "none"}. Attendance and follow-up history remain.`
-                  : `إزالة ${memberAction.memberName} من ${memberAction.className}. التعيينات المتبقية: ${memberAction.otherClassNames.join("، ") || "لا يوجد"}. سيظل سجل الحضور والمتابعة محفوظاً.`}
+            {memberAction.kind === "cancel-promotion" ? (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+                ستُزال صفة قائد الفصل من {memberAction.memberName} فورًا، ولن يتمكن من إدارة بيانات الفصل بعد التأكيد.
+              </p>
+            ) : null}
+            {memberAction.kind === "cancel-transfer" ? (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-100">
+                سيعود {memberAction.memberName} إلى {memberAction.toClassName || "فصله الأصلي"} فورًا، وسيُحدَّث نطاق وصوله بعد التأكيد.
               </p>
             ) : null}
             <div className="flex gap-3">

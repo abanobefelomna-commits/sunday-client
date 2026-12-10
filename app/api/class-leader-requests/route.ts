@@ -14,6 +14,11 @@ import {
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { isUuid } from '@/src/server/validation';
 import { requireSameOrigin } from '@/src/server/security';
+import {
+  CLASS_MEMBERSHIP_REQUEST_NOTE,
+  classRequestKind,
+  type ClassRequestKind,
+} from '@/src/server/class-requests';
 
 function canManageMembership(access: { role: string; servantRole: string | null }): boolean {
   return (
@@ -40,9 +45,10 @@ async function GETHandler(req: Request) {
       classId: string;
       className: string;
       requestedAt: Date;
+      decisionNote: string | null;
     }>(
       `SELECT r."id", r."userId", u."name" AS "memberName", r."servantId",
-              r."classId", c."name" AS "className", r."requestedAt"
+              r."classId", c."name" AS "className", r."requestedAt", r."decisionNote"
        FROM "class_leadership_requests" r
        JOIN "users" u ON u."id" = r."userId"
        JOIN "servants" s ON s."id" = r."servantId"
@@ -52,7 +58,12 @@ async function GETHandler(req: Request) {
        ORDER BY r."requestedAt" ASC`,
       [churchId],
     );
-    return jsonResponse({ data: requests });
+    return jsonResponse({
+      data: requests.map(({ decisionNote, ...request }) => ({
+        ...request,
+        kind: classRequestKind(decisionNote),
+      })),
+    });
   } catch (error) {
     console.error('List class leadership requests failed:', error);
     return serverError('تعذر جلب طلبات قيادة الفصول');
@@ -76,6 +87,25 @@ async function POSTHandler(req: Request) {
 
     if (action === 'approve' || action === 'reject') {
       if (!isUuid(body.requestId)) return badRequest('معرّف الطلب غير صالح');
+
+      const candidate = await queryOne<{
+        id: string;
+        userId: string;
+        servantId: string;
+        classId: string;
+        decisionNote: string | null;
+      }>(
+        `SELECT r."id", r."userId", r."servantId", r."classId", r."decisionNote"
+         FROM "class_leadership_requests" r
+         JOIN "classes" c ON c."id" = r."classId"
+         WHERE r."id" = $1 AND r."status" = 'pending'
+           AND c."churchId" = $2 AND c."deletedAt" IS NULL
+         LIMIT 1`,
+        [body.requestId, churchId],
+      );
+      if (!candidate) return notFound('الطلب غير موجود أو تمت مراجعته مسبقًا');
+      const kind = classRequestKind(candidate.decisionNote);
+
       if (action === 'reject') {
         const request = await queryOne<{ id: string; userId: string; classId: string }>(
           `UPDATE "class_leadership_requests" r
@@ -87,17 +117,69 @@ async function POSTHandler(req: Request) {
           [body.requestId, churchId, access.userId],
         );
         if (!request) return notFound('الطلب غير موجود أو تمت مراجعته مسبقًا');
-        await notifyApplicant(request.userId, request.id, request.id, false);
+        await notifyApplicant(request.userId, request.id, request.id, false, kind);
         await recordAudit({
           actorId: access.userId,
           action: 'class_leadership_request.rejected',
           entityType: 'class_leadership_request',
           entityId: request.id,
-          before: { status: 'pending', classId: request.classId },
-          after: { status: 'rejected', classId: request.classId },
+          before: { status: 'pending', classId: request.classId, kind },
+          after: { status: 'rejected', classId: request.classId, kind },
           ip: requestIp(req),
         });
-        return jsonResponse({ success: true, status: 'rejected' });
+        return jsonResponse({ success: true, status: 'rejected', kind });
+      }
+
+      if (kind === 'membership') {
+        // Approving a membership request grants the class membership only. It
+        // never adds the servant to `class_leaders` or fills `leadServantId`.
+        const request = await queryOne<{
+          id: string;
+          userId: string;
+          servantId: string;
+          classId: string;
+        }>(
+          `WITH candidate AS MATERIALIZED (
+             SELECT r."id", r."userId", r."servantId", r."classId"
+             FROM "class_leadership_requests" r
+             JOIN "classes" c ON c."id" = r."classId"
+             JOIN "servants" s ON s."id" = r."servantId"
+             JOIN "users" u ON u."id" = r."userId"
+             WHERE r."id" = $1 AND r."status" = 'pending'
+               AND r."decisionNote" = $4
+               AND c."churchId" = $2 AND c."deletedAt" IS NULL AND c."isActive" = true
+               AND u."role" = 'servant' AND u."isActive" = true
+               AND s."role" NOT IN ('مسؤول', 'أب كاهن')
+             FOR UPDATE OF r, c, s
+           ),
+           membership AS (
+             INSERT INTO "servants_classes" ("servantsId", "classesId")
+             SELECT "servantId", "classId" FROM candidate
+             ON CONFLICT DO NOTHING
+             RETURNING "servantsId"
+           ),
+           completed AS (
+             UPDATE "class_leadership_requests" r
+             SET "status" = 'approved', "reviewedAt" = now(), "reviewedBy" = $3
+             FROM candidate
+             WHERE r."id" = candidate."id"
+             RETURNING r."id", r."userId", r."servantId", r."classId"
+           )
+           SELECT "id", "userId", "servantId", "classId" FROM completed`,
+          [body.requestId, churchId, access.userId, CLASS_MEMBERSHIP_REQUEST_NOTE],
+        );
+        if (!request) return notFound('الطلب غير موجود أو تعذر اعتماد الفصل');
+        await notifyApplicant(request.userId, request.id, request.id, true, kind);
+        await recordAudit({
+          actorId: access.userId,
+          action: 'class_membership_request.approved',
+          entityType: 'class_leadership_request',
+          entityId: request.id,
+          before: { status: 'pending', classId: request.classId, kind },
+          after: { status: 'approved', classId: request.classId, servantId: request.servantId, kind },
+          ip: requestIp(req),
+        });
+        return jsonResponse({ success: true, status: 'approved', classId: request.classId, kind });
       }
 
       const request = await queryOne<{ id: string; userId: string; servantId: string; classId: string }>(
@@ -108,6 +190,7 @@ async function POSTHandler(req: Request) {
            JOIN "servants" s ON s."id" = r."servantId"
            JOIN "users" u ON u."id" = r."userId"
            WHERE r."id" = $1 AND r."status" = 'pending'
+             AND COALESCE(r."decisionNote", '') <> $4
              AND c."churchId" = $2 AND c."deletedAt" IS NULL AND c."isActive" = true AND c."grade"::text <> 'general'
              AND u."role" = 'servant' AND u."isActive" = true
              AND s."role" NOT IN ('مسؤول', 'أب كاهن')
@@ -146,20 +229,20 @@ async function POSTHandler(req: Request) {
            RETURNING r."id", r."userId", r."servantId", r."classId"
          )
          SELECT "id", "userId", "servantId", "classId" FROM completed`,
-        [body.requestId, churchId, access.userId],
+        [body.requestId, churchId, access.userId, CLASS_MEMBERSHIP_REQUEST_NOTE],
       );
       if (!request) return notFound('الطلب غير موجود أو تعذر اعتماد الفصل');
-      await notifyApplicant(request.userId, request.id, request.id, true);
+      await notifyApplicant(request.userId, request.id, request.id, true, kind);
       await recordAudit({
         actorId: access.userId,
         action: 'class_leadership_request.approved',
         entityType: 'class_leadership_request',
         entityId: request.id,
-        before: { status: 'pending', classId: request.classId },
-        after: { status: 'approved', classId: request.classId, servantId: request.servantId },
+        before: { status: 'pending', classId: request.classId, kind },
+        after: { status: 'approved', classId: request.classId, servantId: request.servantId, kind },
         ip: requestIp(req),
       });
-      return jsonResponse({ success: true, status: 'approved', classId: request.classId });
+      return jsonResponse({ success: true, status: 'approved', classId: request.classId, kind });
     }
 
     if (action === 'promote' || action === 'demote') {
@@ -436,8 +519,24 @@ async function notifyApplicant(
   entityId: string | null,
   dedupeId: string,
   approved: boolean,
+  kind: ClassRequestKind = 'leadership',
 ): Promise<void> {
   try {
+    const isMembership = kind === 'membership';
+    const title = approved
+      ? isMembership
+        ? 'تم اعتماد طلب الانضمام إلى الفصل'
+        : 'تم اعتماد طلب قيادة الفصل'
+      : isMembership
+        ? 'تم تحديث طلب الانضمام إلى الفصل'
+        : 'تم تحديث طلب قيادة الفصل';
+    const body = approved
+      ? isMembership
+        ? 'تم اعتماد طلبك وأصبحت عضوًا في الفصل المحدد.'
+        : 'تم اعتماد طلبك وأصبحت قائدًا للفصل المحدد.'
+      : isMembership
+        ? 'لم تتم الموافقة على طلب الانضمام إلى الفصل.'
+        : 'لم تتم الموافقة على طلب قيادة الفصل.';
     await query(
       `INSERT INTO "notifications"
          ("id", "userId", "type", "title", "body", "entityType", "entityId", "dedupeKey", "createdAt")
@@ -446,16 +545,14 @@ async function notifyApplicant(
        ON CONFLICT ("userId", "dedupeKey") WHERE "dedupeKey" IS NOT NULL DO NOTHING`,
       [
         userId,
-        approved ? 'تم اعتماد طلب قيادة الفصل' : 'تم تحديث طلب قيادة الفصل',
-        approved
-          ? 'تم اعتماد طلبك وأصبحت قائدًا للفصل المحدد.'
-          : 'لم تتم الموافقة على طلب قيادة الفصل.',
+        title,
+        body,
         entityId,
-        `class-leadership-result:${dedupeId}`,
+        `${isMembership ? 'class-membership-result' : 'class-leadership-result'}:${dedupeId}`,
       ],
     );
   } catch (error) {
-    console.error('Notify class leader applicant failed:', error instanceof Error ? error.name : 'UnknownError');
+    console.error('Notify class applicant failed:', error instanceof Error ? error.name : 'UnknownError');
   }
 }
 

@@ -175,12 +175,60 @@ async function GETHandler(req: Request) {
       }
     }
 
+    // The latest transfer is part of the servant row so the list can offer
+    // "cancel transfer" without a second round trip. A later cancellation
+    // supersedes the move and hides the action.
+    const lastTransfers = new Map<string, {
+      fromClassId: string;
+      fromClassName: string;
+      toClassId: string;
+      toClassName: string;
+      at: Date;
+    }>();
+    if (servantIds.length > 0) {
+      const transferRows = await query<{
+        entityId: string;
+        action: string;
+        before: Record<string, unknown> | null;
+        after: Record<string, unknown> | null;
+        createdAt: Date;
+      }>(
+        `SELECT DISTINCT ON ("entityId")
+           "entityId", "action", "before", "after", "createdAt"
+         FROM "audit_logs"
+         WHERE "entityType" = 'servant_class_membership'
+           AND "action" IN ('servant.transferred', 'servant.transfer_cancelled', 'class_member.transferred')
+           AND "entityId" = ANY($1::uuid[])
+         ORDER BY "entityId", "createdAt" DESC`,
+        [servantIds],
+      );
+
+      for (const row of transferRows) {
+        if (row.action !== 'servant.transferred' && row.action !== 'class_member.transferred') {
+          continue;
+        }
+        const from = row.before ?? {};
+        const to = row.after ?? {};
+        const fromClassId = typeof from.classId === 'string' ? from.classId : null;
+        const toClassId = typeof to.classId === 'string' ? to.classId : null;
+        if (!fromClassId || !toClassId) continue;
+        lastTransfers.set(row.entityId, {
+          fromClassId,
+          fromClassName: typeof from.className === 'string' ? from.className : '',
+          toClassId,
+          toClassName: typeof to.className === 'string' ? to.className : '',
+          at: row.createdAt,
+        });
+      }
+    }
+
     const data = servants.map((s) => {
       const servantClasses = classesMap[s.id] || [];
       return {
         ...s,
         classes: servantClasses,
         generalService: servantClasses.some((c) => isGeneralServiceGrade(c.grade)),
+        lastTransfer: lastTransfers.get(s.id) ?? null,
       };
     });
 
