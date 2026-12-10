@@ -55,7 +55,7 @@ interface ChurchJoinCode {
   churchName: string;
   churchSlug: string;
   churchStatus: string;
-  purpose: "join" | "admin" | "priest" | "class_leader";
+  purpose: "admin" | "priest";
   classId: string | null;
   className: string | null;
   codePrefix: string | null;
@@ -66,13 +66,6 @@ interface ChurchJoinCode {
   isExpired: boolean;
   maxUses: number | null;
   usedCount: number;
-}
-
-interface MembershipCodeEvent {
-  churchId: string;
-  churchName: string;
-  churchSlug: string;
-  createdAt: string;
 }
 
 interface SuperAdminNotification {
@@ -92,9 +85,6 @@ interface ChurchCodeReadiness {
   reusableMembershipCodes: boolean;
   migration008Applied: boolean;
   migration009Applied: boolean;
-  migration011Applied: boolean;
-  classLeaderCodesPresent: boolean;
-  migration013Applied: boolean;
 }
 
 interface DashboardStats {
@@ -105,24 +95,17 @@ interface DashboardStats {
   revokedCodes: number | null;
   activeByType: {
     churchCreation: number;
-    membership: number;
     administrator: number;
     priest: number;
-    classLeader: number;
   };
   schema: ChurchCodeReadiness;
 }
 
 function churchCodePurposeLabel(purpose: ChurchJoinCode["purpose"], locale: string): string {
-  if (purpose === "class_leader") return locale === "en" ? "Class Leader invitation" : "دعوة قائد فصل";
   if (locale === "en") {
-    if (purpose === "admin") return "Administrator invitation";
-    if (purpose === "priest") return "Priest invitation";
-    return "Church membership / Servant invitation";
+    return purpose === "admin" ? "Administrator invitation" : "Priest invitation";
   }
-  if (purpose === "admin") return "رمز تسجيل للمسؤول";
-  if (purpose === "priest") return "رمز تسجيل للأب الكاهن";
-  return "رمز عضوية الكنيسة / دعوة الخدام";
+  return purpose === "admin" ? "رمز تسجيل للمسؤول" : "رمز تسجيل للأب الكاهن";
 }
 
 function formatDate(value: string | null, locale: string): string {
@@ -183,7 +166,6 @@ export default function SuperAdminDashboardPage() {
   const [revealingChurchCodeId, setRevealingChurchCodeId] = useState<string | null>(null);
   const [revealedCreationCodes, setRevealedCreationCodes] = useState<Record<string, string>>({});
   const [revealingCreationCodeId, setRevealingCreationCodeId] = useState<string | null>(null);
-  const [membershipCodeEvents, setMembershipCodeEvents] = useState<MembershipCodeEvent[]>([]);
   const [notifications, setNotifications] = useState<SuperAdminNotification[]>([]);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [markingNotifications, setMarkingNotifications] = useState(false);
@@ -216,12 +198,11 @@ export default function SuperAdminDashboardPage() {
 
   async function loadData() {
     try {
-      const [authRes, codesRes, churchesRes, joinCodesRes, eventsRes, statsRes, notificationsRes] = await Promise.all([
+      const [authRes, codesRes, churchesRes, joinCodesRes, statsRes, notificationsRes] = await Promise.all([
         fetch("/api/super-admin/me"),
         fetch("/api/super-admin/codes", { cache: "no-store" }),
         fetch("/api/super-admin/churches"),
         fetch("/api/super-admin/church-join-codes", { cache: "no-store" }),
-        fetch("/api/super-admin/membership-code-events"),
         fetch("/api/super-admin/dashboard-stats", { cache: "no-store" }),
         fetch("/api/super-admin/notifications", { cache: "no-store" }),
       ]);
@@ -259,10 +240,6 @@ export default function SuperAdminDashboardPage() {
         setCodeReadiness(joinCodesData.readiness ?? null);
       } else {
         throw new Error("تعذر تحميل رموز الكنائس");
-      }
-      if (eventsRes.ok) {
-        const eventsData = await eventsRes.json() as { data?: MembershipCodeEvent[] };
-        setMembershipCodeEvents(eventsData.data ?? []);
       }
       if (statsRes.ok) {
         const statsData = await statsRes.json() as { data?: DashboardStats };
@@ -483,7 +460,7 @@ export default function SuperAdminDashboardPage() {
         body: JSON.stringify({
           action: "issue",
           purpose: church.purpose,
-          expiresInHours: church.purpose === "join" ? 720 : 24,
+          expiresInHours: 24,
         }),
       });
       const data = await res.json() as { code?: unknown; message?: string };
@@ -657,23 +634,15 @@ export default function SuperAdminDashboardPage() {
   );
 
   const canManageChurchCodes = Boolean(codeReadiness?.migration008Applied);
-  const canIssuePurposeCode = (purpose: ChurchJoinCode["purpose"], churchId: string) => {
+  const canIssuePurposeCode = () => {
     if (!codeReadiness?.migration008Applied) return false;
-    if (purpose === "class_leader") return false;
-    if (purpose === "join") {
-      return codeReadiness.migration011Applied && !churchJoinCodes.some(
-        (row) => row.churchId === churchId && row.purpose === "join" && row.status === "active",
-      );
-    }
     return codeReadiness.migration009Applied;
   };
 
   const renderManagedCodeActions = (church: ChurchJoinCode) => {
     const revealed = church.codeId ? revealedChurchCodes[church.codeId] : undefined;
-    const canRotate = canManageChurchCodes &&
-      church.purpose !== "class_leader" &&
-      (church.purpose !== "join" || Boolean(codeReadiness?.migration011Applied));
-    const canIssue = canIssuePurposeCode(church.purpose, church.churchId);
+    const canRotate = canManageChurchCodes;
+    const canIssue = canIssuePurposeCode();
     const rowIndex = churchJoinCodes.indexOf(church);
     const issueRow = churchJoinCodes.findIndex(
       (row) => row.churchId === church.churchId && row.purpose === church.purpose,
@@ -727,7 +696,7 @@ export default function SuperAdminDashboardPage() {
                 {locale === "en" ? "Revoke" : "إلغاء"}
               </button>
             ) : null}
-            {church.purpose !== "join" && canIssue && issueRow ? (
+            {canIssue && issueRow ? (
               <button
                 type="button"
                 onClick={() => void handleIssueJoinCode(church)}
@@ -749,11 +718,7 @@ export default function SuperAdminDashboardPage() {
           </button>
         ) : (
           <span className="text-[10px] text-slate-400">
-            {church.purpose === "join" && churchJoinCodes.some(
-              (row) => row.churchId === church.churchId && row.purpose === "join" && row.status === "active",
-            )
-              ? (locale === "en" ? "An active membership code already exists" : "يوجد رمز عضوية فعال بالفعل")
-              : (locale === "en" ? "Requires platform migrations" : "يتطلب تطبيق ترحيلات المنصة")}
+            {locale === "en" ? "Requires platform migrations" : "يتطلب تطبيق ترحيلات المنصة"}
           </span>
         )}
       </div>
@@ -871,24 +836,6 @@ export default function SuperAdminDashboardPage() {
             </ul>
           </section>
         ) : null}
-        {membershipCodeEvents.length > 0 ? (
-          <section className="rounded-2xl border border-indigo-200 bg-indigo-50 p-4 dark:border-indigo-900/60 dark:bg-indigo-950/30" aria-label="تنبيهات أكواد العضوية الجديدة">
-            <div className="mb-2 flex items-center justify-between gap-3">
-              <h2 className="font-bold text-indigo-900 dark:text-indigo-100">أكواد انضمام كنائس جديدة</h2>
-              <button type="button" className="btn ghost sm" onClick={() => setActiveTab("join-codes")}>
-                إدارة الأكواد
-              </button>
-            </div>
-            <ul className="space-y-2">
-              {membershipCodeEvents.slice(0, 5).map((event) => (
-                <li key={`${event.churchId}-${event.createdAt}`} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                  <span className="font-semibold">{event.churchName} <span className="font-mono text-xs text-slate-500" dir="ltr">({event.churchSlug})</span></span>
-                  <span className="text-xs text-slate-500">{new Date(event.createdAt).toLocaleString("ar-EG")}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
         {/* Freshly Generated / Rotated Code Alert Banner */}
         {revealedCode && (
           <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-indigo-500/10 border-2 border-emerald-500/30 dark:border-emerald-500/20 shadow-xl relative overflow-hidden">
@@ -942,9 +889,9 @@ export default function SuperAdminDashboardPage() {
               </h3>
               {dashboardStats ? (
                 <p className="mt-1 text-[10px] leading-4 text-slate-500 dark:text-slate-400">
-                  {locale === "en"
-                    ? `Creation ${number(dashboardStats.activeByType.churchCreation)} · Membership ${number(dashboardStats.activeByType.membership)} · Admin ${number(dashboardStats.activeByType.administrator)} · Priest ${number(dashboardStats.activeByType.priest)} · Class Leader ${number(dashboardStats.activeByType.classLeader)}`
-                    : `إنشاء ${number(dashboardStats.activeByType.churchCreation)} · عضوية ${number(dashboardStats.activeByType.membership)} · مسؤول ${number(dashboardStats.activeByType.administrator)} · كاهن ${number(dashboardStats.activeByType.priest)} · قائد فصل ${number(dashboardStats.activeByType.classLeader)}`}
+              {locale === "en"
+                ? `Creation ${number(dashboardStats.activeByType.churchCreation)} · Admin ${number(dashboardStats.activeByType.administrator)} · Priest ${number(dashboardStats.activeByType.priest)}`
+                : `إنشاء ${number(dashboardStats.activeByType.churchCreation)} · مسؤول ${number(dashboardStats.activeByType.administrator)} · كاهن ${number(dashboardStats.activeByType.priest)}`}
                 </p>
               ) : null}
             </div>
@@ -1332,8 +1279,8 @@ export default function SuperAdminDashboardPage() {
           <div className="space-y-4">
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
               {locale === "en"
-                ? "Church creation codes are separate from church-specific membership codes. Membership/Servant codes join only the named church; Administrator and Priest codes are role-bound and cannot grant each other’s role. Full codes are retrieved only by this authenticated Super Admin view."
-                : "رموز إنشاء الكنائس منفصلة عن رموز العضوية الخاصة بكل كنيسة. رمز العضوية/الخادم يضم إلى الكنيسة المحددة؛ ورمزا المسؤول والكاهن مرتبطان بدورهما ولا يمنح أحدهما دور الآخر. تُسترجع الرموز الكاملة من هذه اللوحة المحمية للمدير العام فقط."}
+                ? "Church creation codes are separate from church-specific role invitations. Only Administrator and Priest invitations are issued here; each is role-bound and cannot grant the other role. Servants and class leaders register without a code. Full codes are retrieved only by this authenticated Super Admin view."
+                : "رموز إنشاء الكنائس منفصلة عن دعوات الأدوار الخاصة بكل كنيسة. تُصدر هنا دعوات المسؤول والكاهن فقط، وكل منهما مرتبط بدوره ولا يمنح الدور الآخر. الخادم وقائد الفصل يسجّلان بدون كود. تُسترجع الرموز الكاملة من هذه اللوحة المحمية للمدير العام فقط."}
             </div>
             {!codeReadiness?.migration008Applied ? (
               <div role="status" className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs leading-6 text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200">
@@ -1347,20 +1294,6 @@ export default function SuperAdminDashboardPage() {
                 {locale === "en"
                   ? "Migration 009 is not verified. Additional Administrator or Priest invitations are disabled until multiple role-code support is ready."
                   : "لم يتم التحقق من Migration 009. إصدار دعوات إضافية للمسؤول أو الكاهن متوقف حتى تجهيز دعم تعدد رموز الأدوار."}
-              </div>
-            ) : null}
-            {codeReadiness && !codeReadiness.migration011Applied ? (
-              <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
-                {locale === "en"
-                  ? "Migration 011 is not verified. Issuing or rotating the reusable church membership code is disabled."
-                  : "لم يتم التحقق من Migration 011. إصدار أو تدوير رمز عضوية الكنيسة القابل لإعادة الاستخدام متوقف."}
-              </div>
-            ) : null}
-            {codeReadiness && !codeReadiness.migration013Applied ? (
-              <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
-                {locale === "en"
-                  ? "Platform Migration 013 is not verified. Class Leader invitations are not listed or issued until their class scope is present."
-                  : "لم يتم التحقق من Migration 013. لن تظهر دعوات قائد الفصل أو تصدر حتى يتوفر ربطها بفصل محدد."}
               </div>
             ) : null}
 
@@ -1384,9 +1317,6 @@ export default function SuperAdminDashboardPage() {
                     </div>
                     <div>
                       <p className="text-xs font-bold text-slate-600 dark:text-slate-300">{churchCodePurposeLabel(church.purpose, locale)}</p>
-                      {church.purpose === "class_leader" && church.className ? (
-                        <p className="mt-1 text-[11px] text-slate-500">{locale === "en" ? "Class: " : "الفصل: "}{church.className}</p>
-                      ) : null}
                       <div className="mt-1 min-h-7">
                         {revealed ? (
                           <code className="block max-w-full break-all rounded-lg bg-slate-100 px-2 py-1.5 text-xs font-bold text-slate-900 dark:bg-slate-800 dark:text-slate-100" dir="ltr">{revealed}</code>
@@ -1445,9 +1375,6 @@ export default function SuperAdminDashboardPage() {
                           </td>
                           <td className="max-w-56 px-4 py-3.5">
                             <div>{churchCodePurposeLabel(church.purpose, locale)}</div>
-                            {church.purpose === "class_leader" && church.className ? (
-                              <div className="mt-1 text-[11px] text-slate-500">{locale === "en" ? "Class: " : "الفصل: "}{church.className}</div>
-                            ) : null}
                           </td>
                           <td className="max-w-64 px-4 py-3.5">
                             {revealed ? (

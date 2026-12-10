@@ -13,10 +13,8 @@ export interface SuperAdminDashboardStats {
   revokedCodes: number | null;
   activeByType: {
     churchCreation: number;
-    membership: number;
     administrator: number;
     priest: number;
-    classLeader: number;
   };
   schema: Awaited<ReturnType<typeof churchCodeSchemaReadiness>>;
 }
@@ -41,10 +39,8 @@ export async function getSuperAdminDashboardStats(): Promise<SuperAdminDashboard
   ];
   const activeByType = {
     churchCreation: creationCodes.filter((code) => code.status === 'active').length,
-    membership: actualChurchCodes.filter((code) => code.purpose === 'join' && code.status === 'active').length,
     administrator: actualChurchCodes.filter((code) => code.purpose === 'admin' && code.status === 'active').length,
     priest: actualChurchCodes.filter((code) => code.purpose === 'priest' && code.status === 'active').length,
-    classLeader: actualChurchCodes.filter((code) => code.purpose === 'class_leader' && code.status === 'active').length,
   };
 
   return {

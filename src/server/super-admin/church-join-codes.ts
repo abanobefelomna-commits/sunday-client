@@ -262,31 +262,15 @@ function recordAuditBestEffort(input: Parameters<typeof recordPlatformAudit>[0])
 }
 
 /**
- * Lists every existing church code, plus one "missing" row per church/purpose.
- * Full code values are intentionally retrieved through a separate no-store,
- * Super Admin-only endpoint.
+ * Lists the role-bound invitation codes still issued by the platform.
+ *
+ * Servant and class-leader registration is open and needs no code, so the
+ * retired `join` and `class_leader` rows are intentionally not listed or
+ * rotated here. They remain in the database untouched for audit history.
  */
 export async function listChurchJoinCodes(): Promise<ChurchJoinCodeRecord[]> {
   const readiness = await churchCodeSchemaReadiness();
   const usage = readiness.usageFieldsPresent;
-  const classLeaderUnion = readiness.classLeaderCodesPresent
-    ? `UNION ALL
-       SELECT c."id" AS "churchId", c."name" AS "churchName",
-              c."slug" AS "churchSlug", c."status" AS "churchStatus",
-              cc."id" AS "codeId", cc."purpose", cc."classId", cc."className",
-              left(cc."code", 5) AS "codePrefix", cc."expiresAt", cc."createdAt",
-              ${usage ? 'cc."lastUsedAt", cc."maxUses", cc."usedCount"' : 'NULL::timestamptz AS "lastUsedAt", NULL::integer AS "maxUses", 0::integer AS "usedCount"'},
-              CASE
-                ${usage ? 'WHEN cc."maxUses" IS NOT NULL AND cc."usedCount" >= cc."maxUses" THEN \'used\'' : ''}
-                ${usage ? 'WHEN cc."revoked" = true AND cc."expiresAt" IS NOT NULL AND cc."expiresAt" <= now() AND cc."revokedAt" IS NOT NULL AND cc."revokedAt" >= cc."expiresAt" THEN \'expired\'' : ''}
-                WHEN cc."revoked" = true THEN 'revoked'
-                WHEN cc."expiresAt" IS NOT NULL AND cc."expiresAt" <= now() THEN 'expired'
-                ELSE 'active'
-              END AS "status"
-       FROM "church_codes" cc
-       JOIN "churches" c ON c."id" = cc."churchId"
-       WHERE c."status" <> 'archived' AND cc."purpose" = 'class_leader'`
-    : '';
 
   const rows = await platformQuery<ChurchJoinCodeRecord>(
     `SELECT c."id" AS "churchId", c."name" AS "churchName",
@@ -304,11 +288,10 @@ export async function listChurchJoinCodes(): Promise<ChurchJoinCodeRecord[]> {
               ELSE 'active'
             END AS "status"
      FROM "churches" c
-     CROSS JOIN (VALUES ('join'), ('admin'), ('priest')) AS purposes("purpose")
+     CROSS JOIN (VALUES ('admin'), ('priest')) AS purposes("purpose")
      LEFT JOIN "church_codes" cc
        ON cc."churchId" = c."id" AND cc."purpose" = purposes."purpose"
      WHERE c."status" <> 'archived'
-     ${classLeaderUnion}
      ORDER BY "churchName", "churchId", "purpose", "createdAt" DESC NULLS LAST, "codeId" DESC`,
   );
 

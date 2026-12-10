@@ -21,7 +21,6 @@ import { splitStatements } from '../sql';
 import { DEFAULT_CLASSES } from '../class-defaults';
 import { grantPreviewEntitlements, invalidateEntitlementCache } from './entitlements';
 import { recordPlatformAudit, sanitizeErrorMessage } from './audit';
-import { notifyChurchCodeRecipients } from '../church-code-notifications';
 
 export interface ProvisioningJobRow {
   id: string;
@@ -381,28 +380,9 @@ export async function provisionChurch(jobId: string, actor?: {
       seed: job.seedPayload,
     });
 
-    // Surface the invitation code to the new church's privileged users. The
-    // code itself lives in the platform database, created by registerChurch.
-    await setJobStep(job.id, 'notify_church_code');
-    try {
-      const activeCode = await platformQueryOne<{ id: string }>(
-        `SELECT "id" FROM "church_codes"
-         WHERE "churchId" = $1 AND "purpose" = 'join' AND "revoked" = false
-           AND ("expiresAt" IS NULL OR "expiresAt" > now())
-         ORDER BY "createdAt" DESC LIMIT 1`,
-        [job.churchId],
-      );
-      if (activeCode?.id) {
-        await notifyChurchCodeRecipients(neon(database.connectionString), {
-          codeId: activeCode.id,
-          churchName: job.churchName,
-          churchId: job.churchId,
-        });
-      }
-    } catch (notifyError) {
-      console.error('Church code notification failed during provisioning:', notifyError);
-    }
-
+    // Servant registration is open and needs no invitation code. The legacy
+    // join-code notification step is intentionally not emitted: the code is
+    // no longer shown anywhere and must not point users at a removed screen.
     await setJobStep(job.id, 'record_connection');
     await upsertConnection({ churchId: job.churchId, database });
     const identity = await neon(database.connectionString).query(
