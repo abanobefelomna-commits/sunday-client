@@ -3,7 +3,7 @@ import JoinChurchFlow from "./join-church-flow";
 
 export const metadata: Metadata = {
   title: "Join a Church | Sunday for Coptic Orthodox Churches",
-  description: "Find a church and submit a membership request for its administrator to review.",
+  description: "Choose your church and role to create a Sunday School account.",
 };
 
 export default function JoinPage() {

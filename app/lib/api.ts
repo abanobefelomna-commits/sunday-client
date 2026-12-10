@@ -655,8 +655,7 @@ export async function registerUser(payload: {
   phone: string;
   password: string;
   requestClassLeadership?: boolean;
-  classIds?: string[];
-  grades?: string[];
+  classId?: string;
   churchCode?: string;
   churchSlug?: string;
 }): Promise<RegistrationResult> {
