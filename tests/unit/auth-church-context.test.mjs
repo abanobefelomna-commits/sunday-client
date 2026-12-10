@@ -45,9 +45,9 @@ test('registration screen preserves the church returned by the server', () => {
   assert.match(page, /const church = useChurchContext\(\)/);
   assert.match(page, /<ChurchContextBar context=\{church\} \/>/);
   assert.match(page, /ChooseChurchCard/);
-  assert.match(page, /churchCode: hasTypedCode \? churchCode\.trim\(\) : undefined/);
-  assert.match(page, /churchSlug: churchSlug \|\| requestedChurchSlug \|\| church\.slug \|\| undefined/);
-  assert.match(page, /result\.church\?\.slug \|\| church\.slug/);
+  assert.match(page, /churchCode: registration \? churchCode\.trim\(\) : undefined/);
+  assert.match(page, /churchSlug: activeChurchSlug \|\| undefined/);
+  assert.match(page, /result\.church\?\.slug \|\| activeChurchSlug/);
 });
 
 test('login screen exposes the resolved church context', () => {

@@ -62,15 +62,21 @@ test('servant deletion removes the row and linked regular account from the datab
   assert.match(servantDetailRoute, /action: 'servant\.delete'/);
 });
 
-test('class assignment removal is manager-only, tenant-scoped, confirmed, and keeps history', () => {
+test('servant membership actions are manager-only, confirmed, and server-guarded', () => {
   assert.match(classLeadershipRoute, /action === 'remove-assignment'/);
   assert.match(classLeadershipRoute, /c\."churchId" = \$3/);
   assert.match(classLeadershipRoute, /DELETE FROM "servants_classes" sc/);
   assert.match(classLeadershipRoute, /candidate\."isLeader" = false/);
   assert.match(classLeadershipRoute, /class_member\.assignment_removed/);
-  assert.match(servantsPage, /openMemberAction\(s, memberClass, "remove-assignment"\)/);
-  assert.match(servantsPage, /Remove from this class/);
-  assert.match(servantsPage, /Attendance and follow-up history remain/);
+  assert.match(servantDetailRoute, /MEMBERSHIP_ACTIONS/);
+  assert.match(servantDetailRoute, /canManagePrivilegedServants\(access\)/);
+  assert.match(servantDetailRoute, /canManageServantRecord\(access, record\)/);
+  assert.match(servantsPage, /openMemberAction\(s, memberClass, "transfer"\)/);
+  assert.match(servantsPage, /isClassLeader \? "cancel-promotion" : "promote"/);
+  assert.match(servantsPage, /openMemberAction\(/);
+  assert.match(servantsPage, /"cancel-transfer"/);
+  assert.match(servantsPage, /setMemberMenuId\(servant\.id\)/);
+  assert.match(servantsPage, /updateServantMembership\(/);
 });
 
 test('child deletion is permanent and relies on cascading dependent rows', () => {
@@ -86,16 +92,16 @@ test('note deletion removes the row from the database', () => {
 
 test('class-leader registration requests require intent and manager approval, not email verification', () => {
   assert.match(registerRoute, /requestClassLeadership/);
-  assert.match(registerRoute, /grades.length !== 1/);
-  assert.match(registerRoute, /candidates\.length > 1/);
-  assert.match(registerRoute, /classLeaderTarget/);
+  assert.match(registerRoute, /leadershipRequestIntent/);
+  assert.match(registerRoute, /requestedClass/);
   assert.match(registerRoute, /INSERT INTO "class_leadership_requests"/);
-  assert.match(registerRoute, /pendingClassLeaderRequest/);
+  assert.match(registerRoute, /CLASS_MEMBERSHIP_REQUEST_NOTE/);
   // Only the manager approval route assigns leadership.
   assert.doesNotMatch(registerRoute, /claimClassLeadership\(/);
   assert.doesNotMatch(resetPasswordRoute, /claimPendingClassLeadership/);
   const approvalRoute = read('app/api/class-leader-requests/route.ts');
   assert.match(approvalRoute, /action === 'approve'/);
+  assert.match(approvalRoute, /classRequestKind/);
   assert.doesNotMatch(approvalRoute, /emailVerified/);
   assert.match(registerRoute, /rollbackRegistration/);
   assert.match(registerRoute, /signAccessToken\(payload\)/);

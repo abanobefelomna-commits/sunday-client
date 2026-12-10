@@ -120,9 +120,10 @@ test('registration derives its role from the resolved code and rejects client-ch
   assert.match(registerRoute, /const authorizedRole = resolvedCode\?\.role \?\? 'servant'/);
   assert.doesNotMatch(registerRoute, /if \(!rawChurchCode && !leadershipRequestIntent\)/);
   assert.doesNotMatch(registerRoute, /submittedRole|body\.servantRole/);
-  assert.match(registerRoute, /consumeChurchJoinCode\(\{/);
+  assert.doesNotMatch(registerRoute, /consumeChurchJoinCode/);
   assert.match(registerRoute, /consumeChurchRoleCode\(\{/);
-  assert.match(registerRoute, /VALUES \(uuid_generate_v4\(\), \$1, \$2, false, true, \$3, \$4, \$5, \$6, \$7::users_grades_enum\[\]/);
+  assert.match(registerRoute, /'{}'::users_grades_enum\[\]/);
+  assert.match(registerRoute, /RETIRED_CODE_MESSAGE/);
   assert.match(registerRoute, /signAccessToken\(payload\)/);
   assert.match(registerRoute, /issueRefreshToken\(user\.id\)/);
   assert.doesNotMatch(registerRoute, /requiresEmailVerification|issueEmailVerificationCode/);

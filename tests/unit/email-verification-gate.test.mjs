@@ -70,7 +70,7 @@ test('registration keeps email unverified while issuing the normal tenant sessio
 
   assert.match(route, /VALUES \(uuid_generate_v4\(\), \$1, \$2, false, true/);
   assert.match(route, /const authorizedRole = resolvedCode\?\.role \?\? 'servant'/);
-  assert.match(route, /resolvedCode && Array\.isArray\(grades\)/);
+  assert.match(route, /'{}'::users_grades_enum\[\]/);
   assert.match(route, /getAccessContext\(payload\)/);
   assert.match(route, /signAccessToken\(payload\)/);
   assert.match(route, /issueRefreshToken\(user\.id\)/);
@@ -81,8 +81,8 @@ test('registration keeps email unverified while issuing the normal tenant sessio
 
   const page = read('app/register/page.tsx');
   assert.doesNotMatch(page, /verify-email|requiresEmailVerification|verificationSent|emailDeliveryUnavailable/);
-  assert.match(page, /canRegisterOpen/);
-  assert.match(page, /register\.openJoinRole/);
+  assert.match(page, /const needsClass = selectedRole === "servant" \|\| selectedRole === "class_leader"/);
+  assert.match(page, /register\.pendingClassNote/);
   assert.match(page, /withChurchParam\([\s\S]*"\/dashboard"/);
   assert.doesNotMatch(read('app/lib/app-i18n.ts'), /"register\.subtitle": [^\n]*verify|["']verify\./i);
 });

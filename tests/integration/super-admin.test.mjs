@@ -398,30 +398,30 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
     assert.equal(church.contactEmail, null);
     assert.equal(church.contactPhone, null);
 
-    await t.test('church join codes can be listed, rotated, and revoked without affecting creation codes', async () => {
+    await t.test('role invitation codes can be listed, rotated, and revoked without affecting creation codes', async () => {
       const [oldJoinCode] = await platformQuery(
         `SELECT "code" FROM "church_codes"
-         WHERE "churchId" = $1 AND "revoked" = false LIMIT 1`,
+         WHERE "churchId" = $1 AND "purpose" = 'admin' AND "revoked" = false LIMIT 1`,
         [result.churchId],
       );
       assert.ok(oldJoinCode?.code);
 
-      const replacement = await rotateChurchJoinCode(result.churchId, '127.0.0.1');
+      const replacement = await rotateChurchJoinCode(result.churchId, '127.0.0.1', 'admin');
       assert.ok(replacement);
       assert.notEqual(replacement, oldJoinCode.code);
 
       const listed = await listChurchJoinCodes();
-      const churchCode = listed.find((row) => row.churchId === result.churchId && row.purpose === 'join' && row.status === 'active');
+      const churchCode = listed.find((row) => row.churchId === result.churchId && row.purpose === 'admin' && row.status === 'active');
       assert.ok(churchCode?.codeId);
       assert.equal(churchCode?.codePrefix, replacement.slice(0, 5));
       assert.equal(Object.hasOwn(churchCode ?? {}, 'code'), false, 'list endpoint must not return plaintext codes');
       assert.equal(churchCode?.churchName, `Test Saint Mary ${slug}`);
       assert.equal((await getChurchCodeForSuperAdmin(churchCode.codeId))?.code, replacement);
 
-      assert.equal(await revokeChurchJoinCode(result.churchId, '127.0.0.1'), true);
+      assert.equal(await revokeChurchJoinCode(result.churchId, '127.0.0.1', 'admin'), true);
       const afterRevoke = await listChurchJoinCodes();
-      assert.equal(afterRevoke.find((row) => row.churchId === result.churchId && row.purpose === 'join')?.status, 'revoked');
-      assert.equal(await revokeChurchJoinCode(result.churchId), false);
+      assert.equal(afterRevoke.find((row) => row.churchId === result.churchId && row.purpose === 'admin')?.status, 'revoked');
+      assert.equal(await revokeChurchJoinCode(result.churchId, undefined, 'admin'), false);
     });
 
     // Verify creation code usage count incremented

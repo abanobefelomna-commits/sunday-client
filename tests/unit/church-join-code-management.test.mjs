@@ -40,6 +40,8 @@ test('join-code management reuses church_codes and never audits plaintext codes'
   const listing = service.slice(service.indexOf('export async function listChurchJoinCodes'), service.indexOf('export async function getChurchCodeForSuperAdmin'));
   assert.match(listing, /left\(cc\."code", 5\)/);
   assert.doesNotMatch(listing, /cc\."code" AS "code"/);
+  assert.match(listing, /VALUES \('admin'\), \('priest'\)/);
+  assert.doesNotMatch(listing, /class_leader/);
   assert.match(service, /requireMigration\(readiness\.migration008Applied, '008'\)/);
   assert.match(service, /cc\."maxUses"/);
 });
@@ -57,8 +59,10 @@ test('dashboard reveals and copies each authorized full code and uses server sta
   assert.match(dashboard, /Legacy hash-only code/);
   assert.match(dashboard, /handleRevealCreationCode/);
   assert.match(dashboard, /getFullCreationCode/);
-  assert.match(dashboard, /activeByType\.classLeader/);
-  assert.match(dashboard, /church\.className/);
+  assert.match(dashboard, /activeByType\.administrator/);
+  assert.match(dashboard, /activeByType\.priest/);
+  assert.doesNotMatch(dashboard, /activeByType\.classLeader|activeByType\.membership/);
+  assert.doesNotMatch(dashboard, /church\.className/);
   assert.doesNotMatch(dashboard, /localStorage|sessionStorage/);
   assert.match(statsService, /listChurchCreationCodes\(\)/);
   assert.match(statsService, /listChurchJoinCodes\(\)/);
@@ -98,6 +102,7 @@ test('dashboard distinguishes church join codes from church creation codes', () 
   assert.match(dashboard, /\/api\/super-admin\/church-join-codes/);
   assert.match(dashboard, /church\.purpose/);
   assert.match(dashboard, /لن يؤثر على الحسابات الحالية/);
+  assert.doesNotMatch(dashboard, /دعوة قائد فصل|class_leader/);
 });
 
 test('registration roles are derived from one centrally resolved code', () => {
@@ -122,19 +127,22 @@ test('registration roles are derived from one centrally resolved code', () => {
   assert.match(registration, /authorizedRole/);
   assert.match(registration, /resolvedCode\.churchId !== tenant\.churchId/);
   assert.match(registration, /consumeChurchRoleCode/);
-  assert.match(registration, /consumeChurchJoinCode/);
+  assert.match(registration, /RETIRED_CODE_MESSAGE/);
+  assert.doesNotMatch(registration, /consumeChurchJoinCode/);
   assert.doesNotMatch(registration, /body\.role(?:\s|=)/);
-  assert.match(joinFlow, /\/register\?church=/);
-  assert.match(joinFlow, /sessionStorage\.setItem\("churchJoinCode"/);
-  assert.match(joinFlow, /router\.push\(`\/register\?church=/);
-  assert.doesNotMatch(joinFlow, /register\?church=[^`]*code=/);
+  assert.match(joinFlow, /import RegisterPage from "\.\.\/register\/page"/);
+  assert.match(joinFlow, /return <RegisterPage \/>/);
+  assert.doesNotMatch(joinFlow, /fetch\(["']\/api\/public\/church-code\/lookup/);
+  assert.match(registerPage, /ROLE_OPTIONS/);
   assert.match(registerPage, /sessionStorage\.removeItem\("churchJoinCode"\)/);
   assert.doesNotMatch(registerPage, /roleCode/);
   assert.doesNotMatch(registerPage, /setServantRole/);
-  assert.match(registerPage, /requestClassLeadership: requestingClassLeadership \|\| undefined/);
+  assert.match(registerPage, /requestClassLeadership: selectedRole === "class_leader" \|\| undefined/);
   assert.doesNotMatch(registerPage, /servantRole:/);
   assert.match(registerPage, /registration\.role/);
-  assert.match(registerPage, /canRegisterOpen/);
+  assert.match(registerPage, /const needsClass = selectedRole === "servant" \|\| selectedRole === "class_leader"/);
+  assert.match(registerPage, /const showCodeEntry =\s*selectedRole === "admin" \|\| selectedRole === "priest"/);
+  assert.doesNotMatch(registerPage, /register\.classLeaderNoCode/);
   assert.doesNotMatch(registerPage, /requiresEmailVerification|verify-email|verificationSent/);
   assert.match(registerPage, /withChurchParam\([\s\S]*"\/dashboard"/);
   assert.match(registration, /signAccessToken\(payload\)/);

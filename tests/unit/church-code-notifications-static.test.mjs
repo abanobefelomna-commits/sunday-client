@@ -53,12 +53,13 @@ test('church-code helper targets privileged accounts and dedupes per code', () =
   assert.match(helper, /p\."churchCode" = false/);
 });
 
-test('church codes are notified at provisioning and after rotation', () => {
-  const provisionIndex = provisioning.indexOf("'create_admin'");
-  const notifyIndex = provisioning.indexOf("'notify_church_code'");
-  assert.ok(provisionIndex >= 0, 'provisioning must create the administrator');
-  assert.ok(notifyIndex > provisionIndex, 'notification step must run after administrator creation');
-  assert.match(provisioning, /notifyChurchCodeRecipients\(neon\(database\.connectionString\)/);
+test('provisioning no longer notifies retired servant join codes, while role-code rotation still notifies', () => {
+  // Servant and class-leader registration is open and needs no code, so the
+  // provisioning-time join-code notification was removed with that UI. The
+  // admin/priest invitation rotation path keeps its existing notification.
+  assert.doesNotMatch(provisioning, /notifyChurchCodeRecipients/);
+  assert.doesNotMatch(provisioning, /'notify_church_code'/);
+  assert.doesNotMatch(provisioning, /section=church-code/);
 
   assert.match(codeRoute, /notifyChurchCodeRecipients\(getDb\(\)/);
   assert.match(codeRoute, /codeId: newCodeId/);
