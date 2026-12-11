@@ -12,10 +12,12 @@ const classDetailRoute = readFileSync(resolve(process.cwd(), 'app/api/classes/[i
 test('new church class defaults are data, ordered, and distinct', () => {
   assert.deepEqual(
     DEFAULT_CLASSES.map(({ name }) => name),
-    ['Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'General Group'],
+    ['Nursery', 'Class 1', 'Class 2', 'Class 3', 'Class 4', 'Class 5', 'Class 6', 'General Group'],
   );
-  assert.equal(new Set(DEFAULT_CLASSES.map(({ grade }) => grade)).size, 7);
-  assert.deepEqual(DEFAULT_CLASSES.map(({ sortOrder }) => sortOrder), [1, 2, 3, 4, 5, 6, 7]);
+  assert.equal(new Set(DEFAULT_CLASSES.map(({ grade }) => grade)).size, 8);
+  assert.deepEqual(DEFAULT_CLASSES.map(({ sortOrder }) => sortOrder), [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.equal(DEFAULT_CLASSES[0].grade, 'nursery');
+  assert.equal(DEFAULT_CLASSES[DEFAULT_CLASSES.length - 1].grade, 'general');
 });
 
 test('dynamic class migration is additive and preserves class identities and history', () => {

@@ -707,6 +707,8 @@ function MiniStat({ label, value, hint }: { label: string; value: string; hint: 
 
 function gradeColor(grade?: string): string {
   switch (grade) {
+    case "nursery":
+      return "#e06aa8";
     case "first":
       return "#e8a317";
     case "second":

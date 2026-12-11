@@ -15,18 +15,42 @@ export async function ensureDefaultClasses(): Promise<void> {
      WHERE "churchId" IS NULL`,
     [churchId],
   );
+  // A church created before the nursery grade existed has the seven old default
+  // classes at sortOrder 1..7. Shift them once, in the same statement that adds
+  // nursery, so nursery opens the list even before migration 021 is applied.
+  // The shift is skipped as soon as any nursery row exists, so it never repeats.
   await query(
-    `INSERT INTO "classes"
+    `WITH defaults AS (
+       SELECT * FROM unnest($2::text[], $3::text[], $4::integer[])
+         AS d(name, grade, sortOrder)
+     ),
+     missing_nursery AS (
+       SELECT NOT EXISTS (
+         SELECT 1 FROM "classes" existing
+         WHERE existing."churchId" = $1 AND existing."grade"::text = 'nursery'
+       ) AS missing
+     ),
+     shifted AS (
+       UPDATE "classes" c
+       SET "sortOrder" = c."sortOrder" + 1
+       FROM missing_nursery m
+       WHERE m.missing
+         AND c."churchId" = $1
+         AND c."deletedAt" IS NULL
+         AND c."grade"::text = ANY($5::text[])
+       RETURNING c."id"
+     )
+     INSERT INTO "classes"
        ("id", "churchId", "name", "nameKey", "grade", "academicYear", "isActive", "sortOrder", "createdAt", "updatedAt")
      SELECT uuid_generate_v4(), $1, defaults.name, lower(trim(defaults.name)),
             defaults.grade, 'عام', true, defaults.sortOrder, now(), now()
-     FROM unnest($2::text[], $3::text[], $4::integer[]) AS defaults(name, grade, sortOrder)
+     FROM defaults
      WHERE NOT EXISTS (
        SELECT 1 FROM "classes" existing
        WHERE existing."churchId" = $1 AND existing."grade"::text = defaults.grade
      )
      ON CONFLICT DO NOTHING`,
-    [churchId, names, grades, sortOrders],
+    [churchId, names, grades, sortOrders, grades],
   );
 }
 

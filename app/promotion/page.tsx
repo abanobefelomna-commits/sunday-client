@@ -5,6 +5,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
+import { nextDefaultGrade } from "@/src/server/class-defaults";
 
 type ClassRow = {
   id: string;
@@ -116,6 +117,19 @@ export default function PromotionPage() {
     return () => cancelAnimationFrame(frame);
   }, [fromClassId, loadChildren]);
 
+  // Pre-select the normal next class (nursery → first … sixth → general) when a
+  // source class is chosen. The operator can still pick any destination.
+  const suggestToClass = useCallback(
+    (sourceId: string) => {
+      if (!sourceId) return "";
+      const fromClass = classes.find((item) => item.id === sourceId);
+      const nextGrade = nextDefaultGrade(fromClass?.grade);
+      if (!nextGrade) return "";
+      return classes.find((item) => item.grade === nextGrade)?.id ?? "";
+    },
+    [classes],
+  );
+
   const selectedChildren = useMemo(
     () => children.filter((child) => selected.has(child.id)),
     [children, selected],
@@ -220,7 +234,11 @@ export default function PromotionPage() {
                   </label>
                   <select
                     value={fromClassId}
-                    onChange={(event) => setFromClassId(event.target.value)}
+                    onChange={(event) => {
+                      const sourceId = event.target.value;
+                      setFromClassId(sourceId);
+                      setToClassId(suggestToClass(sourceId));
+                    }}
                     className="h-12 rounded-xl border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60"
                   >
                     <option value="">اختر الفصل الحالي</option>

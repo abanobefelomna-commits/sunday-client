@@ -14,6 +14,7 @@ export const GENERAL_SERVICE_GRADE = 'general';
 
 /** Grades seeded by the project; only these are offered as primary classes. */
 export const PRIMARY_SERVICE_GRADES = [
+  'nursery',
   'first',
   'second',
   'third',
