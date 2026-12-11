@@ -263,6 +263,7 @@ async function postSyncBatch(
         date: op.date,
         childId: op.childId,
         status: op.status,
+        action: op.action ?? "mark",
         queuedAt: op.queuedAt,
       })),
     }),

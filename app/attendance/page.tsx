@@ -30,6 +30,7 @@ import {
   getAttendanceSessions,
   getChildren,
   getClasses,
+  clearAttendance,
   getStoredUser,
   recordAttendanceBulk,
   type AttendanceRecord,
@@ -54,6 +55,7 @@ import {
   cacheClasses,
   cacheChildren,
   cacheAttendance,
+  removeCachedAttendance,
   getCachedClasses,
   getCachedChildren,
   getCachedAttendance,
@@ -219,7 +221,8 @@ export default function AttendancePage() {
     for (const op of unsyncedOps) {
       if (op.date !== selectedDate) continue;
       if (classFilter && op.classId !== classFilter) continue;
-      map[op.childId] = op.status;
+      if (op.action === "clear" || !op.status) delete map[op.childId];
+      else map[op.childId] = op.status;
     }
 
     setAttendanceMap(map);
@@ -283,7 +286,8 @@ export default function AttendancePage() {
         for (const op of unsyncedOps) {
           if (op.date !== selectedDate) continue;
           if (classFilter && op.classId !== classFilter) continue;
-          map[op.childId] = op.status;
+          if (op.action === "clear" || !op.status) delete map[op.childId];
+          else map[op.childId] = op.status;
         }
 
         setAttendanceMap(map);
@@ -406,9 +410,15 @@ export default function AttendancePage() {
   const attended = counts.present + counts.late;
   const rate = children.length > 0 ? Math.round((attended / children.length) * 1000) / 10 : null;
 
-  // ── Helper: enqueue a single mark offline ────────────────────────────────
-  const queueOfflineMark = useCallback(
-    async (userId: string, classId: string, childId: string, status: Status) => {
+  // ── Helper: queue a single offline mark/clear ────────────────────────────
+  const queueOfflineMutation = useCallback(
+    async (
+      userId: string,
+      classId: string,
+      childId: string,
+      action: "mark" | "clear",
+      status: Status | null,
+    ) => {
       setSavingLocally(true);
       try {
         const tenantId = await resolveTenant();
@@ -420,6 +430,7 @@ export default function AttendancePage() {
           date: selectedDate,
           childId,
           status,
+          action,
         });
         await recheckPending();
         await refreshPendingMap(tenantId);
@@ -431,10 +442,72 @@ export default function AttendancePage() {
     [selectedDate, resolveTenant, refreshPendingMap, showToast, t],
   );
 
+  // ── Clear attendance ──────────────────────────────────────────────────────
+  const handleClear = async (child: ChildItem) => {
+    const previous = attendanceMap[child.id];
+    const classId = child.classId || (selectedClassId !== "all" ? selectedClassId : classes[0]?.id);
+    if (!classId) {
+      showToast(t("attendance.noClassToast"));
+      return;
+    }
+
+    const userId = currentUserId();
+    // Optimistic UI update: the child returns to "not recorded".
+    setAttendanceMap((current) => {
+      const copy = { ...current };
+      delete copy[child.id];
+      return copy;
+    });
+
+    if (isOnline) {
+      try {
+        setSyncing(true);
+        await clearAttendance({ classId, childId: child.id, date: selectedDate });
+
+        if (userId) {
+          const tenantId = await resolveTenant();
+          await Promise.all([
+            supersedePendingForChild(userId, classId, selectedDate, child.id, tenantId),
+            removeCachedAttendance(userId, classId, selectedDate, child.id, tenantId),
+          ]);
+          await recheckPending();
+          await refreshPendingMap(tenantId);
+        }
+      } catch (err) {
+        if (isNetworkFailure(err) && userId) {
+          // Network dropped mid-request: queue the clear instead of losing it.
+          await queueOfflineMutation(userId, classId, child.id, "clear", null);
+        } else {
+          setAttendanceMap((current) => {
+            const copy = { ...current };
+            if (previous) copy[child.id] = previous;
+            return copy;
+          });
+          showToast(err instanceof Error ? err.message : t("attendance.saveError"));
+        }
+      } finally {
+        setSyncing(false);
+      }
+    } else if (userId) {
+      await queueOfflineMutation(userId, classId, child.id, "clear", null);
+    } else {
+      setAttendanceMap((current) => {
+        const copy = { ...current };
+        if (previous) copy[child.id] = previous;
+        return copy;
+      });
+      showToast(t("attendance.saveError"));
+    }
+  };
+
   // ── Mark attendance ───────────────────────────────────────────────────────
   const handleMark = async (child: ChildItem, status: Status) => {
     const previous = attendanceMap[child.id];
-    if (previous === status && !pendingMap[child.id]) return;
+    // Tapping the already-selected status clears it instead of re-saving.
+    if (previous === status) {
+      await handleClear(child);
+      return;
+    }
 
     const classId = child.classId || (selectedClassId !== "all" ? selectedClassId : classes[0]?.id);
     if (!classId) {
@@ -479,7 +552,7 @@ export default function AttendancePage() {
       } catch (err) {
         if (isNetworkFailure(err) && userId) {
           // Network dropped mid-request: fall back to offline queue instead of losing the mark!
-          await queueOfflineMark(userId, classId, child.id, status);
+          await queueOfflineMutation(userId, classId, child.id, "mark", status);
         } else {
           setAttendanceMap((current) => {
             const copy = { ...current };
@@ -493,7 +566,7 @@ export default function AttendancePage() {
         setSyncing(false);
       }
     } else if (userId) {
-      await queueOfflineMark(userId, classId, child.id, status);
+      await queueOfflineMutation(userId, classId, child.id, "mark", status);
     } else {
       setAttendanceMap((current) => {
         const copy = { ...current };
@@ -942,6 +1015,9 @@ export default function AttendancePage() {
                   ? t("attendance.recordHint")
                   : t("attendance.recordHintOffline")}
               </p>
+              <small style={{ color: "var(--mute)", display: "block", marginTop: 2 }}>
+                {t("attendance.clearHint")}
+              </small>
             </div>
             {syncing ? <Badge tone="warn">{t("attendance.saving")}</Badge> : null}
             {savingLocally ? <Badge tone="warn">{t("offline.savingLocally")}</Badge> : null}

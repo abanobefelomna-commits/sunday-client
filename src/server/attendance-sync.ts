@@ -18,16 +18,21 @@ export interface RawSyncOperation {
   date?: unknown;
   childId?: unknown;
   status?: unknown;
+  action?: unknown;
   notes?: unknown;
   queuedAt?: unknown;
 }
+
+/** `clear` removes the recorded status; `mark` records one. */
+export type SyncAction = 'mark' | 'clear';
 
 export interface ValidatedSyncOperation {
   operationId: string;
   classId: string;
   date: string;
   childId: string;
-  status: AttendanceStatus;
+  status: AttendanceStatus | null;
+  action: SyncAction;
   notes: string | null;
   queuedAt: number;
   seq: number;
@@ -87,14 +92,43 @@ export function validateSyncOperation(
       message: 'معرّف الطفل غير صالح',
     };
   }
-  const status = oneOf(raw?.status, ATTENDANCE_STATUSES);
-  if (!status) {
+  const action: SyncAction =
+    raw?.action === undefined || raw?.action === null
+      ? 'mark'
+      : raw.action === 'clear'
+        ? 'clear'
+        : raw.action === 'mark'
+          ? 'mark'
+          : 'mark';
+  if (raw?.action !== undefined && raw?.action !== null && raw.action !== 'mark' && raw.action !== 'clear') {
     return {
       ok: false,
       operationId,
-      code: 'INVALID_STATUS',
-      message: 'حالة حضور غير صالحة',
+      code: 'INVALID_ACTION',
+      message: 'نوع عملية الحضور غير صالح',
     };
+  }
+
+  let status: AttendanceStatus | null = null;
+  if (action === 'clear') {
+    if (raw?.status !== undefined && raw?.status !== null && raw.status !== '') {
+      return {
+        ok: false,
+        operationId,
+        code: 'INVALID_STATUS',
+        message: 'عملية الإلغاء لا تقبل حالة حضور',
+      };
+    }
+  } else {
+    status = oneOf(raw?.status, ATTENDANCE_STATUSES) ?? null;
+    if (!status) {
+      return {
+        ok: false,
+        operationId,
+        code: 'INVALID_STATUS',
+        message: 'حالة حضور غير صالحة',
+      };
+    }
   }
 
   const queuedAt =
@@ -108,6 +142,7 @@ export function validateSyncOperation(
       date: raw.date,
       childId: raw.childId,
       status,
+      action,
       notes: optionalText(raw?.notes, 300),
       queuedAt,
       seq,

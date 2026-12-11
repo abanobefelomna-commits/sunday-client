@@ -34,10 +34,19 @@ async function ensureSyncTable(churchId: string): Promise<void> {
       "classId" uuid NOT NULL REFERENCES "classes"("id") ON DELETE CASCADE,
       "childId" uuid NOT NULL REFERENCES "children"("id") ON DELETE CASCADE,
       "date" date NOT NULL,
-      "status" "attendance_status_enum" NOT NULL,
+      "status" "attendance_status_enum",
+      "action" varchar(10) NOT NULL DEFAULT 'mark',
       "processedAt" timestamptz NOT NULL DEFAULT now()
     )
   `);
+  // Upgrade databases provisioned before clear operations existed.
+  await query(
+    `ALTER TABLE "attendance_sync_operations" ALTER COLUMN "status" DROP NOT NULL`,
+  );
+  await query(
+    `ALTER TABLE "attendance_sync_operations"
+       ADD COLUMN IF NOT EXISTS "action" varchar(10) NOT NULL DEFAULT 'mark'`,
+  );
   ENSURED_TENANTS.add(churchId);
 }
 
@@ -249,6 +258,7 @@ async function POSTHandler(req: Request) {
         classId?: string;
         date?: string;
         status?: string;
+        action?: string;
       }>([
         {
           text: `INSERT INTO "attendance_sessions" ("classId", "date", "createdBy", "createdAt", "updatedAt")
@@ -265,24 +275,34 @@ async function POSTHandler(req: Request) {
         },
         {
           text: `WITH incoming AS (
-                   SELECT u."operationId", u."classId", u."childId", u."date", u."status", u."notes", u."seq"
-                   FROM unnest($3::uuid[], $4::uuid[], $5::uuid[], $6::date[], $7::text[], $8::text[], $9::bigint[])
-                     AS u("operationId", "classId", "childId", "date", "status", "notes", "seq")
+                   SELECT u."operationId", u."classId", u."childId", u."date", u."status", u."action", u."notes", u."seq"
+                   FROM unnest($3::uuid[], $4::uuid[], $5::uuid[], $6::date[], $7::text[], $10::text[], $8::text[], $9::bigint[])
+                     AS u("operationId", "classId", "childId", "date", "status", "action", "notes", "seq")
                  ),
                  claimed AS (
                    INSERT INTO "attendance_sync_operations"
-                     ("operationId", "churchId", "userId", "classId", "childId", "date", "status")
-                   SELECT i."operationId", $1::uuid, $2::uuid, i."classId", i."childId", i."date", i."status"::attendance_status_enum
+                     ("operationId", "churchId", "userId", "classId", "childId", "date", "status", "action")
+                   SELECT i."operationId", $1::uuid, $2::uuid, i."classId", i."childId", i."date",
+                          NULLIF(i."status", '')::attendance_status_enum, i."action"
                    FROM incoming i
                    ON CONFLICT ("operationId") DO NOTHING
-                   RETURNING "operationId", "classId", "childId", "date", "status"
+                   RETURNING "operationId", "classId", "childId", "date", "status", "action"
                  ),
                  latest_per_child AS (
                    SELECT DISTINCT ON (c."classId", c."date", c."childId")
-                     c."operationId", c."classId", c."childId", c."date", c."status", i."notes"
+                     c."operationId", c."classId", c."childId", c."date", c."status", c."action", i."notes"
                    FROM claimed c
                    JOIN incoming i ON i."operationId" = c."operationId"
                    ORDER BY c."classId", c."date", c."childId", i."seq" DESC
+                 ),
+                 cleared AS (
+                   DELETE FROM "attendance" a
+                   USING latest_per_child l
+                   WHERE l."action" = 'clear'
+                     AND a."childId" = l."childId"
+                     AND a."classId" = l."classId"
+                     AND a."date" = l."date"
+                   RETURNING l."operationId"
                  ),
                  upserted AS (
                    INSERT INTO "attendance"
@@ -293,6 +313,7 @@ async function POSTHandler(req: Request) {
                      $2::uuid, s."id", $2::uuid, now(), now()
                    FROM latest_per_child l
                    JOIN "attendance_sessions" s ON s."classId" = l."classId" AND s."date" = l."date"
+                   WHERE l."action" = 'mark'
                    ON CONFLICT ("childId", "classId", "date") DO UPDATE
                      SET "status" = EXCLUDED."status",
                          "notes" = COALESCE(EXCLUDED."notes", "attendance"."notes"),
@@ -306,7 +327,8 @@ async function POSTHandler(req: Request) {
                         c."childId"::text AS "childId",
                         c."classId"::text AS "classId",
                         c."date"::text AS "date",
-                        c."status"::text AS "status"
+                        c."status"::text AS "status",
+                        c."action"::text AS "action"
                  FROM claimed c`,
           params: [
             tenant.churchId,
@@ -318,6 +340,7 @@ async function POSTHandler(req: Request) {
             newOps.map((o) => o.status),
             newOps.map((o) => o.notes),
             newOps.map((o, idx) => idx + 1),
+            newOps.map((o) => o.action),
           ],
         },
       ]);
@@ -368,9 +391,12 @@ async function POSTHandler(req: Request) {
               classId,
               date,
               count: group.length,
+              cleared: group.filter((g) => g.action === 'clear').length,
               operationIds: group.map((g) => g.operationId),
               distribution: group.reduce<Record<string, number>>((acc, g) => {
-                acc[g.status] = (acc[g.status] || 0) + 1;
+                if (g.action === 'mark' && g.status) {
+                  acc[g.status] = (acc[g.status] || 0) + 1;
+                }
                 return acc;
               }, {}),
             },
@@ -388,9 +414,12 @@ async function POSTHandler(req: Request) {
         if (rule) {
           for (const [, group] of groupedAudit) {
             const { classId, date } = group[0];
-            // Deduplicate per child using latest status in the claimed group
+            // Deduplicate per child using latest status in the claimed group.
+            // Clear operations never create an absence alert.
             const latestStatusByChild = new Map<string, string>();
-            for (const op of group) latestStatusByChild.set(op.childId, op.status);
+            for (const op of group) {
+              if (op.action === 'mark' && op.status) latestStatusByChild.set(op.childId, op.status);
+            }
             const absentIds = Array.from(latestStatusByChild.entries())
               .filter(([, status]) => status === 'absent')
               .map(([id]) => id);

@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * Verify an existing church database and, only when explicitly requested,
- * apply the pending tenant migrations 018 through 021 in order after
+ * apply the pending tenant migrations 018 through 022 in order after
  * confirming the target identity, migration history, and backup.
  * New tenant databases are provisioned through the generated schema bundle.
  *
  * Read-only:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug>
- * Apply all pending 018-021:
+ * Apply all pending 018-022:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug> \
  *     --apply --backup-reference <snapshot-id> --confirm-tenant-migration
  * Apply one migration:
@@ -51,6 +51,7 @@ const TARGETS = [
   '019_upgrade_v2',
   '020_class_leader_approval',
   '021_nursery_class',
+  '022_attendance_clear',
 ];
 
 const requested = optionAll('--migration')
@@ -153,6 +154,23 @@ async function inspectTarget(name) {
       detail: row?.present === true ? 'nursery class present' : 'nursery class is missing',
     };
   }
+  if (name === '022_attendance_clear') {
+    const rows = await sql.query(
+      `SELECT column_name, is_nullable
+       FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND table_name = 'attendance_sync_operations'
+         AND column_name IN ('status', 'action')`,
+    );
+    const columns = new Map(rows.map((row) => [row.column_name, row.is_nullable]));
+    const ok = columns.get('status') === 'YES' && columns.has('action');
+    return {
+      ok,
+      detail: ok
+        ? 'attendance_sync_operations.status is nullable and action exists'
+        : 'attendance_sync_operations clear-operation schema is incomplete',
+    };
+  }
   return { ok: false, detail: 'unknown migration' };
 }
 
@@ -167,7 +185,7 @@ try {
   const missingTables = ['tenant_identity', 'tenant_migrations', 'users', 'servants', 'classes']
     .filter((name) => !tables.has(name));
   if (missingTables.length > 0) {
-    fail(`Tenant schema is not ready for migrations 018-021; missing required tables: ${missingTables.join(', ')}.`);
+    fail(`Tenant schema is not ready for migrations 018-022; missing required tables: ${missingTables.join(', ')}.`);
   }
 
   const identities = await sql.query(
@@ -223,7 +241,7 @@ try {
         fail(`${name} is recorded but its schema is incomplete; refusing to continue.`);
       }
     }
-    console.log('All target migrations 018/019/020/021 are already recorded and verified; no changes made.');
+    console.log('All target migrations 018-022 are already recorded and verified; no changes made.');
     process.exit(0);
   }
 

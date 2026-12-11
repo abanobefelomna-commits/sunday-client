@@ -4,13 +4,16 @@ import {
   getAuthUser,
   getAccessContext,
   canReadClass,
+  canWriteClass,
   readScopeClassIds,
   jsonResponse,
+  badRequest,
   forbidden,
   unauthorized,
   serverError,
 } from '@/src/server/middleware';
-import { isUuid, oneOf, ATTENDANCE_STATUSES } from '@/src/server/validation';
+import { isIsoDate, isUuid, oneOf, todayIso, ATTENDANCE_STATUSES } from '@/src/server/validation';
+import { recordAudit, requestIp } from '@/src/server/audit';
 
 async function GETHandler(req: Request) {
   try {
@@ -116,3 +119,49 @@ async function GETHandler(req: Request) {
 }
 
 export const GET = withTenant(GETHandler);
+
+/**
+ * Clear a recorded attendance status. The same class-write authorization and
+ * audit trail apply as for marking, so a second tap cannot bypass permissions.
+ */
+async function DELETEHandler(req: Request) {
+  try {
+    const auth = await getAuthUser(req);
+    if (!auth) return unauthorized();
+    const access = await getAccessContext(auth);
+
+    const { searchParams } = new URL(req.url);
+    const classId = searchParams.get('classId');
+    const childId = searchParams.get('childId');
+    const date = searchParams.get('date');
+    if (!isUuid(classId)) return badRequest('معرّف الفصل غير صالح');
+    if (!isUuid(childId)) return badRequest('معرّف الطفل غير صالح');
+    if (!isIsoDate(date)) return badRequest('التاريخ غير صالح');
+    if (date > todayIso()) return badRequest('لا يمكن تعديل حضور بتاريخ مستقبلي');
+    if (!canWriteClass(access, classId)) return forbidden();
+
+    const cleared = await queryOne<{ id: string }>(
+      `DELETE FROM "attendance"
+       WHERE "childId" = $1 AND "classId" = $2 AND "date" = $3
+       RETURNING "id"`,
+      [childId, classId, date],
+    );
+
+    await recordAudit({
+      actorId: access.userId,
+      action: 'attendance.clear',
+      entityType: 'attendance',
+      entityId: cleared?.id ?? null,
+      before: cleared ? { classId, childId, date } : null,
+      after: { classId, childId, date, cleared: Boolean(cleared) },
+      ip: requestIp(req),
+    });
+
+    return jsonResponse({ cleared: Boolean(cleared), classId, childId, date });
+  } catch (error: unknown) {
+    console.error('Clear attendance error:', error);
+    return serverError('فشل إلغاء تسجيل الحضور');
+  }
+}
+
+export const DELETE = withTenant(DELETEHandler);

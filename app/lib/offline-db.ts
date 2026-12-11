@@ -37,8 +37,13 @@ export interface QueuedAttendanceOp {
   date: string;
   /** childId that is being marked. */
   childId: string;
-  /** The status being recorded. */
-  status: AttendanceStatus;
+  /**
+   * The status being recorded. `null` for a `clear` operation, which removes
+   * the recorded status for that child/date.
+   */
+  status: AttendanceStatus | null;
+  /** Offline mutation type. Missing on legacy rows, which are marks. */
+  action?: "mark" | "clear";
   /** Client timestamp (ms since epoch) — used to order offline edits. */
   queuedAt: number;
   /** Current sync state. */
@@ -740,6 +745,22 @@ export async function getCachedAttendance(
   return rows.filter(
     (row) => tenantMatches(row.tenantId, tenantId) && offlineCacheRowRetained(row),
   );
+}
+
+/** Remove a single cached attendance row when the status is cleared online. */
+export async function removeCachedAttendance(
+  userId: string,
+  classId: string,
+  date: string,
+  childId: string,
+  tenantId?: string,
+): Promise<void> {
+  if (!userId) return;
+  const db = await openDb();
+  const tx = db.transaction("cached_attendance", "readwrite");
+  const store = tx.objectStore("cached_attendance");
+  store.delete(cacheRowKey(tenantId, userId, classId, date, childId));
+  await txComplete(tx);
 }
 
 // ---------------------------------------------------------------------------
