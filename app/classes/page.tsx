@@ -2,7 +2,7 @@
 
 import { ChangeEvent, type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, Camera, CheckCircle2, ImageIcon, LayoutGrid, LoaderCircle, Pencil, Plus, ShieldCheck, Trash2, Users } from "lucide-react";
+import { ArrowDown, ArrowUp, Camera, CheckCircle2, ImageIcon, LayoutGrid, LoaderCircle, Lock, Pencil, Plus, ShieldCheck, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
@@ -11,7 +11,7 @@ import { Modal } from "../components/ui";
 import { MotionCard, MotionGroup, MotionInView } from "../components/motion";
 import { useI18n } from "../lib/app-i18n";
 import { invalidateDataCache, useCachedQuery } from "../lib/data-cache";
-import { canManageClass, createClass, deleteClassImage, getClasses, getImageUrl, getStoredUser, isPrivilegedUser, reorderClasses, restoreDefaultClasses, updateClass, uploadClassImage, type AuthUser, type ClassItem } from "../lib/api";
+import { canManageClass, createClass, deleteClassImage, getClassDirectory, getImageUrl, getStoredUser, isPrivilegedUser, reorderClasses, restoreDefaultClasses, updateClass, uploadClassImage, type AuthUser, type ClassItem } from "../lib/api";
 
 const GRADE_STYLES = ["#3867d6", "#8e5bbd", "#d27642", "#149273", "#2e8cbf", "#c45866", "#526778"];
 
@@ -37,7 +37,7 @@ export default function ClassesPage() {
     type: "classes",
     params: isPrivileged ? { includeInactive: true } : undefined,
     tags: ["classes"],
-    fetcher: (signal) => getClasses(undefined, isPrivileged, signal),
+    fetcher: (signal) => getClassDirectory(undefined, isPrivileged, signal),
     enabled: !!currentUser,
   });
 
@@ -56,8 +56,11 @@ export default function ClassesPage() {
   }, [baseClasses, imageOverrides, optimisticOrder]);
   const loading = !currentUser || classesQuery.loading;
 
-  const gradeLabel = (grade: string) =>
-    grade === "general" ? t("classes.gradeGeneral") : t("classes.gradeService");
+  const gradeLabel = (grade: string) => {
+    const key = `grade.${grade}`;
+    const translated = t(key as Parameters<typeof t>[0]);
+    return translated === key ? t("classes.gradeService") : translated;
+  };
 
   const refreshClasses = () =>
     invalidateDataCache({ types: ["classes"], tags: ["classes"] });
@@ -152,7 +155,7 @@ export default function ClassesPage() {
     finally { setUploadingId(null); }
   };
   const activeClasses = classes.filter((item) => item.isActive !== false);
-  const totalChildren = classes.reduce((sum, item) => sum + (item.childrenCount || 0), 0);
+  const enterableClasses = classes.filter((item) => item.canEnter !== false);
 
   return <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-32">
     <AppHeader />
@@ -172,7 +175,7 @@ export default function ClassesPage() {
       />
       <MotionInView as="section" className="classes-summary" ariaLabel={t("classes.summaryAria")} delay={0.05}>
         <div><span className="summary-icon blue"><LayoutGrid size={20} /></span><div><strong>{number(activeClasses.length)}</strong><small>{t("classes.active")}</small></div></div>
-        <div><span className="summary-icon gold"><Users size={20} /></span><div><strong>{number(totalChildren)}</strong><small>{t("classes.registeredChildren")}</small></div></div>
+        <div><span className="summary-icon gold"><Users size={20} /></span><div><strong>{number(enterableClasses.length)}</strong><small>{t("classes.availableToYou")}</small></div></div>
         <div><span className="summary-icon green"><CheckCircle2 size={20} /></span><div><strong>{number(classes.filter(item => item.image).length)}</strong><small>{t("classes.withImage")}</small></div></div>
       </MotionInView>
       <MotionInView as="section" className="classes-heading" delay={0.08}>
@@ -196,20 +199,34 @@ export default function ClassesPage() {
             {classes.map((classItem, index) => {
               const color = GRADE_STYLES[index % GRADE_STYLES.length];
               const isUploading = uploadingId === classItem.id;
+              const locked = classItem.canEnter === false;
+              if (locked) {
+                return <MotionCard key={classItem.id} className="class-card class-card-locked" style={{ "--class-color": color } as CSSProperties}>
+                  <div className="class-cover" aria-hidden="true">
+                    <span className="class-cover-pattern" />
+                    <span className="class-cover-icon"><Lock size={24} /></span>
+                    <span className="class-cover-label">{gradeLabel(classItem.grade)}</span>
+                  </div>
+                  <div className="class-content">
+                    <div>
+                      <span className="class-kicker">{gradeLabel(classItem.grade)}</span>
+                      <h3>{classItem.name}</h3>
+                      <p className="class-locked-note"><Lock size={13} /> {t("classes.lockedNotice")}</p>
+                    </div>
+                  </div>
+                </MotionCard>;
+              }
               return <MotionCard key={classItem.id} className="class-card" style={{ "--class-color": color } as CSSProperties}>
                 <Link href={`/classes/${classItem.id}`} className="class-cover" aria-label={t("classes.openAria", { name: classItem.name })}>
                   {classItem.image
                     ? <img src={getImageUrl(classItem.image)} alt={t("classes.imageAlt", { name: classItem.name })} />
                     : <><span className="class-cover-pattern" /><span className="class-cover-icon">✦</span><span className="class-cover-label">{gradeLabel(classItem.grade)}</span></>}
-                  <span className="class-count"><Users size={14} /> {number(classItem.childrenCount || 0)}</span>
                 </Link>
                 <div className="class-content">
                   <div>
                     <span className="class-kicker">{gradeLabel(classItem.grade)}{classItem.isActive === false ? ` · ${t("classes.inactive")}` : ""}</span>
                     <Link href={`/classes/${classItem.id}`}><h3>{classItem.name}</h3></Link>
-                    {classItem.description && <p className="class-description">{classItem.description}</p>}
                   </div>
-                  <div className="class-meta"><span>{t("common.childCount", { count: number(classItem.childrenCount || 0) })}</span><i /> <span>{t("common.servantCount", { count: number(classItem.servantsCount || 0) })}</span></div>
                   <Link href={`/classes/${classItem.id}`} className="class-open">{t("classes.open")} <span>←</span></Link>
                   {isPrivileged && <div className="class-admin-actions" aria-label={t("classes.manageAria", { name: classItem.name })}>
                     <button type="button" onClick={() => openEdit(classItem)}><Pencil size={15} /> {t("common.edit")}</button>
