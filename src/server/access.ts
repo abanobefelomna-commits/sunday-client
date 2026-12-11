@@ -353,6 +353,23 @@ export function canManagePromotions(
 }
 
 /**
+ * True when the account may see a servant's phone number and email address.
+ *
+ * Contact details are private to church administration (admin/priest) and to
+ * accounts that currently hold servant-management permission. A class leader
+ * without one of those does not receive contact details through the directory,
+ * even if a legacy RBAC row grants extra permissions. Privilege is checked
+ * first so an administrator or priest who also leads a class keeps access.
+ */
+export function canViewServantContact(
+  access: Pick<AccessContext, 'privileged' | 'permissions' | 'servantRole' | 'ledClassIds'>,
+): boolean {
+  if (access.privileged) return true;
+  if (isClassLeaderAccess(access)) return false;
+  return access.permissions?.includes('servants.write') === true;
+}
+
+/**
  * True when the user may manage (create, edit, delete) servants in a class.
  *
  * Class leaders are limited to the classes they lead. Users with the

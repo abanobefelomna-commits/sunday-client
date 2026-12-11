@@ -149,6 +149,19 @@ export function canManageServantsUI(user: AuthUser | null | undefined): boolean 
   );
 }
 
+/**
+ * True when the account may see servant phone numbers and email addresses.
+ *
+ * Mirrors the server rule: administration and explicit `servants.write` only.
+ * A class leader without those does not receive contact details.
+ */
+export function canViewServantContactUI(user: AuthUser | null | undefined): boolean {
+  if (!user) return false;
+  if (isPrivilegedUser(user)) return true;
+  if (isClassLeaderUser(user)) return false;
+  return user.permissions?.includes('servants.write') === true;
+}
+
 /** True when the user may manage this specific servant record. */
 export function canManageServantRecordUI(
   user: AuthUser | null | undefined,
@@ -199,6 +212,8 @@ export interface ClassItem {
   childrenCount?: number;
   servantsCount?: number;
   createdAt?: string;
+  /** False when the class is visible in the directory but not openable by this user. */
+  canEnter?: boolean;
 }
 
 export interface ChildItem {
@@ -226,7 +241,8 @@ export interface ChildItem {
 export interface ServantItem {
   id: string;
   name: string;
-  phone: string;
+  /** Omitted by the API unless the viewer may see contact details. */
+  phone?: string;
   email?: string | null;
   role: string;
   avatar?: string | null;
@@ -952,6 +968,21 @@ export async function getClasses(
   return Array.isArray(res) ? res : res.data || [];
 }
 
+export async function getClassDirectory(
+  search?: string,
+  includeInactive = false,
+  signal?: AbortSignal,
+): Promise<ClassItem[]> {
+  const params = new URLSearchParams();
+  if (search && search.trim()) params.append('search', search.trim());
+  if (includeInactive) params.append('includeInactive', 'true');
+  const res = await request<ClassItem[] | { data: ClassItem[] }>(
+    `/api/classes/directory?${params.toString()}`,
+    { cache: 'no-store', signal },
+  );
+  return Array.isArray(res) ? res : res.data || [];
+}
+
 export async function getClass(id: string): Promise<ClassItem> {
   return request(`/api/classes/${id}`, { cache: 'no-store' });
 }
@@ -1237,6 +1268,19 @@ export async function recordAttendanceBulk(data: {
     method: 'POST',
     body: JSON.stringify(data),
   });
+}
+
+export async function clearAttendance(data: {
+  classId: string;
+  childId: string;
+  date: string;
+}): Promise<{ cleared: boolean }> {
+  const params = new URLSearchParams({
+    classId: data.classId,
+    childId: data.childId,
+    date: data.date,
+  });
+  return request(`/api/attendance?${params.toString()}`, { method: 'DELETE' });
 }
 
 export async function getAttendanceSummary(

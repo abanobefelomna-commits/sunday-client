@@ -1,6 +1,7 @@
 import { query, queryOne } from './db';
 import type { AccessContext } from './middleware';
 import { canWriteClass } from './middleware';
+import { canViewServantContact } from './access';
 
 export interface TimelineItem {
   id: string;
@@ -321,22 +322,29 @@ export async function getStudentProfile(
   }
   timeline.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 
+  const canViewContact = canViewServantContact(access);
+  const visibleClassServants = canViewContact
+    ? classServants
+    : classServants.map((servant) => ({ ...servant, phone: null }));
   const responsibleServants = child.assignedServantId
     ? [
         {
           id: child.assignedServantId,
           name: child.assignedServantName,
-          phone: child.assignedServantPhone,
+          phone: canViewContact ? child.assignedServantPhone : null,
           role: child.assignedServantRole || 'مسؤول متابعة الطفل',
           avatar: child.assignedServantAvatar,
         },
-        ...classServants.filter((servant) => servant.id !== child.assignedServantId),
+        ...visibleClassServants.filter((servant) => servant.id !== child.assignedServantId),
       ]
-    : classServants;
+    : visibleClassServants;
+
+  const studentRecord: Record<string, unknown> = { ...child };
+  delete studentRecord.assignedServantPhone;
 
   return {
     student: {
-      ...child,
+      ...studentRecord,
       class: child.classId
         ? { id: child.classId, name: child.className, grade: child.classGrade }
         : null,

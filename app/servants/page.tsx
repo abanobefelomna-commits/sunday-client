@@ -13,6 +13,7 @@ import ChurchMembershipTools from "./church-membership-tools";
 import {
   canManageServantRecordUI,
   canManageServantsUI,
+  canViewServantContactUI,
   getServants,
   createServant,
   updateServant,
@@ -166,6 +167,8 @@ export default function ServantsPage() {
     currentUser?.servantRole === "أب كاهن";
   const isLeader = isClassLeaderUser(currentUser);
   const canManage = canManageServantsUI(currentUser);
+  // Contact details are private; class leaders only manage names and places.
+  const canViewContact = canViewServantContactUI(currentUser);
   const visibleClasses = useMemo(
     () =>
       isLeader
@@ -382,7 +385,7 @@ export default function ServantsPage() {
   const openEditModal = (servant: ServantItem) => {
     setEditingServant(servant);
     setName(servant.name);
-    setPhone(servant.phone);
+    setPhone(servant.phone ?? "");
     setEmail(servant.email || "");
     setRole(servant.role || "خادم");
     const servantClasses = servant.classes || [];
@@ -400,7 +403,9 @@ export default function ServantsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim() || !phone.trim()) {
+    // A class leader editing a servant never sees or sends contact details.
+    const contactEditable = !editingServant || canViewContact;
+    if (!name.trim() || (contactEditable && !phone.trim())) {
       setError(t("servants.required"));
       return;
     }
@@ -427,8 +432,7 @@ export default function ServantsPage() {
       if (editingServant) {
         await updateServant(editingServant.id, {
           name: name.trim(),
-          phone: phone.trim(),
-          email: email.trim() || null,
+          ...(canViewContact ? { phone: phone.trim(), email: email.trim() || null } : {}),
           role,
           classIds: payloadClassIds,
           generalService: payloadGeneral,
@@ -617,8 +621,8 @@ export default function ServantsPage() {
                       </span>
                     </small>
                     <b className="text-slate-900 dark:text-slate-100 mt-0.5">{s.name}</b>
-                    <span>
-                      {s.phone ? (
+                    {s.phone ? (
+                      <span>
                         <a
                           href={`tel:${s.phone}`}
                           className="hover:underline text-blue-600 dark:text-blue-400"
@@ -626,10 +630,8 @@ export default function ServantsPage() {
                         >
                           {s.phone}
                         </a>
-                      ) : (
-                        t("servants.phoneMissing")
-                      )}
-                    </span>
+                      </span>
+                    ) : null}
                     {s.email && (
                       <span className="text-xs text-slate-400" dir="ltr">
                         {s.email}
@@ -903,32 +905,36 @@ export default function ServantsPage() {
               />
             </div>
 
-            <div className="fld">
-              <label htmlFor="s_phone">{t("servants.phoneLabel")}</label>
-              <input
-                id="s_phone"
-                type="tel"
-                required
-                dir="ltr"
-                placeholder="012..."
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                disabled={saving}
-              />
-            </div>
+            {(!editingServant || canViewContact) && (
+              <>
+                <div className="fld">
+                  <label htmlFor="s_phone">{t("servants.phoneLabel")}</label>
+                  <input
+                    id="s_phone"
+                    type="tel"
+                    required
+                    dir="ltr"
+                    placeholder="012..."
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    disabled={saving}
+                  />
+                </div>
 
-            <div className="fld">
-              <label htmlFor="s_email">{t("servants.emailLabel")}</label>
-              <input
-                id="s_email"
-                type="email"
-                dir="ltr"
-                placeholder="servant@church.org"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                disabled={saving}
-              />
-            </div>
+                <div className="fld">
+                  <label htmlFor="s_email">{t("servants.emailLabel")}</label>
+                  <input
+                    id="s_email"
+                    type="email"
+                    dir="ltr"
+                    placeholder="servant@church.org"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    disabled={saving}
+                  />
+                </div>
+              </>
+            )}
 
             <div className="fld">
               <label htmlFor="s_role">{t("servants.roleLabel")}</label>

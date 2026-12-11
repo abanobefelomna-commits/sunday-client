@@ -7,10 +7,7 @@ import {
   getAccessContext,
   canAssignServantRole,
   canManageServantRecord,
-  effectiveClassIds,
-  hasBroadClassRead,
   isClassLeaderAccess,
-  readScopeClassIds,
   jsonResponse,
   notFound,
   forbidden,
@@ -30,7 +27,7 @@ import {
 import { revokeAllUserRefreshTokens } from '@/src/server/auth';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { isUuid } from '@/src/server/validation';
-import { canManagePrivilegedServants } from '@/src/server/access';
+import { canManagePrivilegedServants, canViewServantContact } from '@/src/server/access';
 import type { AccessContext } from '@/src/server/middleware';
 import {
   isGeneralServiceGrade,
@@ -374,14 +371,9 @@ async function GETHandler(
       return notFound('الخادم غير موجود');
     }
 
-    const self = record.userId !== null && record.userId === access.userId;
-    const classScope = readScopeClassIds(access);
-    const readable =
-      self ||
-      hasBroadClassRead(access) ||
-      record.classIds.some((classId) => effectiveClassIds(access).includes(classId));
-    if (!readable) return forbidden('غير مسموح بعرض بيانات هذا الخادم');
-
+    // Every registered member of the church may open a servant profile. The
+    // contact fields are removed unless the account may view them.
+    const canViewContact = canViewServantContact(access);
     const classes = await query<{
       id: string;
       name: string;
@@ -390,9 +382,8 @@ async function GETHandler(
       `SELECT c."id", c."name", c."grade"
        FROM "classes" c
        JOIN "servants_classes" sc ON sc."classesId" = c."id"
-       WHERE sc."servantsId" = $1
-         AND ($2::uuid[] IS NULL OR c."id" = ANY($2::uuid[]))`,
-      [id, classScope],
+       WHERE sc."servantsId" = $1`,
+      [id],
     );
 
     const servant = await queryOne<{
@@ -405,9 +396,13 @@ async function GETHandler(
       createdAt: Date;
       updatedAt: Date;
     }>(`SELECT * FROM "servants" WHERE "id" = $1 LIMIT 1`, [id]);
+    if (!servant) return notFound('الخادم غير موجود');
+
+    const { phone, email, ...rest } = servant;
 
     return jsonResponse({
-      ...servant,
+      ...rest,
+      ...(canViewContact ? { phone, email } : {}),
       classes,
       generalService: classes.some((c) => isGeneralServiceGrade(c.grade)),
     });
@@ -450,6 +445,14 @@ async function PATCHHandler(
       );
     }
     const { name, phone, email, role, classIds, generalService } = body as Record<string, unknown>;
+
+    // Contact details are administration/`servants.write` only. A class leader
+    // editing a servant in their class can change the name and places, never
+    // the private phone/email fields.
+    const canViewContact = canViewServantContact(access);
+    if (!canViewContact && (phone !== undefined || email !== undefined)) {
+      return forbidden('تعديل بيانات التواصل متاح للمسؤول والكاهن فقط');
+    }
 
     let canonicalRole: string | null = null;
     if (role !== undefined && role !== null) {
@@ -557,7 +560,16 @@ async function PATCHHandler(
       }
     }
 
-    const updated = await queryOne(
+    const updated = await queryOne<{
+      id: string;
+      name: string;
+      phone: string | null;
+      email: string | null;
+      role: string;
+      avatar: string | null;
+      createdAt: Date;
+      updatedAt: Date;
+    }>(
       `UPDATE "servants"
        SET "name" = COALESCE($1, "name"),
            "phone" = COALESCE($2, "phone"),
@@ -632,8 +644,11 @@ async function PATCHHandler(
       [id],
     );
 
+    const { phone: updatedPhone, email: updatedEmail, ...updatedRest } = updated;
+
     return jsonResponse({
-      ...updated,
+      ...updatedRest,
+      ...(canViewContact ? { phone: updatedPhone, email: updatedEmail } : {}),
       classes: updatedClasses,
       generalService: updatedClasses.some((c) => isGeneralServiceGrade(c.grade)),
     });

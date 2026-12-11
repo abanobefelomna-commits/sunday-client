@@ -16,6 +16,7 @@ import { isUuid } from '@/src/server/validation';
 import { upsertUserMembership } from '@/src/server/platform/memberships';
 import { requireTenantContext } from '@/src/server/tenant/context';
 import { userLocaleColumnAvailable } from '@/src/server/user-locale';
+import { canViewServantContact } from '@/src/server/access';
 
 async function GETHandler(
   req: Request,
@@ -28,13 +29,16 @@ async function GETHandler(
     const { id } = await params;
     if (!isUuid(id)) return notFound('المستخدم غير موجود');
 
-    if (auth.sub !== id) {
+    const isSelf = auth.sub === id;
+    let canViewContact = true;
+    if (!isSelf) {
       const access = await getAccessContext(auth);
       const allowed =
         access.privileged ||
         access.permissions.includes('users.read') ||
         access.permissions.includes('servants.read');
       if (!allowed) return forbidden('غير مسموح بعرض بيانات مستخدم آخر');
+      canViewContact = canViewServantContact(access);
     }
 
     const hasLocale = await userLocaleColumnAvailable();
@@ -56,6 +60,12 @@ async function GETHandler(
     );
 
     if (!user) return notFound('المستخدم غير موجود');
+
+    // Contact details are private to the owner, administration, and servant
+    // managers. Other readers still get the public profile fields.
+    if (!canViewContact) {
+      return jsonResponse({ ...user, phone: null, email: null });
+    }
 
     return jsonResponse(user);
   } catch (error) {

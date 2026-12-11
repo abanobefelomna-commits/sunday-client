@@ -56,11 +56,10 @@ async function GETHandler(req: Request) {
     const servants = await query<{
       id: string;
       name: string;
-      phone: string;
       role: string;
       avatar: string | null;
     }>(
-      `SELECT s."id", s."name", s."phone", s."role"::text AS "role", s."avatar"
+      `SELECT s."id", s."name", s."role"::text AS "role", s."avatar"
        FROM "servants_classes" sc
        JOIN "servants" s ON s."id" = sc."servantsId"
        JOIN "classes" c ON c."id" = sc."classesId"

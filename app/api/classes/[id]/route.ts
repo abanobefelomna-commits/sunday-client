@@ -1,6 +1,6 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne } from '@/src/server/db';
-import { canManageClassPriests, canManageClassStructure } from '@/src/server/access';
+import { canManageClassPriests, canManageClassStructure, canViewServantContact } from '@/src/server/access';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { requireTenantContext } from '@/src/server/tenant/context';
 import {
@@ -108,6 +108,16 @@ async function GETHandler(
     }
 
     const isGeneral = cls.grade === 'general';
+    const canViewContact = canViewServantContact(access);
+    const visibleServants = canViewContact
+      ? servants
+      : servants.map((servant) => ({
+          id: servant.id,
+          name: servant.name,
+          role: servant.role,
+          avatar: servant.avatar,
+          isClassLeader: servant.isClassLeader,
+        }));
     let childrenQuery = `SELECT "id", "name", "birthDate", "gender", "parentPhone", "phone", "avatar"
        FROM "children" WHERE "deletedAt" IS NULL`;
     const childrenParams: unknown[] = [];
@@ -140,7 +150,7 @@ async function GETHandler(
     return jsonResponse({
       ...cls,
       leadServant,
-      servants,
+      servants: visibleServants,
       priests,
       canManagePriests: canManageClassPriests(access),
       children,

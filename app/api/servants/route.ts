@@ -7,7 +7,6 @@ import {
   getAccessContext,
   canAssignServantRole,
   isClassLeaderAccess,
-  readScopeClassIds,
   jsonResponse,
   badRequest,
   serverError,
@@ -28,7 +27,7 @@ import {
   type ServiceSelectionError,
 } from '@/src/server/service-places';
 import { isUuid } from '@/src/server/validation';
-import { canManagePrivilegedServants } from '@/src/server/access';
+import { canManagePrivilegedServants, canViewServantContact } from '@/src/server/access';
 
 function serviceSelectionMessage(error: ServiceSelectionError): { status: 400 | 403; message: string } {
   switch (error) {
@@ -59,7 +58,10 @@ async function GETHandler(req: Request) {
     const { searchParams } = new URL(req.url);
     const search = searchParams.get('search') || searchParams.get('name') || null;
     const role = searchParams.get('role') || null;
-    const phone = searchParams.get('phone') || null;
+    const canViewContact = canViewServantContact(access);
+    // Phone search reveals whether a contact belongs to someone in the church.
+    // It is only honoured for accounts allowed to see contact details.
+    const phone = canViewContact ? searchParams.get('phone') || null : null;
     const rawClassId = searchParams.get('classId');
     if (rawClassId && !isUuid(rawClassId)) return badRequest('معرّف الفصل غير صالح');
     const classId = rawClassId || null;
@@ -67,25 +69,8 @@ async function GETHandler(req: Request) {
     const limit = Math.max(1, Math.min(100, parseInt(searchParams.get('limit') || '50', 10)));
     const offset = (page - 1) * limit;
 
-    // Servants and class leaders remain scoped to assigned classes, even when
-    // a legacy church has enabled broad reads for other non-privileged roles.
-    const effectiveScope = readScopeClassIds(access);
-
-    if (!access.privileged && classId) {
-      const allowed = effectiveScope === null || effectiveScope.includes(classId);
-      if (!allowed) return forbidden('غير مسموح بعرض خدام هذا الفصل');
-    }
-
-    if (effectiveScope !== null && effectiveScope.length === 0) {
-      return jsonResponse({
-        data: [],
-        total: 0,
-        meta: { total: 0, page, limit, totalPages: 0 },
-      });
-    }
-
-    const scopeFilter = effectiveScope === null ? null : effectiveScope;
-
+    // Every registered member of the church can browse the servant directory.
+    // Contact details are removed below unless the account may view them.
     const servants = await query<{
       id: string;
       name: string;
@@ -111,13 +96,9 @@ async function GETHandler(req: Request) {
          AND ($2::text IS NULL OR s."role"::text = $2)
          AND ($3::text IS NULL OR s."phone" ILIKE '%' || $3 || '%')
          AND ($4::uuid IS NULL OR sc."classesId" = $4)
-         AND ($7::uuid[] IS NULL OR EXISTS (
-           SELECT 1 FROM "servants_classes" sc2
-           WHERE sc2."servantsId" = s."id" AND sc2."classesId" = ANY($7::uuid[])
-         ))
        ORDER BY s."createdAt" DESC
        LIMIT $5 OFFSET $6`,
-      [search, role, phone, classId, limit, offset, scopeFilter],
+      [search, role, phone, classId, limit, offset],
     );
 
     const countRow = await queryOne<{ total: number }>(
@@ -127,12 +108,8 @@ async function GETHandler(req: Request) {
        WHERE ($1::text IS NULL OR s."name" ILIKE '%' || $1 || '%')
          AND ($2::text IS NULL OR s."role"::text = $2)
          AND ($3::text IS NULL OR s."phone" ILIKE '%' || $3 || '%')
-         AND ($4::uuid IS NULL OR sc."classesId" = $4)
-         AND ($5::uuid[] IS NULL OR EXISTS (
-           SELECT 1 FROM "servants_classes" sc2
-           WHERE sc2."servantsId" = s."id" AND sc2."classesId" = ANY($5::uuid[])
-         ))`,
-      [search, role, phone, classId, scopeFilter],
+         AND ($4::uuid IS NULL OR sc."classesId" = $4)`,
+      [search, role, phone, classId],
     );
 
     const total = countRow?.total || 0;
@@ -157,9 +134,8 @@ async function GETHandler(req: Request) {
            (c."leadServantId" = sc."servantsId") AS "isClassLeader"
          FROM "servants_classes" sc
          JOIN "classes" c ON c."id" = sc."classesId"
-         WHERE sc."servantsId" = ANY($1::uuid[])
-           AND ($2::uuid[] IS NULL OR c."id" = ANY($2::uuid[]))`,
-        [servantIds, scopeFilter],
+         WHERE sc."servantsId" = ANY($1::uuid[])`,
+        [servantIds],
       );
 
       for (const row of classRows) {
@@ -224,8 +200,10 @@ async function GETHandler(req: Request) {
 
     const data = servants.map((s) => {
       const servantClasses = classesMap[s.id] || [];
+      const { phone, email, ...rest } = s;
       return {
-        ...s,
+        ...rest,
+        ...(canViewContact ? { phone, email } : {}),
         classes: servantClasses,
         generalService: servantClasses.some((c) => isGeneralServiceGrade(c.grade)),
         lastTransfer: lastTransfers.get(s.id) ?? null,

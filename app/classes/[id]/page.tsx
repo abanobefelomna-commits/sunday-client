@@ -28,6 +28,11 @@ export default function ClassDetailsPage({
 }) {
   const { id } = use(params);
   const { t } = useI18n();
+  const gradeLabel = (grade: string) => {
+    const key = `grade.${grade}`;
+    const translated = t(key as Parameters<typeof t>[0]);
+    return translated === key ? t("classDetail.serviceClass") : translated;
+  };
   const [classData, setClassData] = useState<ClassItem | null>(null);
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
@@ -124,7 +129,7 @@ export default function ClassDetailsPage({
         {/* Cover Header */}
         <div className="cover bg-gradient-to-tr from-blue-700 to-indigo-500 min-h-44 rounded-3xl p-6 text-white flex flex-col justify-end shadow-xl">
           <small className="opacity-80">
-            {classData.grade === "general" ? t("classDetail.general") : t("classDetail.serviceClass")}
+            {classData.grade === "general" ? t("classDetail.general") : gradeLabel(classData.grade)}
           </small>
           <h1 className="text-3xl font-extrabold mt-1">{classData.name}</h1>
           <p className="text-sm opacity-90 mt-1">{t("classDetail.academicYear", { year: classData.academicYear })}</p>
@@ -335,9 +340,7 @@ export default function ClassDetailsPage({
                   >
                     {c.phone}
                   </a>
-                ) : (
-                  <span className="text-xs text-slate-400">{t("classDetail.phoneMissing")}</span>
-                )}
+                ) : null}
               </div>
             ))
           ) : (
@@ -393,9 +396,7 @@ export default function ClassDetailsPage({
                     >
                       {s.phone}
                     </a>
-                  ) : (
-                    <span className="text-xs text-slate-400">{t("classDetail.phoneMissing")}</span>
-                  )}
+                  ) : null}
                 </div>
               );
             })

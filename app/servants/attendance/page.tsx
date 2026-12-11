@@ -41,7 +41,6 @@ type Summary = {
 type RosterServant = {
   id: string;
   name: string;
-  phone: string;
   role: string;
   avatar: string | null;
 };
