@@ -56,6 +56,7 @@ interface ChurchJoinCode {
   churchSlug: string;
   churchStatus: string;
   purpose: "admin" | "priest";
+  serviceKey: string | null;
   classId: string | null;
   className: string | null;
   codePrefix: string | null;
@@ -85,6 +86,8 @@ interface ChurchCodeReadiness {
   reusableMembershipCodes: boolean;
   migration008Applied: boolean;
   migration009Applied: boolean;
+  serviceKeyPresent: boolean;
+  migration016Applied: boolean;
 }
 
 interface DashboardStats {
@@ -106,6 +109,16 @@ function churchCodePurposeLabel(purpose: ChurchJoinCode["purpose"], locale: stri
     return purpose === "admin" ? "Administrator invitation" : "Priest invitation";
   }
   return purpose === "admin" ? "رمز تسجيل للمسؤول" : "رمز تسجيل للأب الكاهن";
+}
+
+function serviceKeyLabel(serviceKey: string | null | undefined, locale: string): string {
+  if (!serviceKey || serviceKey === "sunday_school") {
+    return locale === "en" ? "Sunday school" : "خدمة مدارس الأحد";
+  }
+  if (serviceKey === "preparatory") {
+    return locale === "en" ? "Preparatory service" : "خدمة الإعدادي";
+  }
+  return locale === "en" ? "Secondary service" : "خدمة الثانوي";
 }
 
 function formatDate(value: string | null, locale: string): string {
@@ -170,6 +183,10 @@ export default function SuperAdminDashboardPage() {
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [markingNotifications, setMarkingNotifications] = useState(false);
   const [activeTab, setActiveTab] = useState<"codes" | "churches" | "join-codes">("codes");
+  const [adminServiceSelections, setAdminServiceSelections] = useState<
+    Record<string, "sunday_school" | "preparatory">
+  >({});
+  const [activatingServiceChurchId, setActivatingServiceChurchId] = useState<string | null>(null);
 
   // Create Code Modal / State
   const [showGenerateModal, setShowGenerateModal] = useState(false);
@@ -451,6 +468,35 @@ export default function SuperAdminDashboardPage() {
     }
   }
 
+  function adminServiceSelection(church: ChurchJoinCode): "sunday_school" | "preparatory" {
+    return (
+      adminServiceSelections[church.churchId] ??
+      (church.serviceKey === "preparatory" ? "preparatory" : "sunday_school")
+    );
+  }
+
+  async function handleActivatePreparatoryService(church: ChurchItem) {
+    setActivatingServiceChurchId(church.id);
+    try {
+      const res = await fetch(`/api/super-admin/churches/${church.id}/services`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ key: "preparatory", isActive: true }),
+      });
+      const data = await res.json() as { message?: string };
+      if (!res.ok) throw new Error(data.message || "تعذر تفعيل خدمة الإعدادي");
+      toast.success(
+        locale === "en"
+          ? `Preparatory service activated for ${church.name}.`
+          : `تم تفعيل خدمة الإعدادي لكنيسة ${church.name}.`,
+      );
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : "تعذر تفعيل خدمة الإعدادي");
+    } finally {
+      setActivatingServiceChurchId(null);
+    }
+  }
+
   async function handleIssueJoinCode(church: ChurchJoinCode) {
     const purposeLabel = churchCodePurposeLabel(church.purpose, locale);
     try {
@@ -461,6 +507,9 @@ export default function SuperAdminDashboardPage() {
           action: "issue",
           purpose: church.purpose,
           expiresInHours: 24,
+          ...(church.purpose === "admin"
+            ? { serviceKey: adminServiceSelection(church) }
+            : {}),
         }),
       });
       const data = await res.json() as { code?: unknown; message?: string };
@@ -637,6 +686,38 @@ export default function SuperAdminDashboardPage() {
   const canIssuePurposeCode = () => {
     if (!codeReadiness?.migration008Applied) return false;
     return codeReadiness.migration009Applied;
+  };
+
+  const renderAdminServiceSelector = (church: ChurchJoinCode) => {
+    if (church.purpose !== "admin") return null;
+    const canBindPreparatory = codeReadiness?.migration016Applied === true;
+    return (
+      <label className="flex min-w-44 flex-col gap-1 text-[10px] font-bold text-slate-500 dark:text-slate-400">
+        <span>{locale === "en" ? "Administrator service" : "خدمة المسؤول"}</span>
+        <select
+          value={adminServiceSelection(church)}
+          onChange={(event) => {
+            const value = event.target.value === "preparatory" ? "preparatory" : "sunday_school";
+            setAdminServiceSelections((current) => ({ ...current, [church.churchId]: value }));
+          }}
+          disabled={!canIssuePurposeCode()}
+          className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-800 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+        >
+          <option value="sunday_school">
+            {locale === "en" ? "Sunday school" : "خدمة مدارس الأحد"}
+          </option>
+          <option value="preparatory" disabled={!canBindPreparatory}>
+            {locale === "en"
+              ? canBindPreparatory
+                ? "Preparatory service"
+                : "Preparatory service (Migration 016 required)"
+              : canBindPreparatory
+                ? "خدمة الإعدادي"
+                : "خدمة الإعدادي (يتطلب Migration 016)"}
+          </option>
+        </select>
+      </label>
+    );
   };
 
   const renderManagedCodeActions = (church: ChurchJoinCode) => {
@@ -1198,13 +1279,14 @@ export default function SuperAdminDashboardPage() {
                       <th className="py-3.5 px-4 text-start font-bold">المسؤول / المنشئ</th>
                       <th className="py-3.5 px-4 text-start font-bold">رمز الإنشاء المرتبط</th>
                       <th className="py-3.5 px-4 text-start font-bold">الحالة</th>
+                      <th className="py-3.5 px-4 text-start font-bold">الخدمات</th>
                       <th className="py-3.5 px-4 text-start font-bold">تاريخ التسجيل</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
                     {filteredChurches.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="py-10 text-center text-slate-400">
+                        <td colSpan={8} className="py-10 text-center text-slate-400">
                           لا توجد كنائس مطابقة للبحث
                         </td>
                       </tr>
@@ -1262,6 +1344,20 @@ export default function SuperAdminDashboardPage() {
                               </span>
                             )}
                           </td>
+                          <td className="py-3.5 px-4">
+                            <button
+                              type="button"
+                              onClick={() => void handleActivatePreparatoryService(church)}
+                              disabled={
+                                activatingServiceChurchId === church.id || church.status !== "active"
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:border-indigo-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                            >
+                              {activatingServiceChurchId === church.id
+                                ? (locale === "en" ? "Activating…" : "جارٍ التفعيل…")
+                                : (locale === "en" ? "Activate preparatory service" : "تفعيل خدمة الإعدادي")}
+                            </button>
+                          </td>
                           <td className="py-3.5 px-4 text-slate-500">
                             {new Date(church.createdAt).toLocaleDateString("ar-EG")}
                           </td>
@@ -1296,6 +1392,13 @@ export default function SuperAdminDashboardPage() {
                   : "لم يتم التحقق من Migration 009. إصدار دعوات إضافية للمسؤول أو الكاهن متوقف حتى تجهيز دعم تعدد رموز الأدوار."}
               </div>
             ) : null}
+            {codeReadiness && !codeReadiness.migration016Applied ? (
+              <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                {locale === "en"
+                  ? "Platform Migration 016 is not verified. Administrator invitations stay bound to Sunday school; preparatory-service administrator codes are disabled."
+                  : "لم يتم التحقق من Migration 016 في قاعدة بيانات المنصة. تبقى دعوات المسؤول مرتبطة بمدارس الأحد، وإصدار أكواد مسؤول لخدمة الإعدادي متوقف."}
+              </div>
+            ) : null}
 
             <div className="space-y-3 md:hidden">
               {churchJoinCodes.length === 0 ? (
@@ -1317,6 +1420,12 @@ export default function SuperAdminDashboardPage() {
                     </div>
                     <div>
                       <p className="text-xs font-bold text-slate-600 dark:text-slate-300">{churchCodePurposeLabel(church.purpose, locale)}</p>
+                      {church.purpose === "admin" ? (
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          {locale === "en" ? "Service: " : "الخدمة: "}
+                          {serviceKeyLabel(church.serviceKey, locale)}
+                        </p>
+                      ) : null}
                       <div className="mt-1 min-h-7">
                         {revealed ? (
                           <code className="block max-w-full break-all rounded-lg bg-slate-100 px-2 py-1.5 text-xs font-bold text-slate-900 dark:bg-slate-800 dark:text-slate-100" dir="ltr">{revealed}</code>
@@ -1342,6 +1451,9 @@ export default function SuperAdminDashboardPage() {
                         </dd>
                       </div>
                     </dl>
+                    {church.purpose === "admin" ? (
+                      <div className="pt-1">{renderAdminServiceSelector(church)}</div>
+                    ) : null}
                     {renderManagedCodeActions(church)}
                   </article>
                 );
@@ -1375,6 +1487,12 @@ export default function SuperAdminDashboardPage() {
                           </td>
                           <td className="max-w-56 px-4 py-3.5">
                             <div>{churchCodePurposeLabel(church.purpose, locale)}</div>
+                            {church.purpose === "admin" ? (
+                              <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                                {locale === "en" ? "Service: " : "الخدمة: "}
+                                {serviceKeyLabel(church.serviceKey, locale)}
+                              </div>
+                            ) : null}
                           </td>
                           <td className="max-w-64 px-4 py-3.5">
                             {revealed ? (
@@ -1397,7 +1515,12 @@ export default function SuperAdminDashboardPage() {
                             {church.lastUsedAt ? <div className="mt-1 text-[10px] text-slate-500">{locale === "en" ? "Last used: " : "آخر استخدام: "}{formatDate(church.lastUsedAt, locale)}</div> : null}
                           </td>
                           <td className="px-4 py-3.5 text-slate-500">{formatDate(church.createdAt, locale)}</td>
-                          <td className="px-4 py-3.5 text-end">{renderManagedCodeActions(church)}</td>
+                          <td className="px-4 py-3.5 text-end">
+                            {church.purpose === "admin" ? (
+                              <div className="mb-1.5 flex justify-end">{renderAdminServiceSelector(church)}</div>
+                            ) : null}
+                            {renderManagedCodeActions(church)}
+                          </td>
                         </tr>
                       );
                     })}
