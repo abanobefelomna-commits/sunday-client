@@ -5,12 +5,19 @@ import {
   canReadClass,
   isClassLeaderAccess,
   isPrivilegedRole,
+  isPriestAccess,
   readAllClassesEnabled,
   type AccessContext,
 } from './access';
 import { requireTenantContext } from './tenant/context';
 import { findServantForUser } from './servants';
 import { emailVerificationAllowsSignIn } from './email-verification';
+import {
+  loadServiceAccess,
+  loadServiceClassIds,
+  readRequestedServiceKey,
+  resolveRequestedServiceId,
+} from './services';
 
 export {
   canAssignServantRole,
@@ -114,16 +121,50 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
     // Pre-settings tenants keep the previous behaviour.
   }
 
+  const accountRole = account?.role || user.role;
+  const servantRole = servant?.role ?? null;
+  const priest = isPriestAccess({ role: accountRole, servantRole });
+  const serviceAccess = await loadServiceAccess(user.sub, { priest });
+
+  let classIds = [...new Set(scoped.map((row) => row.id))];
+  let ledClassIds = [...new Set(led.map((row) => row.id))];
+
+  // Multi-service churches: an administrator is limited to the classes of the
+  // services they administer, and every other account to the classes of the
+  // services where it holds an active membership. Priests keep church-wide
+  // visibility and a single-service church keeps the legacy behaviour.
+  if (
+    serviceAccess.schemaPresent &&
+    serviceAccess.serviceScoped &&
+    !serviceAccess.allServices
+  ) {
+    const allowedClasses = new Set(
+      await loadServiceClassIds(serviceAccess.serviceIds),
+    );
+    classIds = classIds.filter((id) => allowedClasses.has(id));
+    ledClassIds = ledClassIds.filter((id) => allowedClasses.has(id));
+
+    if (privileged && serviceAccess.adminServiceIds.length > 0) {
+      const adminClassIds = await loadServiceClassIds(serviceAccess.adminServiceIds);
+      classIds = [...new Set([...classIds, ...adminClassIds])];
+    }
+  }
+
   return {
     privileged,
-    classIds: [...new Set(scoped.map((row) => row.id))],
-    ledClassIds: [...new Set(led.map((row) => row.id))],
+    classIds,
+    ledClassIds,
     userId: user.sub,
-    role: account?.role || user.role,
+    role: accountRole,
     servantId: servant?.id ?? null,
-    servantRole: servant?.role ?? null,
+    servantRole,
     permissions,
     readAllClasses,
+    serviceIds: serviceAccess.serviceIds,
+    adminServiceIds: serviceAccess.adminServiceIds,
+    allServices: serviceAccess.allServices,
+    serviceScoped: serviceAccess.serviceScoped,
+    serviceKeyById: serviceAccess.serviceKeyById,
   };
 }
 
@@ -214,6 +255,22 @@ export function unauthorized(message = 'لازم تسجّل الدخول الأ�
 
 export function forbidden(message = 'مش مسموح لك بالوصول', code = 'FORBIDDEN') {
   return NextResponse.json({ message, code, statusCode: 403 }, { status: 403 });
+}
+
+/**
+ * Reject a client-selected service that the account may not address. The
+ * selector is display-only, but answering 403 keeps the contract explicit
+ * instead of silently returning another service's data.
+ */
+export function forbiddenServiceSelection(
+  req: Request,
+  access: Pick<AccessContext, 'serviceScoped' | 'allServices' | 'serviceIds' | 'serviceKeyById'>,
+) {
+  const resolution = resolveRequestedServiceId(access, readRequestedServiceKey(req));
+  if (resolution.ok) return null;
+  return resolution.code === 'SERVICE_UNKNOWN'
+    ? forbidden('الخدمة المطلوبة غير موجودة', 'SERVICE_UNKNOWN')
+    : forbidden('غير مسموح لك بالوصول إلى هذه الخدمة', 'SERVICE_NOT_ALLOWED');
 }
 
 export function notFound(message = 'العنصر غير موجود') {

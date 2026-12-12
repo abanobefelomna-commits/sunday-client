@@ -26,7 +26,53 @@ export type AccessContext = {
    * New churches default to false; see `access.readAllClasses`.
    */
   readAllClasses?: boolean;
+  /** Active services the account may read. Empty when the schema is absent. */
+  serviceIds?: string[];
+  /** Active services the account administers. */
+  adminServiceIds?: string[];
+  /** Priests see every active service without membership rows. */
+  allServices?: boolean;
+  /**
+   * True when the church has more than one active service. Service scoping is
+   * then enforced even for administrators; a single-service church keeps the
+   * exact legacy behaviour.
+   */
+  serviceScoped?: boolean;
+  /** Active service id -> key, used only to validate the client's display choice. */
+  serviceKeyById?: Record<string, 'sunday_school' | 'preparatory' | 'secondary'>;
 };
+
+/**
+ * True when the account is restricted to its services. Priests are never
+ * restricted; legacy and single-service churches never set the flag.
+ */
+export function isServiceScopedAccess(
+  access: Pick<AccessContext, 'serviceScoped' | 'allServices'>,
+): boolean {
+  return access.serviceScoped === true && access.allServices !== true;
+}
+
+/** True when the account holds an active membership (or is a priest). */
+export function canAccessService(
+  access: Pick<AccessContext, 'serviceScoped' | 'allServices' | 'serviceIds'>,
+  serviceId: string | null | undefined,
+): boolean {
+  if (!access.serviceScoped) return true;
+  if (access.allServices) return true;
+  if (!serviceId) return false;
+  return (access.serviceIds ?? []).includes(serviceId);
+}
+
+/** True when the account administers the given service (priests administer all). */
+export function isServiceAdmin(
+  access: Pick<AccessContext, 'serviceScoped' | 'allServices' | 'adminServiceIds'>,
+  serviceId: string | null | undefined,
+): boolean {
+  if (!access.serviceScoped) return false;
+  if (access.allServices) return true;
+  if (!serviceId) return false;
+  return (access.adminServiceIds ?? []).includes(serviceId);
+}
 
 /**
  * Parse the stored `access.readAllClasses` setting. jsonb normally arrives as
@@ -93,8 +139,13 @@ export function readScopeClassIds(
     servantRole?: string | null;
     ledClassIds?: string[];
     readAllClasses?: boolean;
+    serviceScoped?: boolean;
+    allServices?: boolean;
   },
 ): string[] | null {
+  // In a multi-service church nothing may read across service boundaries.
+  // `classIds` is already restricted to the services this account may use.
+  if (isServiceScopedAccess(access)) return effectiveClassIds(access);
   if (access.privileged) return null;
   if (
     access.readAllClasses === true &&
@@ -114,8 +165,11 @@ export function hasBroadClassRead(
     servantRole?: string | null;
     ledClassIds?: string[];
     readAllClasses?: boolean;
+    serviceScoped?: boolean;
+    allServices?: boolean;
   },
 ): boolean {
+  if (isServiceScopedAccess(access)) return false;
   return (
     access.privileged ||
     (access.readAllClasses === true &&
@@ -133,7 +187,7 @@ export function hasBroadClassRead(
  * `null` stays privileged-only for unassigned children.
  */
 export function canReadClass(access: AccessContext, classId: string | null | undefined): boolean {
-  if (access.privileged) return true;
+  if (access.privileged && !isServiceScopedAccess(access)) return true;
   if (!classId) return false;
   if (hasBroadClassRead(access)) return true;
   return effectiveClassIds(access).includes(classId);
@@ -141,7 +195,7 @@ export function canReadClass(access: AccessContext, classId: string | null | und
 
 /** True when the user may change care/attendance data for this class. */
 export function canWriteClass(access: AccessContext, classId: string | null | undefined): boolean {
-  if (access.privileged) return true;
+  if (access.privileged && !isServiceScopedAccess(access)) return true;
   return !!classId && effectiveClassIds(access).includes(classId);
 }
 
@@ -159,9 +213,13 @@ export function canWriteClass(access: AccessContext, classId: string | null | un
  * grants extra permissions.
  */
 export function isChurchWideAttendanceManager(
-  access: Pick<AccessContext, 'privileged' | 'permissions' | 'servantRole' | 'ledClassIds'>,
+  access: Pick<
+    AccessContext,
+    'privileged' | 'permissions' | 'servantRole' | 'ledClassIds' | 'serviceScoped' | 'allServices'
+  >,
 ): boolean {
   if (isClassLeaderAccess(access)) return false;
+  if (isServiceScopedAccess(access)) return false;
   if (access.privileged) return true;
   return (
     access.permissions?.includes('classes.write') === true &&
@@ -187,6 +245,7 @@ export function canReadServantAttendance(
   if (isChurchWideAttendanceManager(access)) return true;
   if (!classId) return false;
   if (!effectiveClassIds(access).includes(classId)) return false;
+  if (access.privileged) return true;
   // Class leaders get their led class from effectiveClassIds. Other scoped
   // accounts still need the attendance read permission.
   return (
@@ -207,6 +266,7 @@ export function canWriteServantAttendance(
 ): boolean {
   if (isChurchWideAttendanceManager(access)) return true;
   if (!classId) return false;
+  if (access.privileged) return effectiveClassIds(access).includes(classId);
   return isClassLeaderAccess(access) && effectiveClassIds(access).includes(classId);
 }
 
@@ -299,6 +359,36 @@ export function canManageClassPriests(
   return canManageClassStructure(access) && !isPriestAccess(access);
 }
 
+/**
+ * True when the class itself is inside the account's service scope. In a
+ * multi-service church `classIds` already holds exactly the classes an account
+ * may use (membership services for regular accounts, administered services for
+ * scoped administrators). Legacy and single-service churches stay unrestricted.
+ */
+export function isClassInServiceScope(
+  access: Pick<AccessContext, 'serviceScoped' | 'allServices' | 'classIds'>,
+  classId: string | null | undefined,
+): boolean {
+  if (!isServiceScopedAccess(access)) return true;
+  return !!classId && uniqueIds(access.classIds).includes(classId);
+}
+
+/** Structure editing (rename, description, leader) scoped to the class service. */
+export function canManageClassStructureForClass(
+  access: AccessContext,
+  classId: string | null | undefined,
+): boolean {
+  return canManageClassStructure(access) && isClassInServiceScope(access, classId);
+}
+
+/** Responsible-priest assignment scoped to the class service. */
+export function canManageClassPriestsForClass(
+  access: AccessContext,
+  classId: string | null | undefined,
+): boolean {
+  return canManageClassPriests(access) && isClassInServiceScope(access, classId);
+}
+
 export function canViewPrivateNotes(access: AccessContext, authorId: string | null): boolean {
   return access.privileged || (!!authorId && access.userId === authorId);
 }
@@ -376,10 +466,26 @@ export function canViewServantContact(
  * `servants.write` permission keep the existing church-wide ability.
  */
 export function canManageServantsInClass(
-  access: Pick<AccessContext, 'privileged' | 'servantRole' | 'ledClassIds' | 'permissions'>,
+  access: Pick<
+    AccessContext,
+    | 'privileged'
+    | 'servantRole'
+    | 'ledClassIds'
+    | 'permissions'
+    | 'classIds'
+    | 'serviceScoped'
+    | 'allServices'
+  >,
   classId: string | null | undefined,
 ): boolean {
-  if (access.privileged) return true;
+  if (access.privileged) {
+    // A service-scoped administrator manages servants in the classes of the
+    // services they administer, never in another service.
+    if (isServiceScopedAccess(access)) {
+      return !!classId && uniqueIds(access.classIds).includes(classId);
+    }
+    return true;
+  }
   if (isClassLeaderAccess(access)) {
     return !!classId && uniqueIds(access.ledClassIds).includes(classId);
   }
@@ -393,11 +499,24 @@ export function canManageServantsInClass(
 export function canManageServantRecord(
   access: Pick<
     AccessContext,
-    'privileged' | 'servantRole' | 'ledClassIds' | 'permissions' | 'servantId'
+    | 'privileged'
+    | 'servantRole'
+    | 'ledClassIds'
+    | 'permissions'
+    | 'servantId'
+    | 'classIds'
+    | 'serviceScoped'
+    | 'allServices'
   >,
   record: { id: string; role: string | null; classIds: string[] },
 ): boolean {
-  if (access.privileged) return true;
+  if (access.privileged) {
+    if (isServiceScopedAccess(access)) {
+      const allowed = new Set(uniqueIds(access.classIds));
+      return record.classIds.some((id) => allowed.has(id));
+    }
+    return true;
+  }
   if (isClassLeaderAccess(access)) {
     if (record.role !== 'خادم') return false;
     const led = uniqueIds(access.ledClassIds);
