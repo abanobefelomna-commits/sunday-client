@@ -34,7 +34,11 @@ test('access context exposes led classes and keeps leaders scoped in legacy chur
     middleware,
     /SELECT "id" FROM "classes" WHERE "leadServantId" = \$1/,
   );
-  assert.match(middleware, /ledClassIds: \[\.\.\.new Set\(led\.map/);
+  assert.match(
+    middleware,
+    /(ledClassIds: \[\.\.\.new Set\(led\.map|let ledClassIds = \[\.\.\.new Set\(led\.map)/,
+  );
+  assert.match(middleware, /^\s+ledClassIds,$/m);
 });
 
 test('servant APIs authorize every record by led class and blocked role changes', () => {
