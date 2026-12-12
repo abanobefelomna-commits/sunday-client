@@ -6,6 +6,7 @@ import { recordAudit, requestIp } from '@/src/server/audit';
 import {
   getAuthUser,
   getAccessContext,
+  forbiddenServiceSelection,
   jsonResponse,
   unauthorized,
   forbidden,
@@ -22,6 +23,8 @@ async function GETHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
     const canManage = canManagePromotions(access);
     const classScope = readScopeClassIds(access);
 
@@ -129,6 +132,8 @@ async function POSTHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
     if (!canManagePromotions(access)) {
       return forbidden('إدارة الترقية متاحة للمسؤول والكاهن والمسؤولين المصرح لهم فقط');
     }

@@ -7,6 +7,7 @@ import {
   getAccessContext,
   canAssignServantRole,
   isClassLeaderAccess,
+  forbiddenServiceSelection,
   jsonResponse,
   badRequest,
   serverError,
@@ -53,6 +54,8 @@ async function GETHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
     await ensureDefaultClasses();
 
     const { searchParams } = new URL(req.url);
@@ -68,6 +71,16 @@ async function GETHandler(req: Request) {
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const limit = Math.max(1, Math.min(100, parseInt(searchParams.get('limit') || '50', 10)));
     const offset = (page - 1) * limit;
+
+    // A service-scoped administrator only sees servants of the services they
+    // administer. The directory remains church-wide for everyone else.
+    const serviceFilterIds =
+      access.privileged &&
+      access.serviceScoped &&
+      !access.allServices &&
+      (access.adminServiceIds ?? []).length > 0
+        ? access.adminServiceIds
+        : null;
 
     // Every registered member of the church can browse the servant directory.
     // Contact details are removed below unless the account may view them.
@@ -96,9 +109,24 @@ async function GETHandler(req: Request) {
          AND ($2::text IS NULL OR s."role"::text = $2)
          AND ($3::text IS NULL OR s."phone" ILIKE '%' || $3 || '%')
          AND ($4::uuid IS NULL OR sc."classesId" = $4)
+         AND (
+           $5::uuid[] IS NULL
+           OR EXISTS (
+             SELECT 1 FROM "servants_classes" scoped
+             JOIN "classes" scoped_class ON scoped_class."id" = scoped."classesId"
+             WHERE scoped."servantsId" = s."id"
+               AND scoped_class."serviceId" = ANY($5::uuid[])
+           )
+           OR EXISTS (
+             SELECT 1 FROM "user_service_memberships" membership
+             WHERE membership."userId" = s."userId"
+               AND membership."serviceId" = ANY($5::uuid[])
+               AND membership."status" = 'active'
+           )
+         )
        ORDER BY s."createdAt" DESC
-       LIMIT $5 OFFSET $6`,
-      [search, role, phone, classId, limit, offset],
+       LIMIT $6 OFFSET $7`,
+      [search, role, phone, classId, serviceFilterIds, limit, offset],
     );
 
     const countRow = await queryOne<{ total: number }>(
@@ -108,8 +136,23 @@ async function GETHandler(req: Request) {
        WHERE ($1::text IS NULL OR s."name" ILIKE '%' || $1 || '%')
          AND ($2::text IS NULL OR s."role"::text = $2)
          AND ($3::text IS NULL OR s."phone" ILIKE '%' || $3 || '%')
-         AND ($4::uuid IS NULL OR sc."classesId" = $4)`,
-      [search, role, phone, classId],
+         AND ($4::uuid IS NULL OR sc."classesId" = $4)
+         AND (
+           $5::uuid[] IS NULL
+           OR EXISTS (
+             SELECT 1 FROM "servants_classes" scoped
+             JOIN "classes" scoped_class ON scoped_class."id" = scoped."classesId"
+             WHERE scoped."servantsId" = s."id"
+               AND scoped_class."serviceId" = ANY($5::uuid[])
+           )
+           OR EXISTS (
+             SELECT 1 FROM "user_service_memberships" membership
+             WHERE membership."userId" = s."userId"
+               AND membership."serviceId" = ANY($5::uuid[])
+               AND membership."status" = 'active'
+           )
+         )`,
+      [search, role, phone, classId, serviceFilterIds],
     );
 
     const total = countRow?.total || 0;
@@ -237,6 +280,12 @@ async function POSTHandler(req: Request) {
     if (!broadManager && !isClassLeaderAccess(access)) {
       return forbidden('إدارة الخدام متاحة للمسؤول والكاهن وقائد الفصل فقط');
     }
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
+    const scopedServiceClassIds =
+      access.privileged && access.serviceScoped && !access.allServices
+        ? access.classIds
+        : null;
 
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') return badRequest('بيانات غير صالحة');
@@ -278,8 +327,9 @@ async function POSTHandler(req: Request) {
     const churchClasses = await query<ServiceClass & { leadServantId: string | null }>(
       `SELECT "id", "name", "grade"::text AS "grade", "isActive", "leadServantId"
        FROM "classes"
-       WHERE "churchId" = $1 AND "deletedAt" IS NULL`,
-      [tenantId],
+       WHERE "churchId" = $1 AND "deletedAt" IS NULL
+         AND ($2::uuid[] IS NULL OR "id" = ANY($2::uuid[]))`,
+      [tenantId, scopedServiceClassIds],
     );
 
     const parsed = parseServiceSelection({ classIds, generalService });
@@ -292,7 +342,7 @@ async function POSTHandler(req: Request) {
       requestedClassIds: parsed.classIds ?? [],
       generalService: parsed.generalService ?? (roleCode === 'general_servant'),
       roleCode,
-      allowedClassIds: !broadManager ? (access.ledClassIds ?? []) : null,
+      allowedClassIds: broadManager ? scopedServiceClassIds : (access.ledClassIds ?? []),
     });
 
     if (!selection.ok) {

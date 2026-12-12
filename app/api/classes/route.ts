@@ -1,7 +1,7 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne, transaction } from '@/src/server/db';
 import { ensureDefaultClasses } from '@/src/server/classes';
-import { canManageClassStructure } from '@/src/server/access';
+import { canManageClassStructure, isServiceScopedAccess } from '@/src/server/access';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { requireTenantContext } from '@/src/server/tenant/context';
 import {
@@ -138,6 +138,11 @@ async function POSTHandler(req: Request) {
     if (!user) return unauthorized();
     const access = await getAccessContext(user);
     if (!canManageClassStructure(access)) return forbidden();
+    // New classes are always Sunday-school classes until the class editor can
+    // choose a service. Service-scoped administrators must not create them.
+    if (isServiceScopedAccess(access)) {
+      return forbidden('إنشاء الفصول غير متاح لمسؤول خدمة في كنيسة متعددة الخدمات');
+    }
 
     let body: Record<string, unknown>;
     try {
@@ -199,6 +204,11 @@ async function PATCHHandler(req: Request) {
     if (!user) return unauthorized();
     const access = await getAccessContext(user);
     if (!canManageClassStructure(access)) return forbidden();
+    // Reordering takes the whole church class list; a scoped administrator
+    // only sees their own services, so the full-list contract cannot hold.
+    if (isServiceScopedAccess(access)) {
+      return forbidden('ترتيب الفصول غير متاح لمسؤول خدمة في كنيسة متعددة الخدمات');
+    }
 
     let body: Record<string, unknown>;
     try {

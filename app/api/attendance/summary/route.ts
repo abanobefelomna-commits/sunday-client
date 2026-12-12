@@ -4,6 +4,7 @@ import {
   getAuthUser,
   getAccessContext,
   canReadClass,
+  forbiddenServiceSelection,
   jsonResponse,
   badRequest,
   forbidden,
@@ -26,6 +27,8 @@ async function GETHandler(req: Request) {
     }
 
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
     if (!canReadClass(access, classId)) return forbidden();
 
     const records = await query<{

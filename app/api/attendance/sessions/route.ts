@@ -6,6 +6,7 @@ import {
   canReadClass,
   canWriteClass,
   readScopeClassIds,
+  forbiddenServiceSelection,
   jsonResponse,
   badRequest,
   forbidden,
@@ -19,6 +20,8 @@ async function GETHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
 
     const { searchParams } = new URL(req.url);
     const classId = isUuid(searchParams.get('classId')) ? searchParams.get('classId') : null;
@@ -92,6 +95,8 @@ async function POSTHandler(req: Request) {
     if (date > todayIso()) return badRequest('لا يمكن إنشاء جلسة بتاريخ مستقبلي');
 
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
     if (!canWriteClass(access, classId)) return forbidden();
 
     const session = await queryOne<{ id: string; classId: string; date: string; notes: string | null }>(

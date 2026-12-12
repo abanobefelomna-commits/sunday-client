@@ -1,6 +1,11 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne } from '@/src/server/db';
-import { canManageClassPriests, canManageClassStructure, canViewServantContact } from '@/src/server/access';
+import {
+  canManageClassPriestsForClass,
+  canManageClassStructure,
+  canManageClassStructureForClass,
+  canViewServantContact,
+} from '@/src/server/access';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { requireTenantContext } from '@/src/server/tenant/context';
 import {
@@ -152,7 +157,7 @@ async function GETHandler(
       leadServant,
       servants: visibleServants,
       priests,
-      canManagePriests: canManageClassPriests(access),
+      canManagePriests: canManageClassPriestsForClass(access, id),
       children,
       childrenCount: children.length,
       servantsCount: servants.length,
@@ -174,9 +179,11 @@ async function PATCHHandler(
     const user = await getAuthUser(req);
     if (!user) return unauthorized();
     const access = await getAccessContext(user);
-    if (!canManageClassStructure(access)) return forbidden();
     const { id } = await params;
     if (!isUuid(id)) return badRequest('معرّف الفصل غير صالح');
+    if (!canManageClassStructureForClass(access, id)) {
+      return forbidden('غير مسموح بتعديل فصل من خدمة أخرى');
+    }
 
     let body: Record<string, unknown>;
     try {

@@ -6,6 +6,7 @@ import {
   canManageServants,
   canReadClass,
   readScopeClassIds,
+  forbiddenServiceSelection,
   jsonResponse,
   badRequest,
   serverError,
@@ -22,6 +23,8 @@ async function GETHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
 
     const { searchParams } = new URL(req.url);
     const childId = isUuid(searchParams.get('childId')) ? searchParams.get('childId') : null;
@@ -153,6 +156,8 @@ async function POSTHandler(req: Request) {
     }
 
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
     const child = await queryOne<{ classId: string | null }>(
       `SELECT "classId" FROM "children" WHERE "id" = $1 AND "deletedAt" IS NULL LIMIT 1`,
       [childId],

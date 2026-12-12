@@ -5,6 +5,7 @@ import {
   getAccessContext,
   canReadClass,
   readScopeClassIds,
+  forbiddenServiceSelection,
   jsonResponse,
   forbidden,
   unauthorized,
@@ -17,6 +18,8 @@ async function GETHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
 
     const { searchParams } = new URL(req.url);
     const classId = isUuid(searchParams.get('classId')) ? searchParams.get('classId') : null;

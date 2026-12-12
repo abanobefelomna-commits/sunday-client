@@ -5,6 +5,7 @@ import {
   getAuthUser,
   getAccessContext,
   canWriteClass,
+  forbiddenServiceSelection,
   jsonResponse,
   badRequest,
   forbidden,
@@ -97,6 +98,8 @@ async function POSTHandler(req: Request) {
 
     const tenant = requireTenantContext();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
 
     // 1. Independently verify class write authorization on the server.
     const authorizedOps: ValidatedSyncOperation[] = [];

@@ -6,6 +6,7 @@ import {
   canReadClass,
   canWriteClass,
   readScopeClassIds,
+  forbiddenServiceSelection,
   jsonResponse,
   badRequest,
   forbidden,
@@ -21,6 +22,8 @@ async function GETHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
 
     const { searchParams } = new URL(req.url);
     const search = searchParams.get('search') || searchParams.get('name') || null;
@@ -192,7 +195,9 @@ async function POSTHandler(req: Request) {
     if (assignedServantId && !isUuid(assignedServantId)) return badRequest('الخادم المسؤول غير صالح');
 
     const access = await getAccessContext(auth);
-    if (!access.privileged && (!classId || !canWriteClass(access, classId))) return forbidden();
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
+    if (!canWriteClass(access, classId)) return forbidden();
 
     if (assignedServantId) {
       const servant = await queryOne<{ id: string }>(

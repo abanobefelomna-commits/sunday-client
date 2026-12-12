@@ -4,6 +4,7 @@ import {
   getAuthUser,
   getAccessContext,
   canWriteClass,
+  forbiddenServiceSelection,
   jsonResponse,
   badRequest,
   forbidden,
@@ -38,6 +39,8 @@ async function POSTHandler(req: Request) {
     if (records.length > 500) return badRequest('الحد الأقصى 500 سجل في المرة الواحدة');
 
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
     if (!canWriteClass(access, classId)) return forbidden();
 
     const childIds: string[] = [];

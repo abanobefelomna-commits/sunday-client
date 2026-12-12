@@ -1,6 +1,6 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { restoreDefaultClasses } from '@/src/server/classes';
-import { canManageClassStructure } from '@/src/server/access';
+import { canManageClassStructure, isServiceScopedAccess } from '@/src/server/access';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { getAccessContext, getAuthUser, jsonResponse, forbidden, serverError, unauthorized, conflict } from '@/src/server/middleware';
 
@@ -14,6 +14,9 @@ async function POSTHandler(req: Request) {
     if (!user) return unauthorized();
     const access = await getAccessContext(user);
     if (!canManageClassStructure(access)) return forbidden();
+    if (isServiceScopedAccess(access)) {
+      return forbidden('استعادة الفصول الافتراضية غير متاحة لمسؤول خدمة في كنيسة متعددة الخدمات');
+    }
 
     await restoreDefaultClasses();
     await recordAudit({

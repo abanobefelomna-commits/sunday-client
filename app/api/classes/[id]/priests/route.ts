@@ -13,7 +13,7 @@ import {
   unauthorized,
   serverError,
 } from '@/src/server/middleware';
-import { canManageClassPriests } from '@/src/server/access';
+import { canManageClassPriestsForClass } from '@/src/server/access';
 import { assignedClassPriests, availableClassPriests, replaceClassPriests } from '@/src/server/class-priests';
 import { isUuid } from '@/src/server/validation';
 
@@ -34,7 +34,7 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ id: stri
     );
     if (!cls) return notFound('الفصل غير موجود');
 
-    const canManage = canManageClassPriests(access);
+    const canManage = canManageClassPriestsForClass(access, id);
     return jsonResponse({
       assigned: await assignedClassPriests(id, churchId),
       candidates: canManage ? await availableClassPriests() : [],
@@ -54,7 +54,7 @@ async function PUTHandler(req: Request, { params }: { params: Promise<{ id: stri
     if (!isUuid(id)) return badRequest('معرّف الفصل غير صالح');
 
     const access = await getAccessContext(auth);
-    if (!canManageClassPriests(access)) {
+    if (!canManageClassPriestsForClass(access, id)) {
       return forbidden('تعيين الكاهن المسؤول متاح لمسؤول الخدمة فقط');
     }
 

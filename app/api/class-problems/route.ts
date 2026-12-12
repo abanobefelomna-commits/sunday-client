@@ -3,6 +3,7 @@ import {
   getAuthUser,
   getAccessContext,
   canReadClass,
+  forbiddenServiceSelection,
   jsonResponse,
   badRequest,
   forbidden,
@@ -18,6 +19,8 @@ async function GETHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
 
     const { searchParams } = new URL(req.url);
     const classIdParam = searchParams.get('classId');
@@ -54,6 +57,8 @@ async function POSTHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
 
     const ip = getRequestIp(req);
     const limit = rateLimit(`class-problem:${auth.sub}:${ip}`, 20, 60 * 60);

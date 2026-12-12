@@ -8,6 +8,7 @@ import {
   canAssignServantRole,
   canManageServantRecord,
   isClassLeaderAccess,
+  forbiddenServiceSelection,
   jsonResponse,
   notFound,
   forbidden,
@@ -28,6 +29,7 @@ import { revokeAllUserRefreshTokens } from '@/src/server/auth';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { isUuid } from '@/src/server/validation';
 import { canManagePrivilegedServants, canViewServantContact } from '@/src/server/access';
+import { servantBelongsToServices } from '@/src/server/services';
 import type { AccessContext } from '@/src/server/middleware';
 import {
   isGeneralServiceGrade,
@@ -363,12 +365,23 @@ async function GETHandler(
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
     const { id } = await params;
     if (!isUuid(id)) return badRequest('معرّف الخادم غير صالح');
 
     const record = await loadServantAccessRecord(id);
     if (!record) {
       return notFound('الخادم غير موجود');
+    }
+    if (
+      access.privileged &&
+      access.serviceScoped &&
+      !access.allServices &&
+      (access.adminServiceIds ?? []).length > 0 &&
+      !(await servantBelongsToServices(id, access.adminServiceIds ?? []))
+    ) {
+      return forbidden('غير مسموح بعرض بيانات خادم من خدمة أخرى');
     }
 
     // Every registered member of the church may open a servant profile. The
@@ -420,6 +433,8 @@ async function PATCHHandler(
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
     const { id } = await params;
     if (!isUuid(id)) return badRequest('معرّف الخادم غير صالح');
 
@@ -666,6 +681,8 @@ async function DELETEHandler(
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
     const { id } = await params;
     if (!isUuid(id)) return badRequest('معرّف الخادم غير صالح');
 

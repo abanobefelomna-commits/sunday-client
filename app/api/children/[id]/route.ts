@@ -5,6 +5,7 @@ import {
   getAccessContext,
   canReadClass,
   canWriteClass,
+  forbiddenServiceSelection,
   jsonResponse,
   notFound,
   forbidden,
@@ -63,6 +64,8 @@ async function GETHandler(
     if (!row) return notFound('الطفل غير موجود');
 
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
     if (!canReadClass(access, row.classId)) return forbidden();
 
     return jsonResponse({
@@ -107,6 +110,8 @@ async function PATCHHandler(
     if (!existing) return notFound('الطفل غير موجود');
 
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
     if (!canWriteClass(access, existing.classId)) return forbidden();
 
     const body = (await req.json()) as Record<string, unknown>;
@@ -118,7 +123,7 @@ async function PATCHHandler(
         return badRequest('معرّف الفصل غير صالح');
       }
       targetClassId = body.classId === null || body.classId === '' ? null : (body.classId as string);
-      if (!access.privileged && !canWriteClass(access, targetClassId)) return forbidden();
+      if (!canWriteClass(access, targetClassId)) return forbidden();
     }
 
     if (has('birthDate') && body.birthDate !== null && body.birthDate !== '' && !isIsoDate(body.birthDate)) {
@@ -225,6 +230,8 @@ async function DELETEHandler(
     if (!child) return notFound('الطفل غير موجود');
 
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
     if (!canWriteClass(access, child.classId)) return forbidden();
 
     // Permanent removal: dependent attendance, visitations, progress, notes,

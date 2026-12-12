@@ -6,6 +6,7 @@ import {
   canReadClass,
   canWriteClass,
   readScopeClassIds,
+  forbiddenServiceSelection,
   jsonResponse,
   badRequest,
   forbidden,
@@ -20,6 +21,8 @@ async function GETHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
     const scopeIds = readScopeClassIds(access);
     if (scopeIds !== null && scopeIds.length === 0) {
       return jsonResponse({ data: [], total: 0, meta: { total: 0, page: 1, limit: 50, totalPages: 0 } });
@@ -129,6 +132,8 @@ async function DELETEHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
 
     const { searchParams } = new URL(req.url);
     const classId = searchParams.get('classId');

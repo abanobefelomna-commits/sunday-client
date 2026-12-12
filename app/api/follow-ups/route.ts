@@ -3,6 +3,7 @@ import {
   getAuthUser,
   getAccessContext,
   canReadClass,
+  forbiddenServiceSelection,
   jsonResponse,
   badRequest,
   forbidden,
@@ -24,6 +25,8 @@ async function GETHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
 
     const { searchParams } = new URL(req.url);
     const classId = isUuid(searchParams.get('classId')) ? searchParams.get('classId') : null;
@@ -66,6 +69,8 @@ async function POSTHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized();
     const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
 
     const body = await req.json();
     if (!isUuid(body?.childId)) return badRequest('معرّف الطفل غير صالح');
