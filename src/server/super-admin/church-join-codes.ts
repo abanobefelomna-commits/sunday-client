@@ -14,6 +14,7 @@ export interface ChurchJoinCodeRecord {
   purpose: ChurchCodePurpose;
   classId: string | null;
   className: string | null;
+  serviceKey: string | null;
   codePrefix: string | null;
   status: ManagedChurchCodeStatus;
   expiresAt: Date | null;
@@ -34,17 +35,21 @@ export interface ChurchCodeSchemaReadiness {
   migration011Applied: boolean;
   classLeaderCodesPresent: boolean;
   migration013Applied: boolean;
+  serviceKeyPresent: boolean;
+  migration016Applied: boolean;
 }
 
 export interface RotateChurchCodeOptions {
   expiresInHours?: number;
   createdBy?: string | null;
+  /** Optional service binding for administrator codes. */
+  serviceKey?: string | null;
 }
 
 export class ChurchCodeMigrationRequiredError extends Error {
   readonly code = 'CHURCH_CODE_MIGRATION_REQUIRED';
 
-  constructor(readonly migration: '008' | '009' | '011') {
+  constructor(readonly migration: '008' | '009' | '011' | '016') {
     super(`Platform migration ${migration} is required for this church-code operation.`);
   }
 }
@@ -84,6 +89,8 @@ const MIGRATION_NAMES = [
   '011_reusable_church_membership_codes.sql',
   '013_class_leader_invitation_codes',
   '013_class_leader_invitation_codes.sql',
+  '016_church_codes_service_key',
+  '016_church_codes_service_key.sql',
 ];
 
 async function detectChurchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadiness> {
@@ -95,7 +102,7 @@ async function detectChurchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadin
          WHERE table_schema = current_schema()
            AND table_name = 'church_codes'
            AND column_name = ANY($1::text[])`,
-        [['maxUses', 'usedCount', 'lastUsedAt', 'revokedAt', 'createdBy', 'classId', 'className']],
+        [['maxUses', 'usedCount', 'lastUsedAt', 'revokedAt', 'createdBy', 'classId', 'className', 'serviceKey']],
       ),
       platformQueryOne<{
         auditTable: boolean;
@@ -163,6 +170,7 @@ async function detectChurchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadin
     const classLeaderColumnsPresent = ['classId', 'className'].every((column) =>
       columns.some((row) => row.columnName === column),
     );
+    const serviceKeyPresent = columns.some((row) => row.columnName === 'serviceKey');
     const redemptionAuditPresent = Boolean(objects?.auditTable && objects.auditIndexes);
     const migrationRows = migrationTable?.present
       ? await platformQuery<{ name: string }>(
@@ -206,6 +214,9 @@ async function detectChurchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadin
         classLeaderColumnsPresent &&
         Boolean(objects?.classLeaderPurposeCheck) &&
         Boolean(objects?.classLeaderScopeCheck),
+      serviceKeyPresent,
+      migration016Applied:
+        migrations.has('016_church_codes_service_key') && serviceKeyPresent,
     };
   } catch {
     return {
@@ -218,6 +229,8 @@ async function detectChurchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadin
       migration011Applied: false,
       classLeaderCodesPresent: false,
       migration013Applied: false,
+      serviceKeyPresent: false,
+      migration016Applied: false,
     };
   }
 }
@@ -237,9 +250,34 @@ export function resetChurchCodeUsageCacheForTests(): void {
 
 function requireMigration(
   ready: boolean,
-  migration: '008' | '009' | '011',
+  migration: '008' | '009' | '011' | '016',
 ): void {
   if (!ready) throw new ChurchCodeMigrationRequiredError(migration);
+}
+
+const CODE_SERVICE_KEYS = new Set(['sunday_school', 'preparatory', 'secondary']);
+
+/**
+ * Normalise the administrator-code service binding. A missing value keeps the
+ * legacy meaning (Sunday school). Before migration 016 the column is absent,
+ * so requesting the default Sunday-school binding is safely ignored while an
+ * explicit non-default service requires the migration.
+ */
+function normalizeCodeServiceKey(
+  raw: string | null | undefined,
+  readiness: ChurchCodeSchemaReadiness,
+): string | null {
+  if (raw === null || raw === undefined) return null;
+  const key = String(raw).trim().toLowerCase();
+  if (!key) return null;
+  if (!CODE_SERVICE_KEYS.has(key)) {
+    throw new RangeError('Unsupported church-code service key.');
+  }
+  if (!readiness.serviceKeyPresent) {
+    if (key === 'sunday_school') return null;
+    throw new ChurchCodeMigrationRequiredError('016');
+  }
+  return key;
 }
 
 function validateExpiryHours(rawHours: number, defaultHours: number): number {
@@ -277,6 +315,7 @@ export async function listChurchJoinCodes(): Promise<ChurchJoinCodeRecord[]> {
             c."slug" AS "churchSlug", c."status" AS "churchStatus",
             cc."id" AS "codeId", purposes."purpose",
             NULL::uuid AS "classId", NULL::text AS "className",
+            ${readiness.serviceKeyPresent ? 'cc."serviceKey"' : 'NULL::text AS "serviceKey"'},
             CASE WHEN cc."id" IS NULL THEN NULL ELSE left(cc."code", 5) END AS "codePrefix",
             cc."expiresAt", cc."createdAt"${usage ? ', cc."lastUsedAt", cc."maxUses", cc."usedCount"' : ', NULL::timestamptz AS "lastUsedAt", NULL::integer AS "maxUses", 0::integer AS "usedCount"'},
             CASE
@@ -311,6 +350,7 @@ export async function getChurchCodeForSuperAdmin(codeId: string): Promise<{
   purpose: ChurchCodePurpose;
   classId: string | null;
   className: string | null;
+  serviceKey: string | null;
   code: string;
   expiresAt: Date | null;
   maxUses: number | null;
@@ -325,6 +365,7 @@ export async function getChurchCodeForSuperAdmin(codeId: string): Promise<{
     purpose: ChurchCodePurpose;
     classId: string | null;
     className: string | null;
+    serviceKey: string | null;
     code: string;
     expiresAt: Date | null;
     maxUses: number | null;
@@ -332,6 +373,7 @@ export async function getChurchCodeForSuperAdmin(codeId: string): Promise<{
   }>(
     `SELECT cc."id" AS "codeId", cc."churchId", c."name" AS "churchName",
             cc."purpose", ${readiness.classLeaderCodesPresent ? 'cc."classId", cc."className"' : 'NULL::uuid AS "classId", NULL::text AS "className"'},
+            ${readiness.serviceKeyPresent ? 'cc."serviceKey"' : 'NULL::text AS "serviceKey"'},
             cc."code", cc."expiresAt"${usage ? ', cc."maxUses", cc."usedCount"' : ', NULL::integer AS "maxUses", 0::integer AS "usedCount"'}
      FROM "church_codes" cc
      JOIN "churches" c ON c."id" = cc."churchId"
@@ -408,17 +450,23 @@ export async function issueChurchInvitationCode(
 
   const expiresInHours = validateExpiryHours(options.expiresInHours ?? 24, 24);
   const code = generateChurchCode();
+  const serviceKey = purpose === 'admin'
+    ? normalizeCodeServiceKey(options.serviceKey, readiness)
+    : null;
+  const hasServiceColumn = readiness.serviceKeyPresent;
   let inserted: { id: string } | null = null;
   try {
     inserted = await platformQueryOne<{ id: string }>(
       `INSERT INTO "church_codes"
-         ("id", "churchId", "code", "purpose", "revoked", "expiresAt", "maxUses", "usedCount", "createdBy", "createdAt", "updatedAt")
+         ("id", "churchId", "code", "purpose", "revoked", "expiresAt", "maxUses", "usedCount", "createdBy"${hasServiceColumn ? ', "serviceKey"' : ''}, "createdAt", "updatedAt")
        SELECT uuid_generate_v4(), c."id", $3, $2, false,
-              now() + ($4 || ' hours')::interval, 1, 0, $5, now(), now()
+              now() + ($4 || ' hours')::interval, 1, 0, $5${hasServiceColumn ? ', $6' : ''}, now(), now()
        FROM "churches" c
        WHERE c."id" = $1 AND c."status" <> 'archived'
        RETURNING "id"`,
-      [churchId, purpose, code, String(expiresInHours), options.createdBy ?? null],
+      hasServiceColumn
+        ? [churchId, purpose, code, String(expiresInHours), options.createdBy ?? null, serviceKey]
+        : [churchId, purpose, code, String(expiresInHours), options.createdBy ?? null],
     );
   } catch (error: unknown) {
     // Never turn a duplicate-key failure into a rotation: that could revoke a
@@ -437,7 +485,7 @@ export async function issueChurchInvitationCode(
     entityType: 'church',
     entityId: churchId,
     ip,
-    after: { purpose, maxUses: 1, expiresInHours, reusable: false },
+    after: { purpose, maxUses: 1, expiresInHours, reusable: false, serviceKey },
   });
   return code;
 }
@@ -464,6 +512,7 @@ export async function rotateChurchCodeById(
   if (target.purpose === 'join') requireMigration(readiness.migration011Applied, '011');
 
   const code = generateChurchCode();
+  const serviceColumn = readiness.serviceKeyPresent;
   const rotated = await platformQueryOne<{
     id: string;
     code: string;
@@ -477,6 +526,7 @@ export async function rotateChurchCodeById(
     `WITH target AS (
        SELECT cc."id", cc."churchId", c."name" AS "churchName", cc."purpose",
               cc."expiresAt", cc."maxUses", cc."usedCount", cc."lastUsedAt",
+              ${serviceColumn ? 'cc."serviceKey",' : ''}
               left(cc."code", 5) AS "oldCodePrefix"
        FROM "church_codes" cc
        JOIN "churches" c ON c."id" = cc."churchId"
@@ -492,11 +542,12 @@ export async function rotateChurchCodeById(
        RETURNING target."churchId", target."churchName", target."purpose",
                  target."expiresAt", target."maxUses", target."usedCount",
                  target."lastUsedAt", target."oldCodePrefix"
+                 ${serviceColumn ? ', target."serviceKey"' : ''}
      ), inserted AS (
        INSERT INTO "church_codes"
-         ("id", "churchId", "code", "purpose", "revoked", "expiresAt", "maxUses", "usedCount", "lastUsedAt", "createdBy", "createdAt", "updatedAt")
+         ("id", "churchId", "code", "purpose", "revoked", "expiresAt", "maxUses", "usedCount", "lastUsedAt", "createdBy"${serviceColumn ? ', "serviceKey"' : ''}, "createdAt", "updatedAt")
        SELECT uuid_generate_v4(), revoked."churchId", $2, revoked."purpose", false,
-              revoked."expiresAt", revoked."maxUses", revoked."usedCount", revoked."lastUsedAt", $3, now(), now()
+              revoked."expiresAt", revoked."maxUses", revoked."usedCount", revoked."lastUsedAt", $3${serviceColumn ? ', revoked."serviceKey"' : ''}, now(), now()
        FROM revoked
        RETURNING "id", "code", "purpose", "expiresAt", "maxUses", "usedCount"
      )

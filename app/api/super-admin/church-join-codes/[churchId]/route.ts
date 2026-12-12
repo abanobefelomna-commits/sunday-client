@@ -50,7 +50,12 @@ export async function PATCH(req: Request, context: RouteContext) {
       { status: 400, headers: { 'Cache-Control': 'no-store' } },
     );
   }
-  const body = payload as { action?: unknown; purpose?: unknown; expiresInHours?: unknown };
+  const body = payload as {
+    action?: unknown;
+    purpose?: unknown;
+    expiresInHours?: unknown;
+    serviceKey?: unknown;
+  };
   if ((body.action !== 'rotate' && body.action !== 'issue') || (body.purpose !== undefined && !isChurchCodePurpose(body.purpose))) {
     return NextResponse.json(
       { message: 'الإجراء غير صالح', code: 'INVALID_ACTION' },
@@ -59,6 +64,25 @@ export async function PATCH(req: Request, context: RouteContext) {
   }
   const action = body.action;
   const purpose = isChurchCodePurpose(body.purpose) ? body.purpose : 'join';
+  const rawServiceKey = body.serviceKey;
+  if (
+    rawServiceKey !== undefined &&
+    rawServiceKey !== null &&
+    (typeof rawServiceKey !== 'string' ||
+      !['sunday_school', 'preparatory', 'secondary'].includes(rawServiceKey))
+  ) {
+    return NextResponse.json(
+      { message: 'الخدمة المختارة غير صالحة', code: 'INVALID_SERVICE_KEY' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+  const serviceKey = typeof rawServiceKey === 'string' ? rawServiceKey : null;
+  if (serviceKey && purpose !== 'admin') {
+    return NextResponse.json(
+      { message: 'ربط الخدمة متاح لأكواد المسؤول فقط', code: 'INVALID_SERVICE_KEY' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
   const expiresInHours = body.expiresInHours === undefined
     ? purpose === 'join' ? 720 : 24
     : Number(body.expiresInHours);
@@ -79,6 +103,7 @@ export async function PATCH(req: Request, context: RouteContext) {
         : await issueChurchInvitationCode(churchId, getRequestIp(req), purpose, {
             expiresInHours,
             createdBy: auth.user?.sub ?? null,
+            serviceKey,
           })
       : await rotateChurchJoinCode(churchId, getRequestIp(req), purpose, {
           expiresInHours,
@@ -102,7 +127,9 @@ export async function PATCH(req: Request, context: RouteContext) {
         ? 'Migration 008 (expiry, use limits, and redemption audit)'
         : error.migration === '009'
           ? 'Migration 009 (multiple role invitations)'
-          : 'Migration 011 (reusable church membership codes)';
+          : error.migration === '016'
+            ? 'Migration 016 (service-bound administrator codes)'
+            : 'Migration 011 (reusable church membership codes)';
       return NextResponse.json(
         { message: `Required platform schema is missing: ${migrationName}. Code visibility remains available.`, code: error.code, migration: error.migration },
         { status: 503, headers: { 'Cache-Control': 'no-store' } },
