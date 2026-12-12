@@ -7,7 +7,7 @@
  *
  * Read-only:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug>
- * Apply all pending 018-022:
+ * Apply all pending 018-023:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug> \
  *     --apply --backup-reference <snapshot-id> --confirm-tenant-migration
  * Apply one migration:
@@ -52,6 +52,7 @@ const TARGETS = [
   '020_class_leader_approval',
   '021_nursery_class',
   '022_attendance_clear',
+  '023_services_foundation',
 ];
 
 const requested = optionAll('--migration')
@@ -171,6 +172,47 @@ async function inspectTarget(name) {
         : 'attendance_sync_operations clear-operation schema is incomplete',
     };
   }
+  if (name === '023_services_foundation') {
+    const [objects] = await sql.query(
+      `SELECT
+         to_regclass('public.services') IS NOT NULL AS "servicesTable",
+         to_regclass('public.user_service_memberships') IS NOT NULL AS "membershipsTable",
+         EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public'
+             AND table_name = 'classes'
+             AND column_name = 'serviceId'
+         ) AS "serviceIdColumn"`,
+    );
+    // Only inspect the seeded rows once the services table and the class column
+    // exist, so the read-only report can safely say "pending" on a legacy tenant
+    // instead of failing on a missing relation.
+    const [seeded] =
+      objects?.servicesTable === true && objects?.serviceIdColumn === true
+        ? await sql.query(
+            `SELECT
+               EXISTS (SELECT 1 FROM "services" WHERE "key" = 'sunday_school' AND "isActive" = true) AS "sundaySchool",
+               EXISTS (SELECT 1 FROM "services" WHERE "key" = 'preparatory') AS "preparatory",
+               NOT EXISTS (
+                 SELECT 1 FROM "classes"
+                 WHERE "serviceId" IS NULL AND "deletedAt" IS NULL
+               ) AS "classesAttached"`,
+          )
+        : [{ sundaySchool: false, preparatory: false, classesAttached: false }];
+    const ok =
+      objects?.servicesTable === true &&
+      objects?.membershipsTable === true &&
+      objects?.serviceIdColumn === true &&
+      seeded?.sundaySchool === true &&
+      seeded?.preparatory === true &&
+      seeded?.classesAttached === true;
+    return {
+      ok,
+      detail: ok
+        ? 'services, classes.serviceId, memberships and seeded services are present'
+        : 'services foundation schema is incomplete',
+    };
+  }
   return { ok: false, detail: 'unknown migration' };
 }
 
@@ -185,7 +227,7 @@ try {
   const missingTables = ['tenant_identity', 'tenant_migrations', 'users', 'servants', 'classes']
     .filter((name) => !tables.has(name));
   if (missingTables.length > 0) {
-    fail(`Tenant schema is not ready for migrations 018-022; missing required tables: ${missingTables.join(', ')}.`);
+    fail(`Tenant schema is not ready for migrations 018-023; missing required tables: ${missingTables.join(', ')}.`);
   }
 
   const identities = await sql.query(
@@ -241,7 +283,7 @@ try {
         fail(`${name} is recorded but its schema is incomplete; refusing to continue.`);
       }
     }
-    console.log('All target migrations 018-022 are already recorded and verified; no changes made.');
+    console.log('All target migrations 018-023 are already recorded and verified; no changes made.');
     process.exit(0);
   }
 
