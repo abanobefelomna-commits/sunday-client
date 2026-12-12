@@ -40,6 +40,12 @@ import {
 } from '@/src/server/security';
 import { isUuid } from '@/src/server/validation';
 import { CLASS_MEMBERSHIP_REQUEST_NOTE } from '@/src/server/class-requests';
+import {
+  DEFAULT_SERVICE_KEY,
+  grantSingleActiveServiceMembership,
+  isServiceKey,
+  upsertServiceMembership,
+} from '@/src/server/services';
 
 const RETIRED_CODE_MESSAGE = 'لا حاجة لكود، اختر دورك';
 
@@ -341,6 +347,39 @@ export async function POST(req: Request) {
           await rollbackRegistration();
           await releaseReservedCode();
           return serverError('تعذر استكمال التسجيل. حاول مرة أخرى.');
+        }
+
+        // Bind the new account to its service. Admin codes are service-bound;
+        // a legacy code (no serviceKey) belongs to Sunday school. Priests need
+        // no membership, and a single-service church keeps the legacy path
+        // where every account belongs to that service automatically.
+        try {
+          if (authorizedRole === 'admin') {
+            const requestedService = isServiceKey(resolvedCode?.serviceKey)
+              ? resolvedCode!.serviceKey!
+              : DEFAULT_SERVICE_KEY;
+            const granted = await upsertServiceMembership({
+              userId: user.id,
+              serviceKey: requestedService,
+              role: 'admin',
+              status: 'active',
+            });
+            if (!granted && requestedService !== DEFAULT_SERVICE_KEY) {
+              await upsertServiceMembership({
+                userId: user.id,
+                serviceKey: DEFAULT_SERVICE_KEY,
+                role: 'admin',
+                status: 'active',
+              });
+            }
+          } else if (!isPrivileged) {
+            await grantSingleActiveServiceMembership(user.id, 'servant');
+          }
+        } catch (serviceError) {
+          console.error('[register] service membership error:', serviceError);
+          await rollbackRegistration();
+          await releaseReservedCode();
+          return serverError('تعذر إكمال التسجيل الآن. حاول مرة أخرى لاحقًا.');
         }
 
         if (requestedClass) {

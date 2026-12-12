@@ -32,12 +32,15 @@ export interface ResolvedRegistrationCode {
   role: RegistrationRole;
   classId: string | null;
   className: string | null;
+  /** Administrator code bound to one service; null keeps the legacy default. */
+  serviceKey: string | null;
   maxUses: number | null;
   usedCount: number;
 }
 
 interface ClassLeaderCodeSupport {
   classLeaderCodes: boolean;
+  serviceKeyColumn: boolean;
 }
 
 let supportPromise: Promise<ClassLeaderCodeSupport> | null = null;
@@ -53,6 +56,7 @@ async function detectSupport(): Promise<ClassLeaderCodeSupport> {
       classNameColumn: boolean;
       purposeCheck: boolean;
       classScopeCheck: boolean;
+      serviceKeyColumn: boolean;
     }>(
       `SELECT
          EXISTS (
@@ -77,15 +81,22 @@ async function detectSupport(): Promise<ClassLeaderCodeSupport> {
            SELECT 1 FROM pg_constraint
            WHERE conrelid = to_regclass('church_codes')
              AND conname = 'CHK_church_codes_class_scope'
-         ) AS "classScopeCheck"`,
+         ) AS "classScopeCheck",
+         EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = current_schema()
+             AND table_name = 'church_codes'
+             AND column_name = 'serviceKey'
+         ) AS "serviceKeyColumn"`,
     );
     return {
       classLeaderCodes: Boolean(
         row?.classIdColumn && row.classNameColumn && row.purposeCheck && row.classScopeCheck,
       ),
+      serviceKeyColumn: Boolean(row?.serviceKeyColumn),
     };
   } catch {
-    return { classLeaderCodes: false };
+    return { classLeaderCodes: false, serviceKeyColumn: false };
   }
 }
 
@@ -128,6 +139,7 @@ export async function resolveRegistrationCode(
     purpose: RegistrationCodePurpose;
     classId: string | null;
     className: string | null;
+    serviceKey: string | null;
     maxUses: number | null;
     usedCount: number;
   }>(
@@ -135,6 +147,7 @@ export async function resolveRegistrationCode(
             c."slug" AS "churchSlug", c."name" AS "churchName",
             cc."purpose" AS "purpose",
             ${support.classLeaderCodes ? 'cc."classId", cc."className"' : 'NULL::uuid AS "classId", NULL::text AS "className"'},
+            ${support.serviceKeyColumn ? 'cc."serviceKey"' : 'NULL::text AS "serviceKey"'},
             ${usage ? 'cc."maxUses", cc."usedCount"' : 'NULL::integer AS "maxUses", 0::integer AS "usedCount"'}
      FROM "church_codes" cc
      JOIN "churches" c ON c."id" = cc."churchId"
@@ -168,6 +181,7 @@ export async function resolveRegistrationCode(
     role,
     classId: row.classId ?? null,
     className: row.className ?? null,
+    serviceKey: row.serviceKey ?? null,
     maxUses: row.maxUses ?? null,
     usedCount: row.usedCount ?? 0,
   };
