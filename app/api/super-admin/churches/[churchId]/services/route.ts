@@ -10,6 +10,7 @@ import {
   invalidateServicesSchemaCache,
   type ServiceKey,
 } from '@/src/server/services';
+import { ensureServiceDefaultClasses } from '@/src/server/classes';
 import { getRequestIp, requireSameOrigin } from '@/src/server/security';
 
 type RouteContext = { params: Promise<{ churchId: string }> };
@@ -101,7 +102,20 @@ export async function POST(req: Request, context: RouteContext) {
         [key, isActive],
       );
       if (!updated) return { kind: 'missing' as const };
-      return { kind: 'ok' as const, service: updated };
+      // Activating a service seeds its default classes exactly once. A failure
+      // to seed must not roll back the activation itself.
+      let seededClasses = 0;
+      if (isActive) {
+        try {
+          seededClasses = await ensureServiceDefaultClasses(key);
+        } catch (seedError) {
+          console.error(
+            '[church-service] default class seeding failed:',
+            seedError instanceof Error ? seedError.name : 'UnknownError',
+          );
+        }
+      }
+      return { kind: 'ok' as const, service: updated, seededClasses };
     });
 
     invalidateServicesSchemaCache(churchId);
@@ -141,7 +155,7 @@ export async function POST(req: Request, context: RouteContext) {
     });
 
     return applySuperAdminRefreshCookies(
-      json({ success: true, service: outcome.service }),
+      json({ success: true, service: outcome.service, seededClasses: outcome.seededClasses }),
       auth.newTokens,
     );
   } catch (error: unknown) {

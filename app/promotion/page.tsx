@@ -5,7 +5,9 @@ import Link from "next/link";
 import { toast } from "sonner";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
-import { nextDefaultGrade } from "@/src/server/class-defaults";
+import { nextDefaultGrade, isPreparatoryFinalGrade } from "@/src/server/class-defaults";
+
+const FINISHED_DESTINATION = "__finished_service__";
 
 type ClassRow = {
   id: string;
@@ -28,6 +30,7 @@ type HistoryRow = {
   childId: string;
   childName: string;
   fromClassName: string | null;
+  toClassId: string | null;
   toClassName: string | null;
   academicYear: string;
   promotedByName: string | null;
@@ -117,12 +120,15 @@ export default function PromotionPage() {
     return () => cancelAnimationFrame(frame);
   }, [fromClassId, loadChildren]);
 
-  // Pre-select the normal next class (nursery → first … sixth → general) when a
-  // source class is chosen. The operator can still pick any destination.
+  // Pre-select the normal next class (nursery → first … sixth → general, and
+  // preparatory 1 → 2 → 3). The final preparatory class offers "finished
+  // service" instead of a secondary transfer. The operator can still pick any
+  // destination.
   const suggestToClass = useCallback(
     (sourceId: string) => {
       if (!sourceId) return "";
       const fromClass = classes.find((item) => item.id === sourceId);
+      if (isPreparatoryFinalGrade(fromClass?.grade)) return FINISHED_DESTINATION;
       const nextGrade = nextDefaultGrade(fromClass?.grade);
       if (!nextGrade) return "";
       return classes.find((item) => item.grade === nextGrade)?.id ?? "";
@@ -163,6 +169,7 @@ export default function PromotionPage() {
       toast.error("اختر طفلًا واحدًا على الأقل");
       return;
     }
+    const finishingService = toClassId === FINISHED_DESTINATION;
 
     setSaving(true);
     try {
@@ -172,10 +179,11 @@ export default function PromotionPage() {
         credentials: "same-origin",
         body: JSON.stringify({
           academicYear: academicYear.trim(),
-          promotions: selectedChildren.map((child) => ({
-            childId: child.id,
-            toClassId,
-          })),
+          promotions: selectedChildren.map((child) =>
+            finishingService
+              ? { childId: child.id, toClassId: null, finished: true }
+              : { childId: child.id, toClassId },
+          ),
         }),
       });
       const body = (await response.json()) as { message?: string };
@@ -192,6 +200,9 @@ export default function PromotionPage() {
   };
 
   const destinationClass = classes.find((item) => item.id === toClassId) || null;
+  const fromClass = classes.find((item) => item.id === fromClassId) || null;
+  const finishingService = toClassId === FINISHED_DESTINATION;
+  const canFinishService = isPreparatoryFinalGrade(fromClass?.grade);
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-32">
@@ -260,6 +271,9 @@ export default function PromotionPage() {
                     className="h-12 rounded-xl border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60"
                   >
                     <option value="">اختر الفصل المستقبل</option>
+                    {canFinishService ? (
+                      <option value={FINISHED_DESTINATION}>منتهي الخدمة</option>
+                    ) : null}
                     {classes
                       .filter((item) => item.id !== fromClassId)
                       .map((item) => (
@@ -268,6 +282,11 @@ export default function PromotionPage() {
                         </option>
                       ))}
                   </select>
+                  {canFinishService ? (
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      الصف الثالث الإعدادي هو نهاية خدمة إعدادي. اختيار «منتهي الخدمة» يخرج الطفل من الفصول دون نقل لثانوي.
+                    </p>
+                  ) : null}
                 </div>
               </div>
 
@@ -328,9 +347,11 @@ export default function PromotionPage() {
                     معاينة الترقية ({selectedChildren.length})
                   </b>
                   <p className="text-xs text-blue-700 dark:text-blue-300 mb-2">
-                    {destinationClass
-                      ? `إلى: ${destinationClass.name}`
-                      : "اختر الفصل المستقبل لعرض المعاينة"}
+                    {finishingService
+                      ? "إلى: منتهي الخدمة"
+                      : destinationClass
+                        ? `إلى: ${destinationClass.name}`
+                        : "اختر الفصل المستقبل لعرض المعاينة"}
                   </p>
                   <ul className="text-xs space-y-1 max-h-40 overflow-auto">
                     {selectedChildren.map((child) => (
@@ -338,7 +359,11 @@ export default function PromotionPage() {
                         <span>{child.name}</span>
                         <span className="text-blue-700 dark:text-blue-300">
                           {child.className || "بدون فصل"}
-                          {destinationClass ? ` ← ${destinationClass.name}` : ""}
+                          {finishingService
+                            ? " ← منتهي الخدمة"
+                            : destinationClass
+                              ? ` ← ${destinationClass.name}`
+                              : ""}
                         </span>
                       </li>
                     ))}
@@ -381,7 +406,9 @@ export default function PromotionPage() {
                     <tr key={row.id} className="border-t border-slate-100 dark:border-slate-800">
                       <td className="py-2 font-semibold">{row.childName}</td>
                       <td className="py-2">{row.fromClassName || "—"}</td>
-                      <td className="py-2">{row.toClassName || "—"}</td>
+                      <td className="py-2">
+                        {row.toClassId === null ? "منتهي الخدمة" : row.toClassName || "—"}
+                      </td>
                       <td className="py-2">{row.academicYear}</td>
                       <td className="py-2">{row.promotedByName || "—"}</td>
                     </tr>

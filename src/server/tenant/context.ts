@@ -11,6 +11,12 @@ export interface TenantContext {
   databaseName: string | null;
   databaseHost: string | null;
   timezone: string;
+  /**
+   * Service the signed-in account is currently viewing. Null/absent keeps the
+   * legacy default (every service the account may read). Set by the tenant
+   * middleware from `?service=`, `x-service-key`, or the `ss_service` cookie.
+   */
+  requestedServiceKey?: string | null;
 }
 
 const storage = new AsyncLocalStorage<TenantContext>();

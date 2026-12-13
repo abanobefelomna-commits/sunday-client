@@ -40,6 +40,15 @@ export type AccessContext = {
   serviceScoped?: boolean;
   /** Active service id -> key, used only to validate the client's display choice. */
   serviceKeyById?: Record<string, 'sunday_school' | 'preparatory' | 'secondary'>;
+  /** Active services this account may switch to, for the service switcher. */
+  availableServices?: Array<{
+    id: string;
+    key: 'sunday_school' | 'preparatory' | 'secondary';
+    name: string;
+  }>;
+  /** Service the account is currently viewing, when multi-service and scoped. */
+  selectedServiceId?: string | null;
+  selectedServiceKey?: 'sunday_school' | 'preparatory' | 'secondary' | null;
 };
 
 /**

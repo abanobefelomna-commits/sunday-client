@@ -85,6 +85,10 @@ async function POSTHandler(req: Request) {
         classIds: access.classIds,
         ledClassIds: access.ledClassIds ?? [],
         permissions: access.permissions,
+        services: access.serviceScoped && !access.allServices
+          ? (access.availableServices ?? [])
+          : [],
+        selectedServiceKey: access.selectedServiceKey ?? null,
       },
       church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
     });

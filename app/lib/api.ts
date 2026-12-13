@@ -70,6 +70,14 @@ export interface AuthUser {
   ledClassIds?: string[];
   avatar?: string | null;
   permissions?: string[];
+  /** Active services this account may switch between (multi-service churches). */
+  services?: Array<{
+    id: string;
+    key: "sunday_school" | "preparatory" | "secondary";
+    name: string;
+  }>;
+  /** Service currently selected by the persisted switcher, when any. */
+  selectedServiceKey?: "sunday_school" | "preparatory" | "secondary" | null;
   /** Optional account preference. The browser cookie remains the UI source of truth. */
   locale?: "ar" | "en" | null;
   /** Public church identity returned with login/refresh. */
@@ -679,6 +687,7 @@ export async function registerUser(payload: {
   password: string;
   requestClassLeadership?: boolean;
   classId?: string;
+  serviceKey?: string;
   churchCode?: string;
   churchSlug?: string;
 }): Promise<RegistrationResult> {

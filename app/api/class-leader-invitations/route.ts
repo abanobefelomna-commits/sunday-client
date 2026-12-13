@@ -23,6 +23,7 @@ import {
   revokeClassLeaderInvitation,
 } from '@/src/server/platform/class-leader-invitations';
 import { classLeaderInvitationCodesAvailable } from '@/src/server/platform/registration-codes';
+import { isClassInServiceScope, isServiceScopedAccess } from '@/src/server/access';
 
 const NO_STORE = { 'Cache-Control': 'no-store, private, max-age=0', Pragma: 'no-cache' };
 
@@ -50,6 +51,7 @@ async function GETHandler(req: Request) {
     if (!canManageMembership(access)) return forbidden();
 
     const { churchId } = requireTenantContext();
+    const classScope = isServiceScopedAccess(access) ? access.classIds : null;
     const requestedCodeId = new URL(req.url).searchParams.get('codeId');
     if (requestedCodeId !== null) {
       if (!isUuid(requestedCodeId)) return badRequest('Invalid invitation id.');
@@ -65,8 +67,9 @@ async function GETHandler(req: Request) {
         `SELECT "id", "name", "grade"::text AS "grade"
          FROM "classes"
          WHERE "churchId" = $1 AND "deletedAt" IS NULL AND "isActive" = true
+           AND ($2::uuid[] IS NULL OR "id" = ANY($2::uuid[]))
          ORDER BY "sortOrder" ASC, "name" ASC`,
-        [churchId],
+        [churchId, classScope],
       ),
       listClassLeaderInvitations(churchId),
     ]);
@@ -117,6 +120,9 @@ async function POSTHandler(req: Request) {
       [body.classId, churchId],
     );
     if (!target) return notFound('الفصل غير موجود');
+    if (!isClassInServiceScope(access, target.id)) {
+      return forbidden('الفصل خارج نطاق خدمتك');
+    }
 
     const rawHours = body.expiresInHours === undefined ? 24 : Number(body.expiresInHours);
     const invitation = await issueClassLeaderInvitation({

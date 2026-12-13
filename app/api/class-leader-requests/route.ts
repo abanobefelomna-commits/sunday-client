@@ -14,6 +14,7 @@ import {
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { isUuid } from '@/src/server/validation';
 import { requireSameOrigin } from '@/src/server/security';
+import { isClassInServiceScope, isServiceScopedAccess } from '@/src/server/access';
 import {
   CLASS_MEMBERSHIP_REQUEST_NOTE,
   classRequestKind,
@@ -37,6 +38,7 @@ async function GETHandler(req: Request) {
     if (!canManageMembership(access)) return forbidden();
 
     const { churchId } = requireTenantContext();
+    const classScope = isServiceScopedAccess(access) ? access.classIds : null;
     const requests = await query<{
       id: string;
       userId: string;
@@ -55,8 +57,9 @@ async function GETHandler(req: Request) {
        JOIN "classes" c ON c."id" = r."classId"
        WHERE r."status" = 'pending'
          AND c."churchId" = $1 AND c."deletedAt" IS NULL
+         AND ($2::uuid[] IS NULL OR c."id" = ANY($2::uuid[]))
        ORDER BY r."requestedAt" ASC`,
-      [churchId],
+      [churchId, classScope],
     );
     return jsonResponse({
       data: requests.map(({ decisionNote, ...request }) => ({
@@ -80,6 +83,7 @@ async function POSTHandler(req: Request) {
     const access = await getAccessContext(user);
     if (!canManageMembership(access)) return forbidden();
     const { churchId } = requireTenantContext();
+    const classScope = isServiceScopedAccess(access) ? access.classIds : null;
 
     const body = await req.json().catch(() => null) as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') return badRequest('بيانات الطلب غير صالحة');
@@ -104,6 +108,9 @@ async function POSTHandler(req: Request) {
         [body.requestId, churchId],
       );
       if (!candidate) return notFound('الطلب غير موجود أو تمت مراجعته مسبقًا');
+      if (!isClassInServiceScope(access, candidate.classId)) {
+        return forbidden('الطلب يخص فصلًا خارج نطاق خدمتك');
+      }
       const kind = classRequestKind(candidate.decisionNote);
 
       if (action === 'reject') {
@@ -273,10 +280,11 @@ async function POSTHandler(req: Request) {
          WHERE s."id" = $1 AND c."id" = $2 AND c."churchId" = $3
            AND c."deletedAt" IS NULL AND c."isActive" = true
            AND ($4 <> 'promote' OR c."grade"::text <> 'general')
+           AND ($5::uuid[] IS NULL OR c."id" = ANY($5::uuid[]))
            AND (u."role" IS NULL OR u."role" = 'servant')
            AND s."role" NOT IN ('مسؤول', 'أب كاهن')
          LIMIT 1`,
-        [body.servantId, body.classId, churchId, action],
+        [body.servantId, body.classId, churchId, action, classScope],
       );
       if (!target) return notFound('الخادم أو الفصل غير موجود');
 
@@ -377,6 +385,7 @@ async function POSTHandler(req: Request) {
            WHERE s."id" = $1
              AND (u."role" IS NULL OR u."role" = 'servant')
              AND s."role" NOT IN ('مسؤول', 'أب كاهن')
+             AND ($4::uuid[] IS NULL OR c."id" = ANY($4::uuid[]))
            FOR UPDATE OF s, c
          ),
          removed AS (
@@ -390,7 +399,7 @@ async function POSTHandler(req: Request) {
          SELECT candidate."servantId", candidate."userId", candidate."memberName",
                 candidate."classId", candidate."className"
          FROM candidate JOIN removed USING ("servantId")`,
-        [body.servantId, body.classId, churchId],
+        [body.servantId, body.classId, churchId, classScope],
       );
       if (!removed) {
         return notFound('The assignment was not found. Demote a Class Leader before removing an assignment.');
@@ -446,8 +455,9 @@ async function POSTHandler(req: Request) {
          WHERE s."id" = $1
            AND (u."role" IS NULL OR u."role" = 'servant')
            AND s."role" NOT IN ('مسؤول', 'أب كاهن')
+           AND ($5::uuid[] IS NULL OR (c."id" = ANY($5::uuid[]) AND tc."id" = ANY($5::uuid[])))
          LIMIT 1`,
-        [body.servantId, body.fromClassId, churchId, body.toClassId],
+        [body.servantId, body.fromClassId, churchId, body.toClassId, classScope],
       );
       if (!target) return notFound('الخادم أو الفصل غير موجود');
       if (target.isLeader) {

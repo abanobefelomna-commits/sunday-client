@@ -15,8 +15,9 @@ import {
   serverError,
 } from '@/src/server/middleware';
 import { isUuid } from '@/src/server/validation';
+import { isPreparatoryFinalGrade } from '@/src/server/class-defaults';
 
-type PromotionInput = { childId: string; toClassId: string };
+type PromotionInput = { childId: string; toClassId: string | null; finished: boolean };
 
 async function GETHandler(req: Request) {
   try {
@@ -162,28 +163,39 @@ async function POSTHandler(req: Request) {
     const promotions: PromotionInput[] = [];
     const seenChildren = new Set<string>();
     for (const entry of body.promotions) {
-      if (
-        typeof entry !== 'object' ||
-        entry === null ||
-        !isUuid((entry as PromotionInput).childId) ||
-        !isUuid((entry as PromotionInput).toClassId)
-      ) {
+      if (typeof entry !== 'object' || entry === null) {
         return badRequest('بيانات أحد الأطفال غير صالحة');
       }
-      const childId = (entry as PromotionInput).childId;
+      const raw = entry as { childId?: unknown; toClassId?: unknown; finished?: unknown };
+      if (!isUuid(raw.childId)) {
+        return badRequest('بيانات أحد الأطفال غير صالحة');
+      }
+      const hasDestination = isUuid(raw.toClassId);
+      const wantsFinished = raw.toClassId === null || raw.finished === true;
+      if (!hasDestination && !wantsFinished) {
+        return badRequest('بيانات أحد الأطفال غير صالحة');
+      }
+      const childId = raw.childId;
       if (seenChildren.has(childId)) {
         return badRequest('لا يمكن تكرار نفس الطفل في عملية الترقية');
       }
       seenChildren.add(childId);
       promotions.push({
         childId,
-        toClassId: (entry as PromotionInput).toClassId,
+        toClassId: hasDestination ? (raw.toClassId as string) : null,
+        finished: !hasDestination,
       });
     }
 
     const tenantId = requireTenantContext().churchId;
     const childIds = promotions.map((item) => item.childId);
-    const toClassIds = [...new Set(promotions.map((item) => item.toClassId))];
+    const toClassIds = [
+      ...new Set(
+        promotions
+          .map((item) => item.toClassId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
 
     const children = await query<{ id: string; name: string; classId: string | null }>(
       `SELECT "id", "name", "classId"
@@ -206,9 +218,38 @@ async function POSTHandler(req: Request) {
       return badRequest('أحد الفصول المستقبلة غير صالح');
     }
 
+    // "Finished service" is only valid from the final preparatory class, and
+    // the source class is read from the database so the client cannot claim it.
+    const sourceClassIds = [
+      ...new Set(
+        children
+          .map((child) => child.classId)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    ];
+    const sourceClasses = sourceClassIds.length
+      ? await query<{ id: string; grade: string }>(
+          `SELECT "id", "grade"::text AS "grade" FROM "classes"
+           WHERE "id" = ANY($1::uuid[]) AND "churchId" = $2`,
+          [sourceClassIds, tenantId],
+        )
+      : [];
+    const sourceGradeById = new Map(sourceClasses.map((item) => [item.id, item.grade]));
+
     for (const promotion of promotions) {
       const child = childMap.get(promotion.childId);
       if (!child) return notFound('أحد الأطفال غير موجود');
+
+      if (promotion.toClassId === null) {
+        if (classScope !== null && (!child.classId || !classScope.includes(child.classId))) {
+          return forbidden('غير مسموح بترقية أطفال خارج فصولك');
+        }
+        if (!isPreparatoryFinalGrade(sourceGradeById.get(child.classId ?? ''))) {
+          return badRequest('إنهاء الخدمة متاح فقط لطلاب الصف الثالث الإعدادي');
+        }
+        continue;
+      }
+
       if (
         classScope !== null &&
         (!child.classId ||

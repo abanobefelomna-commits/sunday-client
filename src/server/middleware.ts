@@ -9,13 +9,13 @@ import {
   readAllClassesEnabled,
   type AccessContext,
 } from './access';
-import { requireTenantContext } from './tenant/context';
+import { requireTenantContext, getTenantContext } from './tenant/context';
 import { findServantForUser } from './servants';
 import { emailVerificationAllowsSignIn } from './email-verification';
 import {
   loadServiceAccess,
   loadServiceClassIds,
-  readRequestedServiceKey,
+  readExplicitServiceKey,
   resolveRequestedServiceId,
 } from './services';
 
@@ -150,6 +150,28 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
     }
   }
 
+  // A service switcher choice narrows the account to one service. The choice
+  // is validated against the active memberships, and a stale or spoofed value
+  // is ignored instead of failing the request. Priests keep church-wide
+  // visibility by design; legacy and single-service churches are unchanged.
+  const requestedServiceKey = getTenantContext()?.requestedServiceKey ?? null;
+  const selection = resolveRequestedServiceId(serviceAccess, requestedServiceKey);
+  const selectedServiceId = selection.ok ? selection.serviceId : null;
+  if (selectedServiceId && !serviceAccess.allServices) {
+    const selectedClassIds = new Set(await loadServiceClassIds([selectedServiceId]));
+    classIds = classIds.filter((id) => selectedClassIds.has(id));
+    ledClassIds = ledClassIds.filter((id) => selectedClassIds.has(id));
+  }
+
+  const allowedServiceIds = new Set(
+    serviceAccess.allServices
+      ? serviceAccess.activeServices.map((service) => service.id)
+      : serviceAccess.serviceIds,
+  );
+  const availableServices = serviceAccess.activeServices
+    .filter((service) => allowedServiceIds.has(service.id))
+    .map((service) => ({ id: service.id, key: service.key, name: service.name }));
+
   return {
     privileged,
     classIds,
@@ -165,6 +187,11 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
     allServices: serviceAccess.allServices,
     serviceScoped: serviceAccess.serviceScoped,
     serviceKeyById: serviceAccess.serviceKeyById,
+    availableServices,
+    selectedServiceId,
+    selectedServiceKey: selectedServiceId
+      ? serviceAccess.serviceKeyById[selectedServiceId] ?? null
+      : null,
   };
 }
 
@@ -266,7 +293,7 @@ export function forbiddenServiceSelection(
   req: Request,
   access: Pick<AccessContext, 'serviceScoped' | 'allServices' | 'serviceIds' | 'serviceKeyById'>,
 ) {
-  const resolution = resolveRequestedServiceId(access, readRequestedServiceKey(req));
+  const resolution = resolveRequestedServiceId(access, readExplicitServiceKey(req));
   if (resolution.ok) return null;
   return resolution.code === 'SERVICE_UNKNOWN'
     ? forbidden('الخدمة المطلوبة غير موجودة', 'SERVICE_UNKNOWN')

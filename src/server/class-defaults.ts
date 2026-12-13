@@ -9,19 +9,70 @@ export const DEFAULT_CLASSES = [
   { grade: 'general', name: 'General Group', sortOrder: 8 },
 ] as const;
 
+/**
+ * Preparatory service defaults. The third preparatory class is the final stop
+ * of that service: a child who completes it leaves with the "finished service"
+ * label instead of being transferred to secondary school.
+ */
+export const PREPARATORY_CLASSES = [
+  { grade: 'prep_first', name: 'Preparatory 1', sortOrder: 1 },
+  { grade: 'prep_second', name: 'Preparatory 2', sortOrder: 2 },
+  { grade: 'prep_third', name: 'Preparatory 3', sortOrder: 3 },
+] as const;
+
+export type DefaultClassSeed = {
+  readonly grade: string;
+  readonly name: string;
+  readonly sortOrder: number;
+};
+
+/**
+ * Default classes per service key. Keys stay plain strings so this module can
+ * be imported by client components without pulling the server service module.
+ * Unknown services seed nothing.
+ */
+export const SERVICE_DEFAULT_CLASSES: Record<string, readonly DefaultClassSeed[]> = {
+  sunday_school: DEFAULT_CLASSES,
+  preparatory: PREPARATORY_CLASSES,
+};
+
 /** Default grades in promotion order; `general` is the last stop. */
 export const DEFAULT_GRADE_ORDER = DEFAULT_CLASSES.map((item) => item.grade);
+
+/** Preparatory grades in promotion order; `prep_third` is the last stop. */
+export const PREPARATORY_GRADE_ORDER = PREPARATORY_CLASSES.map((item) => item.grade);
+
+/** True for the final preparatory class, which finishes the service. */
+export function isPreparatoryFinalGrade(grade: string | null | undefined): boolean {
+  return typeof grade === 'string' && grade.trim().toLowerCase() === 'prep_third';
+}
+
+/** True for any preparatory grade. */
+export function isPreparatoryGrade(grade: string | null | undefined): boolean {
+  if (typeof grade !== 'string') return false;
+  return (PREPARATORY_GRADE_ORDER as readonly string[]).includes(
+    grade.trim().toLowerCase(),
+  );
+}
 
 /**
  * The grade a child normally moves to at the end of the year.
  *
  * Used only to pre-select a sensible destination on the promotion screen;
- * operators remain free to choose any class. `general` and unknown grades
- * have no automatic next step.
+ * operators remain free to choose any class. `general`, `prep_third` and
+ * unknown grades have no automatic next step. A preparatory final class is
+ * handled separately as "finished service".
  */
 export function nextDefaultGrade(grade: string | null | undefined): string | null {
   if (typeof grade !== 'string') return null;
   const normalized = grade.trim().toLowerCase();
+
+  const prepIndex = (PREPARATORY_GRADE_ORDER as readonly string[]).indexOf(normalized);
+  if (prepIndex >= 0) {
+    if (prepIndex >= PREPARATORY_GRADE_ORDER.length - 1) return null;
+    return PREPARATORY_GRADE_ORDER[prepIndex + 1];
+  }
+
   const index = DEFAULT_GRADE_ORDER.indexOf(normalized as (typeof DEFAULT_GRADE_ORDER)[number]);
   if (index < 0 || index === DEFAULT_GRADE_ORDER.length - 1) return null;
   return DEFAULT_GRADE_ORDER[index + 1];

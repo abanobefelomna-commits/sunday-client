@@ -1,5 +1,9 @@
 import { query, queryOne } from './db';
 import { getTenantContext, TenantContextMissingError } from './tenant/context';
+import {
+  explicitServiceKeyFromRequest,
+  serviceKeyFromRequest,
+} from './service-selection';
 
 /**
  * Service foundation (Sunday school / preparatory / later secondary).
@@ -205,13 +209,24 @@ export async function loadServiceAccess(
   }
 }
 
-/** Class ids belonging to the given services. Used to scope administrators. */
+/**
+ * Class ids belonging to the given services. Used to scope administrators.
+ *
+ * Migration 023 leaves `classes."serviceId"` nullable and documents a missing
+ * value as Sunday school, so legacy and custom Sunday-school classes are
+ * included only when Sunday school is part of the requested services.
+ */
 export async function loadServiceClassIds(serviceIds: string[]): Promise<string[]> {
   if (serviceIds.length === 0) return [];
   if (!(await hasServicesSchema())) return [];
   const rows = await query<{ id: string }>(
     `SELECT "id" FROM "classes"
-     WHERE "serviceId" = ANY($1::uuid[]) AND "deletedAt" IS NULL`,
+     WHERE "deletedAt" IS NULL
+       AND ("serviceId" = ANY($1::uuid[])
+            OR ("serviceId" IS NULL AND EXISTS (
+              SELECT 1 FROM "services" s
+              WHERE s."key" = 'sunday_school' AND s."id" = ANY($1::uuid[])
+            )))`,
     [serviceIds],
   );
   return rows.map((row) => row.id);
@@ -287,17 +302,18 @@ export type ServiceSelectionResult =
   | { ok: true; serviceId: string | null }
   | { ok: false; code: 'SERVICE_NOT_ALLOWED' | 'SERVICE_UNKNOWN' };
 
-/** Read the display-only service selector from the request. */
+/** Read the selected service, including the persisted switcher cookie. */
 export function readRequestedServiceKey(req: Request): string | null {
-  let value: string | null = null;
-  try {
-    value = new URL(req.url).searchParams.get('service');
-  } catch {
-    value = null;
-  }
-  if (!value) value = req.headers.get('x-service-key');
-  const normalized = value?.trim().toLowerCase() ?? '';
-  return normalized || null;
+  return serviceKeyFromRequest(req);
+}
+
+/**
+ * Read only an explicit per-request choice (query string or header). A
+ * persisted cookie is a preference, not an authorization demand: a stale
+ * cookie must not turn every request into a 403.
+ */
+export function readExplicitServiceKey(req: Request): string | null {
+  return explicitServiceKeyFromRequest(req);
 }
 
 /**

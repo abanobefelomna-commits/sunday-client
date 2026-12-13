@@ -1,6 +1,7 @@
 import { query, queryOne } from './db';
 import { requireTenantContext } from './tenant/context';
-import { DEFAULT_CLASSES } from './class-defaults';
+import { DEFAULT_CLASSES, SERVICE_DEFAULT_CLASSES } from './class-defaults';
+import { hasServicesSchema } from './services';
 
 export { DEFAULT_CLASSES } from './class-defaults';
 
@@ -52,6 +53,70 @@ export async function ensureDefaultClasses(): Promise<void> {
      ON CONFLICT DO NOTHING`,
     [churchId, names, grades, sortOrders, grades],
   );
+
+  // Migration 023 attaches every existing class to Sunday school. New default
+  // rows inserted above (and any class created without a service) are attached
+  // here too, but only when the services schema exists. Legacy tenants keep the
+  // exact previous shape.
+  if (await hasServicesSchema()) {
+    const sunday = await queryOne<{ id: string }>(
+      `SELECT "id" FROM "services" WHERE "key" = 'sunday_school' LIMIT 1`,
+    );
+    if (sunday) {
+      await query(
+        `UPDATE "classes" SET "serviceId" = $1
+         WHERE "churchId" = $2 AND "serviceId" IS NULL`,
+        [sunday.id, churchId],
+      );
+    }
+  }
+}
+
+/**
+ * Seed the default classes of one service. Called when a church activates a
+ * service from the Super Admin dashboard. The insertion is keyed by
+ * (churchId, serviceId, grade) so restoring or re-activating a service never
+ * duplicates a class or overwrites a renamed one.
+ */
+export async function ensureServiceDefaultClasses(serviceKey: string): Promise<number> {
+  const seeds = SERVICE_DEFAULT_CLASSES[serviceKey];
+  if (!seeds?.length) return 0;
+  if (!(await hasServicesSchema())) return 0;
+
+  const { churchId } = requireTenantContext();
+  const service = await queryOne<{ id: string }>(
+    `SELECT "id" FROM "services" WHERE "key" = $1 LIMIT 1`,
+    [serviceKey],
+  );
+  if (!service) return 0;
+
+  const inserted = await query<{ id: string }>(
+    `INSERT INTO "classes"
+       ("id", "churchId", "name", "nameKey", "grade", "academicYear",
+        "isActive", "sortOrder", "serviceId", "createdAt", "updatedAt")
+     SELECT uuid_generate_v4(), $1, defaults.name, lower(trim(defaults.name)),
+            defaults.grade, 'غير محدد', true, defaults.sortOrder, $2, now(), now()
+     FROM unnest($3::text[], $4::text[], $5::integer[])
+       AS defaults(name, grade, sortOrder)
+     WHERE NOT EXISTS (
+       SELECT 1 FROM "classes" existing
+       WHERE existing."churchId" = $1
+         AND existing."serviceId" = $2
+         AND existing."deletedAt" IS NULL
+         AND existing."grade"::text = defaults.grade
+     )
+     ON CONFLICT DO NOTHING
+     RETURNING "id"`,
+    [
+      churchId,
+      service.id,
+      seeds.map((item) => item.name),
+      seeds.map((item) => item.grade),
+      seeds.map((item) => item.sortOrder),
+    ],
+  );
+
+  return inserted.length;
 }
 
 export async function restoreDefaultClasses(): Promise<void> {

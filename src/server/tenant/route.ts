@@ -7,6 +7,11 @@ import {
 } from './resolve';
 import { runWithTenant, type TenantContext } from './context';
 import { isPlatformConfigurationError } from '../platform/config';
+import { serviceKeyFromRequest } from '../service-selection';
+
+function withServiceSelection(req: Request, tenant: TenantContext): TenantContext {
+  return { ...tenant, requestedServiceKey: serviceKeyFromRequest(req) };
+}
 
 export type TenantRouteHandler = (
   req: Request,
@@ -98,7 +103,7 @@ export function withTenant<Args extends unknown[]>(
     }
     if (!resolution.ok) return tenantErrorResponse(resolution);
     if (resolution.tenant.status !== 'active') return blockedResponse(resolution.tenant);
-    return runWithTenant(resolution.tenant, () => handler(req, ...rest));
+    return runWithTenant(withServiceSelection(req, resolution.tenant), () => handler(req, ...rest));
   };
 }
 
@@ -123,7 +128,9 @@ export async function withResolvedTenant(
   }
   if (!resolution.ok) return tenantErrorResponse(resolution);
   if (resolution.tenant.status !== 'active') return blockedResponse(resolution.tenant);
-  return runWithTenant(resolution.tenant, () => handler(req, resolution.tenant));
+  return runWithTenant(withServiceSelection(req, resolution.tenant), () =>
+    handler(req, resolution.tenant),
+  );
 }
 
 export function applyTenantCookie(response: NextResponse, slug: string): NextResponse {

@@ -44,7 +44,10 @@ import {
   DEFAULT_SERVICE_KEY,
   grantSingleActiveServiceMembership,
   isServiceKey,
+  listActiveServices,
+  normalizeServiceKey,
   upsertServiceMembership,
+  type ServiceKey,
 } from '@/src/server/services';
 
 const RETIRED_CODE_MESSAGE = 'لا حاجة لكود، اختر دورك';
@@ -78,6 +81,7 @@ export async function POST(req: Request) {
     password?: string;
     requestClassLeadership?: boolean;
     classId?: string;
+    serviceKey?: string;
     church?: string;
     churchSlug?: string;
     churchCode?: string;
@@ -211,9 +215,32 @@ export async function POST(req: Request) {
             ? 'priest'
             : 'servant';
 
+        // Service selection is part of the public registration flow once a
+        // church has more than one active service. A single-service church
+        // keeps the legacy automatic membership, and a tenant without the
+        // services schema never sees this step.
+        const activeServices = isPrivileged ? [] : await listActiveServices();
+        const serviceScopedRegistration = activeServices.length > 1;
+        const requestedServiceKeyInput = normalizeServiceKey(body.serviceKey);
+        let requestedServiceKey: ServiceKey | null = null;
+        if (!isPrivileged) {
+          if (serviceScopedRegistration) {
+            const match = activeServices.find(
+              (service) => service.key === requestedServiceKeyInput,
+            );
+            if (!match) {
+              return badRequest('اختر الخدمة التي تريد الانضمام إليها');
+            }
+            requestedServiceKey = match.key;
+          } else if (activeServices.length === 1) {
+            requestedServiceKey = activeServices[0].key;
+          }
+        }
+
         // A requested class is optional, but when sent it must be a real class
-        // in this church. It is never written to `users.grades` or
-        // `servants_classes`: it only becomes a pending request.
+        // in this church and, in a multi-service church, in the chosen service.
+        // It is never written to `users.grades` or `servants_classes`: it only
+        // becomes a pending request.
         const requestedClassId = typeof body.classId === 'string' ? body.classId.trim() : '';
         let requestedClass: RequestedClass | null = null;
         if (!isPrivileged && requestedClassId) {
@@ -230,6 +257,20 @@ export async function POST(req: Request) {
           );
           if (!requestedClass) {
             return badRequest('الفصل المختار غير متاح في هذه الكنيسة');
+          }
+          if (serviceScopedRegistration && requestedServiceKey) {
+            const inService = await queryOne<{ present: boolean }>(
+              `SELECT EXISTS (
+                 SELECT 1
+                 FROM "classes" c
+                 JOIN "services" s ON s."id" = c."serviceId"
+                 WHERE c."id" = $1 AND s."key" = $2
+               ) AS "present"`,
+              [requestedClass.id, requestedServiceKey],
+            );
+            if (!inService?.present) {
+              return badRequest('الفصل المختار لا يتبع الخدمة المحددة');
+            }
           }
           if (leadershipRequestIntent && requestedClass.grade === 'general') {
             return badRequest('اختر فصلًا ابتدائيًا لطلب القيادة');
@@ -373,7 +414,21 @@ export async function POST(req: Request) {
               });
             }
           } else if (!isPrivileged) {
-            await grantSingleActiveServiceMembership(user.id, 'servant');
+            if (serviceScopedRegistration && requestedServiceKey) {
+              // Multi-service church: the new account sees no data until a
+              // manager approves its service membership.
+              const created = await upsertServiceMembership({
+                userId: user.id,
+                serviceKey: requestedServiceKey,
+                role: leadershipRequestIntent ? 'class_leader' : 'servant',
+                status: 'pending',
+              });
+              if (!created) {
+                throw new Error('Service membership was not recorded.');
+              }
+            } else {
+              await grantSingleActiveServiceMembership(user.id, 'servant');
+            }
           }
         } catch (serviceError) {
           console.error('[register] service membership error:', serviceError);
@@ -479,11 +534,13 @@ export async function POST(req: Request) {
         const accessToken = await signAccessToken(payload);
         const refreshToken = await issueRefreshToken(user.id);
         const res = NextResponse.json({
-          message: requestedClass
-            ? leadershipRequestIntent
-              ? 'تم تسجيلك، وسيؤكد المسؤول طلب قيادة الفصل.'
-              : 'تم تسجيلك، وسيؤكد المسؤول فصلك.'
-            : 'تم إنشاء الحساب وتسجيل الدخول بنجاح',
+          message: serviceScopedRegistration
+            ? 'تم إنشاء الحساب. طلب الانضمام إلى الخدمة بانتظار موافقة المسؤول.'
+            : requestedClass
+              ? leadershipRequestIntent
+                ? 'تم تسجيلك، وسيؤكد المسؤول طلب قيادة الفصل.'
+                : 'تم تسجيلك، وسيؤكد المسؤول فصلك.'
+              : 'تم إنشاء الحساب وتسجيل الدخول بنجاح',
           user: {
             ...user,
             servantRole: access.servantRole,
@@ -491,6 +548,10 @@ export async function POST(req: Request) {
             classIds: access.classIds,
             ledClassIds: access.ledClassIds ?? [],
             permissions: access.permissions,
+            services: access.serviceScoped && !access.allServices
+              ? (access.availableServices ?? [])
+              : [],
+            selectedServiceKey: access.selectedServiceKey ?? null,
           },
           church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
         });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { registerUser, ApiError } from "../lib/api";
@@ -55,6 +55,14 @@ interface PublicClass {
   id: string;
   name: string;
   grade: string;
+  serviceId?: string | null;
+  serviceKey?: string | null;
+}
+
+interface PublicService {
+  id: string;
+  key: string;
+  name: string;
 }
 
 const ROLE_OPTIONS: Array<{
@@ -107,8 +115,10 @@ export default function RegisterPage() {
   const [churchCode, setChurchCode] = useState("");
   const [selectedRole, setSelectedRole] = useState<RegistrationRole | null>(null);
   const [registration, setRegistration] = useState<ResolvedRegistration | null>(null);
-  const [classId, setClassId] = useState("");
-  const [classes, setClasses] = useState<PublicClass[]>([]);
+  const [classChoice, setClassChoice] = useState("");
+  const [directoryClasses, setDirectoryClasses] = useState<PublicClass[]>([]);
+  const [services, setServices] = useState<PublicService[]>([]);
+  const [selectedServiceKey, setSelectedServiceKey] = useState("");
   const [classesLoading, setClassesLoading] = useState(false);
   const [churchName, setChurchName] = useState<string | null>(null);
   const [churchSlug, setChurchSlug] = useState<string | null>(null);
@@ -126,7 +136,23 @@ export default function RegisterPage() {
     church.slug || churchSlug || requestedChurchSlug || church.state === "ready",
   );
   const needsClass = selectedRole === "servant" || selectedRole === "class_leader";
-  const showRoleSelection = !bootstrapping && !selectedRole && !registration && hasChurch;
+  const activeChurchSlug = church.slug || requestedChurchSlug || churchSlug;
+  const selectedService = services.find((service) => service.key === selectedServiceKey) ?? null;
+  const needsServiceChoice = services.length > 1;
+  const showServiceSelection = Boolean(
+    !bootstrapping &&
+      !registration &&
+      hasChurch &&
+      needsServiceChoice &&
+      !selectedServiceKey,
+  );
+  const showRoleSelection = Boolean(
+    !bootstrapping &&
+      !selectedRole &&
+      !registration &&
+      hasChurch &&
+      (!needsServiceChoice || selectedServiceKey),
+  );
   const showCodeEntry =
     selectedRole === "admin" || selectedRole === "priest";
   const showRegistrationForm = Boolean(
@@ -135,7 +161,35 @@ export default function RegisterPage() {
   const roleLabel = registration
     ? t(registration.role === "admin" ? "register.roleAdmin" : "register.rolePriest")
     : null;
-  const activeChurchSlug = church.slug || requestedChurchSlug || churchSlug;
+
+  // Classes are filtered by the selected service before the applicant chooses
+  // one. Class-leader requests never list the general group.
+  const classes = useMemo(
+    () =>
+      directoryClasses.filter((item) => {
+        if (selectedService && item.serviceId && item.serviceId !== selectedService.id) {
+          return false;
+        }
+        if (
+          selectedServiceKey &&
+          item.serviceKey &&
+          item.serviceKey !== selectedServiceKey
+        ) {
+          return false;
+        }
+        return selectedRole !== "class_leader" || item.grade !== "general";
+      }),
+    [directoryClasses, selectedRole, selectedService, selectedServiceKey],
+  );
+
+  // The service or role can change the class list, so the effective class is
+  // always the stored choice when it is still offered, otherwise the first one.
+  const classId =
+    classChoice && classes.some((item) => item.id === classChoice)
+      ? classChoice
+      : needsClass
+        ? classes[0]?.id ?? ""
+        : "";
 
   const applyLookup = useCallback((
     body: CodeLookupResponse,
@@ -217,15 +271,16 @@ export default function RegisterPage() {
   }, [t, applyLookup]);
   /* eslint-enable react-hooks/set-state-in-effect */
 
-  // Servant and class-leader registration never asks for a code. It only needs
-  // the church's active classes so the applicant can choose the requested one.
+  // The public directory supplies both the active services (for the service
+  // step) and their classes. It is fetched as soon as the church is known, so
+  // the service step can appear before the role step.
   useEffect(() => {
-    if (!needsClass) return;
+    if (!hasChurch || registration) return;
     const slug = activeChurchSlug;
     const controller = new AbortController();
     const query = slug ? `?church=${encodeURIComponent(slug)}` : "";
 
-    const loadClasses = async () => {
+    const loadDirectory = async () => {
       setClassesLoading(true);
       try {
         const response = await fetch(`/api/public/church-classes${query}`, {
@@ -234,34 +289,37 @@ export default function RegisterPage() {
         });
         const body = (await response.json().catch(() => ({}))) as {
           data?: PublicClass[];
+          services?: PublicService[];
           message?: string;
         };
         if (!response.ok) throw new Error(body.message || t("register.classesFailed"));
-        const next = (body.data ?? []).filter(
-          (item) =>
-            item &&
-            typeof item.id === "string" &&
-            typeof item.name === "string" &&
-            (selectedRole !== "class_leader" || item.grade !== "general"),
+        const nextClasses = (body.data ?? []).filter(
+          (item) => item && typeof item.id === "string" && typeof item.name === "string",
+        );
+        const nextServices = (body.services ?? []).filter(
+          (item) => item && typeof item.key === "string" && typeof item.name === "string",
         );
         if (controller.signal.aborted) return;
-        setClasses(next);
-        setClassId((current) =>
-          current && next.some((item) => item.id === current) ? current : next[0]?.id ?? "",
-        );
+        setDirectoryClasses(nextClasses);
+        setServices(nextServices);
+        setSelectedServiceKey((current) => {
+          if (current && nextServices.some((service) => service.key === current)) return current;
+          return nextServices.length === 1 ? nextServices[0].key : "";
+        });
       } catch (caught) {
         if (caught instanceof DOMException && caught.name === "AbortError") return;
         if (controller.signal.aborted) return;
-        setClasses([]);
+        setDirectoryClasses([]);
+        setServices([]);
         toast.error(caught instanceof Error ? caught.message : t("register.classesFailed"));
       } finally {
         if (!controller.signal.aborted) setClassesLoading(false);
       }
     };
 
-    void loadClasses();
+    void loadDirectory();
     return () => controller.abort();
-  }, [needsClass, selectedRole, activeChurchSlug, t]);
+  }, [hasChurch, registration, activeChurchSlug, t]);
 
   const validateChurchCode = async () => {
     const trimmed = churchCode.trim();
@@ -309,10 +367,19 @@ export default function RegisterPage() {
     setSelectedRole(role);
     setChurchCode("");
     setRegistration(null);
-    setClassId("");
-    setClasses([]);
+    setClassChoice("");
     setChurchName(null);
     setChurchSlug(null);
+    setChurchCodeError(null);
+    setError(null);
+  };
+
+  const changeService = () => {
+    setSelectedServiceKey("");
+    setSelectedRole(null);
+    setRegistration(null);
+    setClassChoice("");
+    setChurchCode("");
     setChurchCodeError(null);
     setError(null);
   };
@@ -321,8 +388,7 @@ export default function RegisterPage() {
     setSelectedRole(null);
     setChurchCode("");
     setRegistration(null);
-    setClassId("");
-    setClasses([]);
+    setClassChoice("");
     setChurchName(null);
     setChurchSlug(null);
     setChurchCodeError(null);
@@ -345,6 +411,11 @@ export default function RegisterPage() {
     if (!showRegistrationForm) {
       setError(t("register.chooseChurchFirst"));
       toast.error(t("register.chooseChurchFirst"));
+      return;
+    }
+    if (needsServiceChoice && !selectedServiceKey) {
+      setError(t("register.serviceRequired"));
+      toast.error(t("register.serviceRequired"));
       return;
     }
     if (showCodeEntry && !registration) {
@@ -387,6 +458,7 @@ export default function RegisterPage() {
         phone: phone.trim(),
         password,
         classId: needsClass ? classId : undefined,
+        serviceKey: needsServiceChoice ? selectedServiceKey : undefined,
         churchCode: registration ? churchCode.trim() : undefined,
         churchSlug: activeChurchSlug || undefined,
         requestClassLeadership: selectedRole === "class_leader" || undefined,
@@ -463,16 +535,78 @@ export default function RegisterPage() {
               </p>
             ) : null}
             <h1 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 mb-1 tracking-tight">
-              {showRoleSelection ? t("register.chooseRoleTitle") : t("register.title")}
+              {showServiceSelection
+                ? t("register.chooseServiceTitle")
+                : showRoleSelection
+                  ? t("register.chooseRoleTitle")
+                  : t("register.title")}
             </h1>
             <p className="text-sm text-slate-500 dark:text-slate-400 font-medium">
-              {showRoleSelection ? t("register.chooseRoleSubtitle") : t("register.subtitle")}
+              {showServiceSelection
+                ? t("register.chooseServiceSubtitle")
+                : showRoleSelection
+                  ? t("register.chooseRoleSubtitle")
+                  : t("register.subtitle")}
             </p>
           </div>
 
           <form onSubmit={handleSubmit} className="text-start space-y-4">
+            {showServiceSelection && (
+              <section className="space-y-3" aria-labelledby="registration-service-title">
+                <h2 id="registration-service-title" className="sr-only">
+                  {t("register.chooseServiceTitle")}
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {services.map((service) => (
+                    <button
+                      key={service.id}
+                      type="button"
+                      data-service={service.key}
+                      onClick={() => {
+                        setSelectedServiceKey(service.key);
+                        setSelectedRole(null);
+                        setRegistration(null);
+                        setClassChoice("");
+                        setError(null);
+                      }}
+                      className="min-h-24 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-800/50 p-4 text-start transition hover:border-indigo-400 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                    >
+                      <span className="block text-base font-bold text-slate-900 dark:text-slate-100">
+                        {service.key === "preparatory"
+                          ? t("register.servicePreparatory")
+                          : service.key === "sunday_school"
+                            ? t("register.serviceSundaySchool")
+                            : service.name}
+                      </span>
+                      <span className="mt-1 block text-xs leading-5 text-slate-500 dark:text-slate-400">
+                        {service.key === "preparatory"
+                          ? t("register.servicePreparatoryHint")
+                          : t("register.serviceSundaySchoolHint")}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                {classesLoading ? (
+                  <p className="flex items-center gap-2 text-xs font-semibold text-slate-500">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                    {t("register.servicesLoading")}
+                  </p>
+                ) : null}
+              </section>
+            )}
+
             {showRoleSelection && (
               <section className="space-y-3" aria-labelledby="registration-role-title">
+                {needsServiceChoice && selectedServiceKey ? (
+                  <button
+                    type="button"
+                    onClick={changeService}
+                    className="text-sm font-semibold text-indigo-600 underline dark:text-indigo-300"
+                  >
+                    <BackIcon className="me-1 inline h-4 w-4" aria-hidden="true" />
+                    {t("register.changeService")}
+                  </button>
+                ) : null}
                 <h2 id="registration-role-title" className="sr-only">
                   {t("register.chooseRoleTitle")}
                 </h2>
@@ -605,9 +739,21 @@ export default function RegisterPage() {
                         : roleLabel ?? t("register.roleServant")}
                   </p>
                   <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                    {needsClass
-                      ? t("register.pendingClassNote")
-                      : t("register.roleFromCode")}
+                    {needsServiceChoice && selectedService ? (
+                      <span className="mb-1 block font-semibold text-indigo-600 dark:text-indigo-300">
+                        {t("register.selectedService")}:{" "}
+                        {selectedService.key === "preparatory"
+                          ? t("register.servicePreparatory")
+                          : selectedService.key === "sunday_school"
+                            ? t("register.serviceSundaySchool")
+                            : selectedService.name}
+                      </span>
+                    ) : null}
+                    {needsServiceChoice
+                      ? t("register.pendingServiceNote")
+                      : needsClass
+                        ? t("register.pendingClassNote")
+                        : t("register.roleFromCode")}
                   </p>
                 </div>
 
@@ -621,7 +767,7 @@ export default function RegisterPage() {
                     <select
                       id="classId"
                       value={classId}
-                      onChange={(e) => setClassId(e.target.value)}
+                      onChange={(e) => setClassChoice(e.target.value)}
                       disabled={loading || classesLoading}
                       required
                       className="h-12 rounded-xl border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60"

@@ -109,6 +109,18 @@ export default function AppHeader() {
       : user?.role === "priest" || user?.servantRole === "أب كاهن"
         ? t("header.rolePriest")
         : t("header.roleServant");
+  const switcherServices = user?.services ?? [];
+  const activeServiceKey = user?.selectedServiceKey ?? "";
+
+  const switchService = (serviceKey: string) => {
+    // Persisted server-side through the tenant request context; reload so
+    // every page re-reads the narrowed service scope. An empty value clears
+    // the choice and returns to every service the account belongs to.
+    document.cookie = serviceKey
+      ? `ss_service=${serviceKey}; path=/; max-age=31536000; samesite=lax`
+      : "ss_service=; path=/; max-age=0; samesite=lax";
+    window.location.reload();
+  };
 
   return (
     <>
@@ -130,6 +142,23 @@ export default function AppHeader() {
           </span>
         </Link>
         <div className="tu">
+          {switcherServices.length > 1 ? (
+            <select
+              value={activeServiceKey}
+              onChange={(event) => switchService(event.target.value)}
+              aria-label={locale === "ar" ? "الخدمة الحالية" : "Current service"}
+              title={locale === "ar" ? "تبديل الخدمة" : "Switch service"}
+              className="h-9 max-w-[132px] rounded-lg border border-slate-200 bg-white/80 px-2 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200"
+            >
+              <option value="">{locale === "ar" ? "كل الخدمات" : "All services"}</option>
+              {switcherServices.map((service) => (
+                <option key={service.id} value={service.key}>
+                  {service.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
+
           <button
             type="button"
             className="ib"
