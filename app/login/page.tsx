@@ -21,6 +21,7 @@ import {
 } from "../components/auth/ChurchContextBar";
 import { withChurchParam } from "../lib/church-context";
 import { brandFor } from "../lib/branding";
+import ChristmasModeToggle from "../components/ChristmasModeToggle";
 
 function nextDestination(value: string | null): string {
   const safe = safeNextPath(value, null);
@@ -89,15 +90,18 @@ function LoginForm() {
           <span>{t("common.backHome")}</span>
         </Link>
 
-        <button
-          type="button"
-          onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
-          className="btn ghost sm inline-flex items-center gap-1.5 backdrop-blur-md bg-white/60 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800/60"
-          aria-label={locale === "ar" ? "Switch to English" : "التبديل إلى العربية"}
-        >
-          <Languages className="h-4 w-4" aria-hidden="true" />
-          <span className="font-semibold text-xs">{locale === "ar" ? "English" : "العربية"}</span>
-        </button>
+        <div className="auth-topbar-actions">
+          <ChristmasModeToggle placement="login" />
+          <button
+            type="button"
+            onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
+            className="btn ghost sm inline-flex items-center gap-1.5 backdrop-blur-md bg-white/60 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800/60"
+            aria-label={locale === "ar" ? "Switch to English" : "التبديل إلى العربية"}
+          >
+            <Languages className="h-4 w-4" aria-hidden="true" />
+            <span className="font-semibold text-xs">{locale === "ar" ? "English" : "العربية"}</span>
+          </button>
+        </div>
       </header>
 
       {/* Main Login Card */}

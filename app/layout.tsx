@@ -15,6 +15,7 @@ import PwaRegister from "./components/PwaRegister";
 import OnlineStatusBar from "./components/OnlineStatusBar";
 import InstallPrompt from "./components/InstallPrompt";
 import { LocaleProvider } from "./components/LocaleProvider";
+import { ChristmasModeProvider } from "./components/ChristmasModeProvider";
 import { Toaster } from "sonner";
 import {
   LOCALE_COOKIE,
@@ -25,6 +26,7 @@ import {
 } from "./lib/locale";
 import { brandFor } from "./lib/branding";
 import { detectLocaleFromAcceptLanguage } from "./lib/locale-detect";
+import { christmasModeBootstrapScript } from "./lib/christmas-mode";
 
 const cairo = Cairo({
   subsets: ["arabic", "latin"],
@@ -124,21 +126,27 @@ export default async function RootLayout({
       suppressHydrationWarning
     >
       <head>
-        <script dangerouslySetInnerHTML={{ __html: localeBootstrap }} />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: localeBootstrap + christmasModeBootstrapScript(),
+          }}
+        />
       </head>
       <body className="antialiased min-h-screen">
-        <LocaleProvider initialLocale={locale}>
-          <OnlineStatusBar />
-          {children}
-          <PwaRegister
-            buildId={pwaBuildId}
-            productionBuild={process.env.NODE_ENV === "production"}
-          />
-          <InstallPrompt />
-          <SafeAnalytics />
-          <Toaster position="top-center" richColors closeButton duration={3500} />
-          <BibleWidget />
-        </LocaleProvider>
+        <ChristmasModeProvider>
+          <LocaleProvider initialLocale={locale}>
+            <OnlineStatusBar />
+            {children}
+            <PwaRegister
+              buildId={pwaBuildId}
+              productionBuild={process.env.NODE_ENV === "production"}
+            />
+            <InstallPrompt />
+            <SafeAnalytics />
+            <Toaster position="top-center" richColors closeButton duration={3500} />
+            <BibleWidget />
+          </LocaleProvider>
+        </ChristmasModeProvider>
       </body>
     </html>
   );
