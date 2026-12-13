@@ -4,15 +4,10 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useState,
   type ReactNode,
 } from "react";
-import {
-  applyChristmasMode,
-  CHRISTMAS_MODE_STORAGE_KEY,
-  isChristmasModeEnabled,
-} from "../lib/christmas-mode";
+import { applyChristmasMode } from "../lib/christmas-mode";
 
 interface ChristmasModeContextValue {
   enabled: boolean;
@@ -24,39 +19,11 @@ const ChristmasModeContext = createContext<ChristmasModeContextValue | null>(nul
 export function ChristmasModeProvider({ children }: { children: ReactNode }) {
   const [enabled, setEnabled] = useState(false);
 
-  useEffect(() => {
-    const applyStoredPreference = (value?: string | null) => {
-      let storedValue = value;
-      if (storedValue === undefined) {
-        try {
-          storedValue = window.localStorage.getItem(CHRISTMAS_MODE_STORAGE_KEY);
-        } catch {
-          storedValue = null;
-        }
-      }
-
-      const next = isChristmasModeEnabled(storedValue);
-      applyChristmasMode(next, document.documentElement);
-      setEnabled(next);
-    };
-
-    applyStoredPreference();
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === CHRISTMAS_MODE_STORAGE_KEY) {
-        applyStoredPreference(event.newValue);
-      }
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, []);
-
   const toggle = useCallback(() => {
-    const next = document.documentElement.getAttribute("data-christmas") !== "true";
-    applyChristmasMode(next, document.documentElement, (value) =>
-      window.localStorage.setItem(CHRISTMAS_MODE_STORAGE_KEY, value),
-    );
+    const next = !enabled;
+    applyChristmasMode(next, document.documentElement);
     setEnabled(next);
-  }, []);
+  }, [enabled]);
 
   return (
     <ChristmasModeContext.Provider value={{ enabled, toggle }}>

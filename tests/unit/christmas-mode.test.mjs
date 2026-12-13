@@ -1,13 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import {
-  applyChristmasMode,
-  CHRISTMAS_MODE_ENABLED_VALUE,
-  CHRISTMAS_MODE_STORAGE_KEY,
-  christmasModeBootstrapScript,
-  isChristmasModeEnabled,
-} from "../../app/lib/christmas-mode.ts";
+import { applyChristmasMode } from "../../app/lib/christmas-mode.ts";
 
 function makeRoot() {
   const attributes = new Map();
@@ -18,52 +12,44 @@ function makeRoot() {
   };
 }
 
-test("Christmas mode is enabled only by its explicit local preference", () => {
-  assert.equal(isChristmasModeEnabled(CHRISTMAS_MODE_ENABLED_VALUE), true);
-  assert.equal(isChristmasModeEnabled("disabled"), false);
-  assert.equal(isChristmasModeEnabled(null), false);
-  assert.equal(isChristmasModeEnabled(undefined), false);
-});
-
-test("applying the preference updates the root attribute and persists the choice", () => {
+test("Christmas mode changes the root only when explicitly applied", () => {
   const root = makeRoot();
-  const saved = [];
 
-  applyChristmasMode(true, root, (value) => saved.push(value));
-  assert.equal(root.attributes.get("data-christmas"), "true");
-  assert.deepEqual(saved, ["enabled"]);
-
-  applyChristmasMode(false, root, (value) => saved.push(value));
   assert.equal(root.attributes.has("data-christmas"), false);
-  assert.deepEqual(saved, ["enabled", "disabled"]);
-});
-
-test("blocked storage does not prevent changing the visual mode", () => {
-  const root = makeRoot();
-  applyChristmasMode(true, root, () => {
-    throw new Error("storage unavailable");
-  });
+  applyChristmasMode(true, root);
   assert.equal(root.attributes.get("data-christmas"), "true");
+
+  applyChristmasMode(false, root);
+  assert.equal(root.attributes.has("data-christmas"), false);
 });
 
-test("the root bootstrap restores the saved theme before hydration", async () => {
-  const layout = await readFile(new URL("../../app/layout.tsx", import.meta.url), "utf8");
-  const script = christmasModeBootstrapScript();
+test("the provider starts in normal mode and never restores Christmas from storage", async () => {
+  const [provider, helper] = await Promise.all([
+    readFile(new URL("../../app/components/ChristmasModeProvider.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../../app/lib/christmas-mode.ts", import.meta.url), "utf8"),
+  ]);
 
-  assert.match(script, new RegExp(CHRISTMAS_MODE_STORAGE_KEY));
-  assert.match(script, /localStorage\.getItem/);
-  assert.match(script, /setAttribute\(\"data-christmas\",\"true\"\)/);
-  assert.match(layout, /christmasModeBootstrapScript\(\)/);
-  assert.match(layout, /suppressHydrationWarning/);
+  assert.match(provider, /useState\(false\)/);
+  assert.doesNotMatch(provider, /useEffect|StorageEvent|localStorage|sessionStorage|ss_christmas_mode/);
+  assert.doesNotMatch(helper, /localStorage|sessionStorage|ss_christmas_mode|Bootstrap/);
+});
+
+test("the root layout does not bootstrap Christmas mode before hydration", async () => {
+  const layout = await readFile(new URL("../../app/layout.tsx", import.meta.url), "utf8");
+
+  assert.match(layout, /<ChristmasModeProvider>/);
+  assert.match(layout, /__html: localeBootstrap/);
+  assert.doesNotMatch(layout, /christmasModeBootstrapScript|ss_christmas_mode|data-christmas/);
 });
 
 test("the same accessible toggle is wired into sign-in and app navigation", async () => {
-  const [toggle, login, nav, header, css] = await Promise.all([
+  const [toggle, login, nav, header, css, publicCss] = await Promise.all([
     readFile(new URL("../../app/components/ChristmasModeToggle.tsx", import.meta.url), "utf8"),
     readFile(new URL("../../app/login/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../../app/components/BottomNav.tsx", import.meta.url), "utf8"),
     readFile(new URL("../../app/components/AppHeader.tsx", import.meta.url), "utf8"),
     readFile(new URL("../../app/globals.css", import.meta.url), "utf8"),
+    readFile(new URL("../../app/components/public-site/public-site.css", import.meta.url), "utf8"),
   ]);
 
   assert.match(toggle, /aria-pressed=\{enabled\}/);
@@ -71,5 +57,6 @@ test("the same accessible toggle is wired into sign-in and app navigation", asyn
   assert.match(nav, /placement="sidebar"/);
   assert.doesNotMatch(header, /ChristmasModeToggle/);
   assert.match(css, /html\[data-christmas="true"\]/);
+  assert.match(publicCss, /html\[data-christmas="true"\]/);
   assert.match(css, /\.christmas-mode-toggle--sidebar/);
 });
