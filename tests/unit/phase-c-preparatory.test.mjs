@@ -139,7 +139,7 @@ test('C5: the request service narrows class scope and reports switcher options',
 test('C6: registration selects a service and creates a pending membership', () => {
   const route = read('app/api/auth/register/route.ts');
   const publicClasses = read('app/api/public/church-classes/route.ts');
-  const page = read('app/register/page.tsx');
+  const page = read('app/components/auth/RegistrationExperience.tsx');
 
   assert.match(route, /listActiveServices\(\)/);
   assert.match(route, /normalizeServiceKey\(body\.serviceKey\)/);

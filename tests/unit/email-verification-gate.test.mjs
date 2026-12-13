@@ -79,7 +79,7 @@ test('registration keeps email unverified while issuing the normal tenant sessio
   assert.match(route, /sessionCookie\(/);
   assert.doesNotMatch(route, /issueEmailVerificationCode|EMAIL_NOT_VERIFIED|EMAIL_DELIVERY_UNAVAILABLE|requiresEmailVerification|UPDATE "users"[\s\S]*"emailVerified"\s*=\s*true/);
 
-  const page = read('app/register/page.tsx');
+  const page = read('app/components/auth/RegistrationExperience.tsx');
   assert.doesNotMatch(page, /verify-email|requiresEmailVerification|verificationSent|emailDeliveryUnavailable/);
   assert.match(page, /const needsClass = selectedRole === "servant" \|\| selectedRole === "class_leader"/);
   assert.match(page, /register\.pendingClassNote/);

@@ -22,6 +22,8 @@ import {
 import { withChurchParam } from "../lib/church-context";
 import { brandFor } from "../lib/branding";
 import ChristmasModeToggle from "../components/ChristmasModeToggle";
+import { useChristmasMode } from "../components/ChristmasModeProvider";
+import { ChristmasLoginExperience } from "../components/auth/ChristmasLoginExperience";
 
 function nextDestination(value: string | null): string {
   const safe = safeNextPath(value, null);
@@ -39,6 +41,7 @@ function LoginForm() {
   const searchParams = useSearchParams();
   const { t, locale, setLocale, direction } = useI18n();
   const church = useChurchContext();
+  const christmasMode = useChristmasMode();
 
   // Ensure any leftover offline cache, SW page cache, or stale profile from a
   // prior logged-out/expired session is wiped when landing on login unauthenticated.
@@ -77,6 +80,21 @@ function LoginForm() {
   };
 
   const BackIcon = direction === "rtl" ? ArrowRight : ArrowLeft;
+
+  if (christmasMode.enabled) {
+    return (
+      <ChristmasLoginExperience
+        identifier={identifier}
+        password={password}
+        loading={loading}
+        error={error}
+        church={church}
+        onIdentifierChange={setIdentifier}
+        onPasswordChange={setPassword}
+        onSubmit={handleSubmit}
+      />
+    );
+  }
 
   return (
     <div className="auth-page relative min-h-screen grid place-items-center p-4 sm:p-6 overflow-hidden">

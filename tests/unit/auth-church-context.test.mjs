@@ -41,7 +41,7 @@ test('registration carries the selected church and never creates a Firebase acco
 });
 
 test('registration screen preserves the church returned by the server', () => {
-  const page = read('app/register/page.tsx');
+  const page = read('app/components/auth/RegistrationExperience.tsx');
   assert.match(page, /const church = useChurchContext\(\)/);
   assert.match(page, /<ChurchContextBar context=\{church\} \/>/);
   assert.match(page, /ChooseChurchCard/);

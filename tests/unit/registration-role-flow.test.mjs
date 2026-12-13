@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
-const page = read('app/register/page.tsx');
+const page = read('app/components/auth/RegistrationExperience.tsx');
 const api = read('app/lib/api.ts');
 const route = read('app/api/auth/register/route.ts');
 const translations = read('app/lib/app-i18n.ts');

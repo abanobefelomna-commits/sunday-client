@@ -111,7 +111,7 @@ test('registration roles are derived from one centrally resolved code', () => {
   const codeLookup = read('app/api/auth/church-code/route.ts');
   const publicProxy = read('app/api/public/[...segments]/route.ts');
   const joinFlow = read('app/join/join-church-flow.tsx');
-  const registerPage = read('app/register/page.tsx');
+  const registerPage = read('app/components/auth/RegistrationExperience.tsx');
 
   assert.match(resolver, /REGISTRATION_ROLE_BY_PURPOSE/);
   assert.match(resolver, /join: 'servant'/);
