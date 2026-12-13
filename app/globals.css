@@ -3601,6 +3601,212 @@ html[data-christmas="true"] .border-indigo-200 {
   border-color: color-mix(in srgb, var(--pri) 24%, var(--line));
 }
 
+/* Authenticated workspace finish: keep every existing page layout intact,
+   while carrying the Christmas palette through dashboard and inner pages. */
+html[data-christmas="true"] .tb2 {
+  border-radius: 24px;
+  border-color: rgba(235, 210, 155, 0.62);
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(255, 226, 165, 0.13), transparent 46%),
+    linear-gradient(155deg, #8e293d 0%, #742638 55%, #154b37 100%);
+}
+
+html[data-christmas="true"] .tb2 a,
+html[data-christmas="true"] .nav-more {
+  transition: background-color 180ms ease, color 180ms ease, transform 180ms ease;
+}
+
+html[data-christmas="true"] .tb2 a:hover,
+html[data-christmas="true"] .nav-more:hover {
+  background: rgba(255, 244, 218, 0.1);
+}
+
+html[data-christmas="true"] .tb2 a.on {
+  color: #fff0c4;
+  background: linear-gradient(110deg, rgba(255, 231, 175, 0.18), rgba(151, 211, 164, 0.12));
+  box-shadow: inset 0 0 0 1px rgba(255, 231, 175, 0.16);
+}
+
+html[data-christmas="true"] .pg {
+  position: relative;
+  isolation: isolate;
+}
+
+html[data-christmas="true"] .page-head h1 {
+  color: var(--ink);
+  text-wrap: balance;
+}
+
+html[data-christmas="true"] .page-head .eyebrow,
+html[data-christmas="true"] .eyebrow {
+  color: var(--pri);
+}
+
+html[data-christmas="true"] .surface,
+html[data-christmas="true"] .kpi,
+html[data-christmas="true"] .ti,
+html[data-christmas="true"] .listrow,
+html[data-christmas="true"] .pending-banner {
+  border-color: color-mix(in srgb, var(--accent) 25%, var(--line));
+  box-shadow: 0 12px 30px -23px rgba(32, 55, 42, 0.52), 0 2px 7px rgba(32, 55, 42, 0.04);
+}
+
+html[data-christmas="true"] .surface {
+  background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.34), transparent 48%);
+}
+
+html[data-christmas="true"] .surface-head {
+  padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line));
+}
+
+html[data-christmas="true"] .surface-head h2,
+html[data-christmas="true"] .surface-head h3 {
+  color: var(--ink);
+}
+
+html[data-christmas="true"] .hero-inner-card {
+  border: 1px solid rgba(238, 210, 145, 0.54);
+  background:
+    radial-gradient(circle at 11% 16%, rgba(255, 247, 219, 0.16) 0 1px, transparent 2px) 0 0 / 38px 38px,
+    radial-gradient(ellipse at 88% 4%, rgba(228, 191, 109, 0.25), transparent 34%),
+    radial-gradient(ellipse at 9% 100%, rgba(31, 119, 75, 0.44), transparent 42%),
+    linear-gradient(118deg, #692637 0%, #922f40 48%, #174c38 112%);
+  box-shadow: 0 24px 54px -30px rgba(64, 32, 34, 0.7), inset 0 1px rgba(255, 255, 255, 0.14);
+}
+
+html[data-christmas="true"] .hero-inner-card::after {
+  border-color: rgba(255, 236, 190, 0.1);
+}
+
+html[data-christmas="true"] .hero-chips span {
+  border-color: rgba(255, 240, 202, 0.24);
+  background: rgba(255, 250, 235, 0.12);
+}
+
+html[data-christmas="true"] .kpi {
+  overflow: hidden;
+  background:
+    linear-gradient(145deg, rgba(255, 255, 255, 0.5), transparent 52%),
+    var(--card);
+}
+
+html[data-christmas="true"] .kpi::before {
+  content: "";
+  position: absolute;
+  inset-block: 14px;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: 0 4px 4px 0;
+  background: linear-gradient(180deg, var(--accent), var(--kpi-color, var(--pri)));
+}
+
+html[data-christmas="true"] .kpi-icon {
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.55);
+}
+
+html[data-christmas="true"] .btn:not(.ghost),
+html[data-christmas="true"] .btn.ghost,
+html[data-christmas="true"] .ib,
+html[data-christmas="true"] input,
+html[data-christmas="true"] select,
+html[data-christmas="true"] textarea {
+  transition: border-color 180ms ease, background-color 180ms ease, color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+html[data-christmas="true"] .btn:not(.ghost) {
+  border: 1px solid rgba(118, 34, 48, 0.16);
+  color: #fffaf0;
+  background: linear-gradient(120deg, #a33245, #84283b 72%, #74283a);
+  box-shadow: 0 8px 18px -12px rgba(112, 37, 50, 0.8), inset 0 1px rgba(255, 255, 255, 0.18);
+}
+
+html[data-christmas="true"] .btn.ghost {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--card) 82%, var(--ok-soft));
+}
+
+html[data-christmas="true"] .btn:not(:disabled):hover {
+  transform: translateY(-1px);
+}
+
+html[data-christmas="true"] :is(button, a, input, select, textarea):focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--accent) 58%, transparent);
+  outline-offset: 2px;
+}
+
+html[data-christmas="true"] input:not([type="checkbox"]):not([type="radio"]),
+html[data-christmas="true"] select,
+html[data-christmas="true"] textarea {
+  background-color: color-mix(in srgb, var(--card) 94%, var(--ok-soft));
+}
+
+html[data-christmas="true"] :is(input, select, textarea):focus {
+  border-color: color-mix(in srgb, var(--pri) 62%, var(--accent));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pri) 13%, transparent);
+}
+
+html[data-christmas="true"] table {
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+html[data-christmas="true"] table th {
+  background: linear-gradient(100deg, color-mix(in srgb, var(--ok) 9%, var(--card)), color-mix(in srgb, var(--accent) 9%, var(--card)));
+  border-bottom-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+}
+
+html[data-christmas="true"] table tbody tr:nth-child(even) {
+  background-color: color-mix(in srgb, var(--ok) 3%, var(--card));
+}
+
+html[data-christmas="true"] table tbody tr:hover {
+  background-color: color-mix(in srgb, var(--accent) 8%, var(--card));
+}
+
+html[data-christmas="true"] .badge,
+html[data-christmas="true"] .cb {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 11%, transparent);
+}
+
+html[data-christmas="true"] .notice,
+html[data-christmas="true"] .pending-banner {
+  background-image: linear-gradient(120deg, rgba(255, 255, 255, 0.45), transparent 62%);
+}
+
+html[data-christmas="true"] .sheet,
+html[data-christmas="true"] .cpb,
+html[data-christmas="true"] [role="dialog"] {
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
+  box-shadow: 0 28px 75px -30px rgba(28, 45, 35, 0.48), 0 4px 14px rgba(28, 45, 35, 0.08);
+}
+
+html[data-christmas="true"] .sheet-head {
+  border-bottom-color: color-mix(in srgb, var(--accent) 25%, var(--line));
+}
+
+html[data-christmas="true"] .empty {
+  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
+  background: linear-gradient(145deg, color-mix(in srgb, var(--card) 96%, var(--ok-soft)), var(--card));
+}
+
+html[data-christmas="true"] .skel {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ok) 7%, var(--line)), color-mix(in srgb, var(--accent) 14%, var(--line)), color-mix(in srgb, var(--ok) 7%, var(--line)));
+  background-size: 220% 100%;
+}
+
+@media (max-width: 700px) {
+  html[data-christmas="true"] .tb2 {
+    border-radius: 23px;
+    box-shadow: 0 13px 34px -17px rgba(37, 29, 26, 0.68), inset 0 1px rgba(255, 255, 255, 0.13);
+  }
+
+  html[data-christmas="true"] .surface-head {
+    align-items: flex-start;
+  }
+}
+
 .surface,
 .auth-card,
 .tb2,
