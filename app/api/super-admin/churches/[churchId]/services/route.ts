@@ -17,7 +17,7 @@ type RouteContext = { params: Promise<{ churchId: string }> };
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 // Only prepared services that have a seeded row are toggled here. Sunday
 // school is always active for legacy compatibility and is never disabled.
-const TOGGLEABLE_SERVICES = new Set<ServiceKey>(['preparatory']);
+const TOGGLEABLE_SERVICES = new Set<ServiceKey>(['preparatory', 'secondary']);
 
 function json(data: unknown, status = 200) {
   return NextResponse.json(data, {
@@ -132,7 +132,7 @@ export async function POST(req: Request, context: RouteContext) {
     if (outcome.kind === 'missing') {
       return json(
         {
-          message: 'الخدمة غير موجودة في قاعدة بيانات الكنيسة. طبّق Migration 023 أولًا.',
+          message: 'خدمة غير متوفرة في قاعدة بيانات الكنيسة. طبّق Migration 023 (و024 للثانوي) أولًا.',
           code: 'SERVICE_NOT_SEEDED',
         },
         409,

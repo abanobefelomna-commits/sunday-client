@@ -150,6 +150,18 @@ export function RegistrationExperience({
   const activeChurchSlug = church.slug || requestedChurchSlug || churchSlug;
   const selectedService = services.find((service) => service.key === selectedServiceKey) ?? null;
   const needsServiceChoice = services.length > 1;
+  const serviceLabel = (key: string) =>
+    key === "preparatory"
+      ? t("register.servicePreparatory")
+      : key === "secondary"
+        ? t("register.serviceSecondary")
+        : t("register.serviceSundaySchool");
+  const serviceHint = (key: string) =>
+    key === "preparatory"
+      ? t("register.servicePreparatoryHint")
+      : key === "secondary"
+        ? t("register.serviceSecondaryHint")
+        : t("register.serviceSundaySchoolHint");
   const showServiceSelection = Boolean(
     !bootstrapping &&
       !registration &&
@@ -599,16 +611,10 @@ export function RegistrationExperience({
                       className="min-h-24 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-800/50 p-4 text-start transition hover:border-indigo-400 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
                     >
                       <span className="block text-base font-bold text-slate-900 dark:text-slate-100">
-                        {service.key === "preparatory"
-                          ? t("register.servicePreparatory")
-                          : service.key === "sunday_school"
-                            ? t("register.serviceSundaySchool")
-                            : service.name}
+                        {serviceLabel(service.key)}
                       </span>
                       <span className="mt-1 block text-xs leading-5 text-slate-500 dark:text-slate-400">
-                        {service.key === "preparatory"
-                          ? t("register.servicePreparatoryHint")
-                          : t("register.serviceSundaySchoolHint")}
+                        {serviceHint(service.key)}
                       </span>
                     </button>
                   ))}
@@ -772,11 +778,7 @@ export function RegistrationExperience({
                     {needsServiceChoice && selectedService ? (
                       <span className="mb-1 block font-semibold text-indigo-600 dark:text-indigo-300">
                         {t("register.selectedService")}:{" "}
-                        {selectedService.key === "preparatory"
-                          ? t("register.servicePreparatory")
-                          : selectedService.key === "sunday_school"
-                            ? t("register.serviceSundaySchool")
-                            : selectedService.name}
+                        {serviceLabel(selectedService.key)}
                       </span>
                     ) : null}
                     {needsServiceChoice

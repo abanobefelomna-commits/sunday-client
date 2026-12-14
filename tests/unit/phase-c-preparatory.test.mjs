@@ -30,7 +30,6 @@ test('C1: preparatory defaults are exactly the three preparatory grades', () => 
   assert.deepEqual(PREPARATORY_GRADE_ORDER, ['prep_first', 'prep_second', 'prep_third']);
   assert.deepEqual(SERVICE_DEFAULT_CLASSES.preparatory, PREPARATORY_CLASSES);
   assert.deepEqual(SERVICE_DEFAULT_CLASSES.sunday_school, DEFAULT_CLASSES);
-  assert.equal(SERVICE_DEFAULT_CLASSES.secondary, undefined);
   assert.equal(new Set(PREPARATORY_CLASSES.map((item) => item.sortOrder)).size, 3);
 });
 
@@ -80,20 +79,21 @@ test('C3: activation seeds preparatory defaults once, keyed by service', () => {
   assert.match(classes, /WHERE "churchId" = \$2 AND "serviceId" IS NULL/);
 });
 
-test('C4: promotion accepts a finished-service destination only from prep_third', () => {
+test('C4: promotion accepts a finished-service destination only from a final service class', () => {
   const route = read('app/api/promotion/route.ts');
   const page = read('app/promotion/page.tsx');
 
-  assert.match(route, /isPreparatoryFinalGrade/);
+  assert.match(route, /isFinalServiceGrade/);
   assert.match(route, /toClassId: string \| null/);
   assert.match(route, /finished: boolean/);
   assert.match(route, /promotion\.toClassId === null/);
-  assert.match(route, /إنهاء الخدمة متاح فقط لطلاب الصف الثالث الإعدادي/);
+  assert.match(route, /إنهاء الخدمة متاح فقط من الصف الأخير في الخدمة/);
   assert.match(route, /SET "classId" = \$1/);
 
   assert.match(page, /FINISHED_DESTINATION/);
   assert.match(page, /منتهي الخدمة/);
   assert.match(page, /toClassId: null, finished: true/);
+  assert.match(page, /isFinalServiceGrade/);
   assert.match(page, /isPreparatoryFinalGrade/);
   assert.match(page, /row\.toClassId === null/);
 });

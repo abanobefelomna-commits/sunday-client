@@ -5,7 +5,7 @@ import Link from "next/link";
 import { toast } from "sonner";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
-import { nextDefaultGrade, isPreparatoryFinalGrade } from "@/src/server/class-defaults";
+import { nextDefaultGrade, isFinalServiceGrade, isPreparatoryFinalGrade } from "@/src/server/class-defaults";
 
 const FINISHED_DESTINATION = "__finished_service__";
 
@@ -120,15 +120,20 @@ export default function PromotionPage() {
     return () => cancelAnimationFrame(frame);
   }, [fromClassId, loadChildren]);
 
-  // Pre-select the normal next class (nursery → first … sixth → general, and
-  // preparatory 1 → 2 → 3). The final preparatory class offers "finished
-  // service" instead of a secondary transfer. The operator can still pick any
-  // destination.
+  // Pre-select the normal next class (nursery → first … sixth → general,
+  // preparatory 1 → 2 → 3, secondary 1 → 2 → 3). The final preparatory class
+  // moves to secondary 1 when that class exists, otherwise it finishes the
+  // service. The final secondary class always finishes the service. The
+  // operator can still pick any destination.
   const suggestToClass = useCallback(
     (sourceId: string) => {
       if (!sourceId) return "";
       const fromClass = classes.find((item) => item.id === sourceId);
-      if (isPreparatoryFinalGrade(fromClass?.grade)) return FINISHED_DESTINATION;
+      if (isPreparatoryFinalGrade(fromClass?.grade)) {
+        const secondaryFirst = classes.find((item) => item.grade === "secondary_first");
+        return secondaryFirst?.id ?? FINISHED_DESTINATION;
+      }
+      if (isFinalServiceGrade(fromClass?.grade)) return FINISHED_DESTINATION;
       const nextGrade = nextDefaultGrade(fromClass?.grade);
       if (!nextGrade) return "";
       return classes.find((item) => item.grade === nextGrade)?.id ?? "";
@@ -202,7 +207,11 @@ export default function PromotionPage() {
   const destinationClass = classes.find((item) => item.id === toClassId) || null;
   const fromClass = classes.find((item) => item.id === fromClassId) || null;
   const finishingService = toClassId === FINISHED_DESTINATION;
-  const canFinishService = isPreparatoryFinalGrade(fromClass?.grade);
+  const canFinishService = isFinalServiceGrade(fromClass?.grade);
+  const finishServiceNote =
+    fromClass?.grade === "secondary_third"
+      ? "الصف الثالث الثانوي هو نهاية خدمة الثانوي: اختيار «منتهي الخدمة» يخرج الطالب من الفصول."
+      : "الصف الثالث الإعدادي هو نهاية مرحلة إعدادي: اختر «منتهي الخدمة» لإنهاء الخدمة، أو الفصل الثانوي المناسب لنقله.";
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-32">
@@ -284,7 +293,7 @@ export default function PromotionPage() {
                   </select>
                   {canFinishService ? (
                     <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                      الصف الثالث الإعدادي هو نهاية خدمة إعدادي. اختيار «منتهي الخدمة» يخرج الطفل من الفصول دون نقل لثانوي.
+                      {finishServiceNote}
                     </p>
                   ) : null}
                 </div>

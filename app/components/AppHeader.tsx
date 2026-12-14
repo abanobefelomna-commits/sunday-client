@@ -112,6 +112,16 @@ export default function AppHeader() {
   const switcherServices = user?.services ?? [];
   const activeServiceKey = user?.selectedServiceKey ?? "";
 
+  // The seeded service names are English, so the header uses the same Arabic
+  // labels as the registration screen and falls back to the stored name for
+  // any future service.
+  const serviceLabel = (service: { key: string; name: string }) => {
+    if (service.key === "preparatory") return t("register.servicePreparatory");
+    if (service.key === "secondary") return t("register.serviceSecondary");
+    if (service.key === "sunday_school") return t("register.serviceSundaySchool");
+    return service.name;
+  };
+
   const switchService = (serviceKey: string) => {
     // Persisted server-side through the tenant request context; reload so
     // every page re-reads the narrowed service scope. An empty value clears
@@ -153,7 +163,7 @@ export default function AppHeader() {
               <option value="">{locale === "ar" ? "كل الخدمات" : "All services"}</option>
               {switcherServices.map((service) => (
                 <option key={service.id} value={service.key}>
-                  {service.name}
+                  {serviceLabel(service)}
                 </option>
               ))}
             </select>

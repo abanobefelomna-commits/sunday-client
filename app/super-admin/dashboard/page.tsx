@@ -184,9 +184,10 @@ export default function SuperAdminDashboardPage() {
   const [markingNotifications, setMarkingNotifications] = useState(false);
   const [activeTab, setActiveTab] = useState<"codes" | "churches" | "join-codes">("codes");
   const [adminServiceSelections, setAdminServiceSelections] = useState<
-    Record<string, "sunday_school" | "preparatory">
+    Record<string, "sunday_school" | "preparatory" | "secondary">
   >({});
   const [activatingServiceChurchId, setActivatingServiceChurchId] = useState<string | null>(null);
+  const [activatingServiceKey, setActivatingServiceKey] = useState<"preparatory" | "secondary" | null>(null);
 
   // Create Code Modal / State
   const [showGenerateModal, setShowGenerateModal] = useState(false);
@@ -468,32 +469,47 @@ export default function SuperAdminDashboardPage() {
     }
   }
 
-  function adminServiceSelection(church: ChurchJoinCode): "sunday_school" | "preparatory" {
+  function adminServiceSelection(
+    church: ChurchJoinCode,
+  ): "sunday_school" | "preparatory" | "secondary" {
     return (
       adminServiceSelections[church.churchId] ??
-      (church.serviceKey === "preparatory" ? "preparatory" : "sunday_school")
+      (church.serviceKey === "preparatory"
+        ? "preparatory"
+        : church.serviceKey === "secondary"
+          ? "secondary"
+          : "sunday_school")
     );
   }
 
-  async function handleActivatePreparatoryService(church: ChurchItem) {
+  async function handleActivateChurchService(
+    church: ChurchItem,
+    serviceKey: "preparatory" | "secondary",
+  ) {
     setActivatingServiceChurchId(church.id);
+    setActivatingServiceKey(serviceKey);
+    const serviceName = serviceKey === "preparatory"
+      ? (locale === "en" ? "Preparatory service" : "خدمة الإعدادي")
+      : (locale === "en" ? "Secondary service" : "خدمة الثانوي");
     try {
       const res = await fetch(`/api/super-admin/churches/${church.id}/services`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key: "preparatory", isActive: true }),
+        body: JSON.stringify({ key: serviceKey, isActive: true }),
       });
-      const data = await res.json() as { message?: string };
-      if (!res.ok) throw new Error(data.message || "تعذر تفعيل خدمة الإعدادي");
+      const data = await res.json() as { message?: string; seededClasses?: number };
+      if (!res.ok) throw new Error(data.message || "تعذر تفعيل الخدمة");
+      const seeded = typeof data.seededClasses === "number" ? data.seededClasses : null;
       toast.success(
         locale === "en"
-          ? `Preparatory service activated for ${church.name}.`
-          : `تم تفعيل خدمة الإعدادي لكنيسة ${church.name}.`,
+          ? `${serviceName} activated for ${church.name}${seeded !== null ? ` (${seeded} new classes)` : ""}.`
+          : `تم تفعيل ${serviceName} لكنيسة ${church.name}${seeded !== null ? ` (${seeded} فصلًا جديدًا)` : ""}.`,
       );
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "تعذر تفعيل خدمة الإعدادي");
+      toast.error(err instanceof Error ? err.message : "تعذر تفعيل الخدمة");
     } finally {
       setActivatingServiceChurchId(null);
+      setActivatingServiceKey(null);
     }
   }
 
@@ -690,14 +706,19 @@ export default function SuperAdminDashboardPage() {
 
   const renderAdminServiceSelector = (church: ChurchJoinCode) => {
     if (church.purpose !== "admin") return null;
-    const canBindPreparatory = codeReadiness?.migration016Applied === true;
+    const canBindService = codeReadiness?.migration016Applied === true;
     return (
       <label className="flex min-w-44 flex-col gap-1 text-[10px] font-bold text-slate-500 dark:text-slate-400">
         <span>{locale === "en" ? "Administrator service" : "خدمة المسؤول"}</span>
         <select
           value={adminServiceSelection(church)}
           onChange={(event) => {
-            const value = event.target.value === "preparatory" ? "preparatory" : "sunday_school";
+            const value =
+              event.target.value === "preparatory"
+                ? "preparatory"
+                : event.target.value === "secondary"
+                  ? "secondary"
+                  : "sunday_school";
             setAdminServiceSelections((current) => ({ ...current, [church.churchId]: value }));
           }}
           disabled={!canIssuePurposeCode()}
@@ -706,14 +727,23 @@ export default function SuperAdminDashboardPage() {
           <option value="sunday_school">
             {locale === "en" ? "Sunday school" : "خدمة مدارس الأحد"}
           </option>
-          <option value="preparatory" disabled={!canBindPreparatory}>
+          <option value="preparatory" disabled={!canBindService}>
             {locale === "en"
-              ? canBindPreparatory
+              ? canBindService
                 ? "Preparatory service"
                 : "Preparatory service (Migration 016 required)"
-              : canBindPreparatory
+              : canBindService
                 ? "خدمة الإعدادي"
                 : "خدمة الإعدادي (يتطلب Migration 016)"}
+          </option>
+          <option value="secondary" disabled={!canBindService}>
+            {locale === "en"
+              ? canBindService
+                ? "Secondary service"
+                : "Secondary service (Migration 016 required)"
+              : canBindService
+                ? "خدمة الثانوي"
+                : "خدمة الثانوي (يتطلب Migration 016)"}
           </option>
         </select>
       </label>
@@ -1345,18 +1375,32 @@ export default function SuperAdminDashboardPage() {
                             )}
                           </td>
                           <td className="py-3.5 px-4">
-                            <button
-                              type="button"
-                              onClick={() => void handleActivatePreparatoryService(church)}
-                              disabled={
-                                activatingServiceChurchId === church.id || church.status !== "active"
-                              }
-                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:border-indigo-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
-                            >
-                              {activatingServiceChurchId === church.id
-                                ? (locale === "en" ? "Activating…" : "جارٍ التفعيل…")
-                                : (locale === "en" ? "Activate preparatory service" : "تفعيل خدمة الإعدادي")}
-                            </button>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => void handleActivateChurchService(church, "preparatory")}
+                                disabled={
+                                  activatingServiceChurchId === church.id || church.status !== "active"
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:border-indigo-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                              >
+                                {activatingServiceChurchId === church.id && activatingServiceKey === "preparatory"
+                                  ? (locale === "en" ? "Activating…" : "جارٍ التفعيل…")
+                                  : (locale === "en" ? "Activate preparatory service" : "تفعيل خدمة الإعدادي")}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleActivateChurchService(church, "secondary")}
+                                disabled={
+                                  activatingServiceChurchId === church.id || church.status !== "active"
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:border-indigo-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
+                              >
+                                {activatingServiceChurchId === church.id && activatingServiceKey === "secondary"
+                                  ? (locale === "en" ? "Activating…" : "جارٍ التفعيل…")
+                                  : (locale === "en" ? "Activate secondary service" : "تفعيل خدمة الثانوي")}
+                              </button>
+                            </div>
                           </td>
                           <td className="py-3.5 px-4 text-slate-500">
                             {new Date(church.createdAt).toLocaleDateString("ar-EG")}
@@ -1395,8 +1439,8 @@ export default function SuperAdminDashboardPage() {
             {codeReadiness && !codeReadiness.migration016Applied ? (
               <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-xs leading-6 text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
                 {locale === "en"
-                  ? "Platform Migration 016 is not verified. Administrator invitations stay bound to Sunday school; preparatory-service administrator codes are disabled."
-                  : "لم يتم التحقق من Migration 016 في قاعدة بيانات المنصة. تبقى دعوات المسؤول مرتبطة بمدارس الأحد، وإصدار أكواد مسؤول لخدمة الإعدادي متوقف."}
+                  ? "Platform Migration 016 is not verified. Administrator invitations stay bound to Sunday school; preparatory and secondary service administrator codes are disabled."
+                  : "لم يتم التحقق من Migration 016 في قاعدة بيانات المنصة. تبقى دعوات المسؤول مرتبطة بمدارس الأحد، وإصدار أكواد مسؤول لخدمتي الإعدادي والثانوي متوقف."}
               </div>
             ) : null}
 

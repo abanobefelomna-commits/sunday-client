@@ -15,7 +15,7 @@ import {
   serverError,
 } from '@/src/server/middleware';
 import { isUuid } from '@/src/server/validation';
-import { isPreparatoryFinalGrade } from '@/src/server/class-defaults';
+import { isFinalServiceGrade } from '@/src/server/class-defaults';
 
 type PromotionInput = { childId: string; toClassId: string | null; finished: boolean };
 
@@ -218,7 +218,7 @@ async function POSTHandler(req: Request) {
       return badRequest('أحد الفصول المستقبلة غير صالح');
     }
 
-    // "Finished service" is only valid from the final preparatory class, and
+    // "Finished service" is only valid from the last class of a service, and
     // the source class is read from the database so the client cannot claim it.
     const sourceClassIds = [
       ...new Set(
@@ -244,8 +244,8 @@ async function POSTHandler(req: Request) {
         if (classScope !== null && (!child.classId || !classScope.includes(child.classId))) {
           return forbidden('غير مسموح بترقية أطفال خارج فصولك');
         }
-        if (!isPreparatoryFinalGrade(sourceGradeById.get(child.classId ?? ''))) {
-          return badRequest('إنهاء الخدمة متاح فقط لطلاب الصف الثالث الإعدادي');
+        if (!isFinalServiceGrade(sourceGradeById.get(child.classId ?? ''))) {
+          return badRequest('إنهاء الخدمة متاح فقط من الصف الأخير في الخدمة (الثالث الإعدادي أو الثالث الثانوي)');
         }
         continue;
       }

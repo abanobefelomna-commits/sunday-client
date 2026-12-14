@@ -12,7 +12,11 @@
 
 export const GENERAL_SERVICE_GRADE = 'general';
 
-/** Grades seeded by the project; only these are offered as primary classes. */
+/**
+ * Grades seeded by the project; only these are offered as primary classes.
+ * The preparatory and secondary services reuse the same membership and
+ * attendance machinery, so their grades are primary classes too.
+ */
 export const PRIMARY_SERVICE_GRADES = [
   'nursery',
   'first',
@@ -21,6 +25,12 @@ export const PRIMARY_SERVICE_GRADES = [
   'fourth',
   'fifth',
   'sixth',
+  'prep_first',
+  'prep_second',
+  'prep_third',
+  'secondary_first',
+  'secondary_second',
+  'secondary_third',
 ] as const;
 
 export type ServiceClass = {

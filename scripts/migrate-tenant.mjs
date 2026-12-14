@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * Verify an existing church database and, only when explicitly requested,
- * apply the pending tenant migrations 018 through 022 in order after
+ * apply the pending tenant migrations 018 through 024 in order after
  * confirming the target identity, migration history, and backup.
  * New tenant databases are provisioned through the generated schema bundle.
  *
  * Read-only:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug>
- * Apply all pending 018-023:
+ * Apply all pending 018-024:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug> \
  *     --apply --backup-reference <snapshot-id> --confirm-tenant-migration
  * Apply one migration:
@@ -53,6 +53,7 @@ const TARGETS = [
   '021_nursery_class',
   '022_attendance_clear',
   '023_services_foundation',
+  '024_secondary_service',
 ];
 
 const requested = optionAll('--migration')
@@ -213,6 +214,41 @@ async function inspectTarget(name) {
         : 'services foundation schema is incomplete',
     };
   }
+  if (name === '024_secondary_service') {
+    const [enums] = await sql.query(
+      `SELECT
+         EXISTS (
+           SELECT 1 FROM pg_enum e
+           JOIN pg_type t ON t.oid = e.enumtypid
+           WHERE t.typname = 'classes_grade_enum' AND e.enumlabel = 'secondary_third'
+         ) AS "classGrades",
+         EXISTS (
+           SELECT 1 FROM pg_enum e
+           JOIN pg_type t ON t.oid = e.enumtypid
+           WHERE t.typname = 'users_grades_enum' AND e.enumlabel = 'secondary_third'
+         ) AS "userGrades"`,
+    );
+    // The service row lives in a table created by migration 023, so its probe
+    // only runs when that table exists. A missing table keeps the report
+    // "pending" instead of failing on a missing relation.
+    const [objects] = await sql.query(
+      `SELECT to_regclass('public.services') IS NOT NULL AS "servicesTable"`,
+    );
+    let secondaryService = false;
+    if (objects?.servicesTable === true) {
+      const [row] = await sql.query(
+        `SELECT EXISTS (SELECT 1 FROM "services" WHERE "key" = 'secondary') AS "present"`,
+      );
+      secondaryService = row?.present === true;
+    }
+    const ok = enums?.classGrades === true && enums?.userGrades === true && secondaryService;
+    return {
+      ok,
+      detail: ok
+        ? 'secondary grades and the service row are present'
+        : 'secondary service schema is incomplete',
+    };
+  }
   return { ok: false, detail: 'unknown migration' };
 }
 
@@ -227,7 +263,7 @@ try {
   const missingTables = ['tenant_identity', 'tenant_migrations', 'users', 'servants', 'classes']
     .filter((name) => !tables.has(name));
   if (missingTables.length > 0) {
-    fail(`Tenant schema is not ready for migrations 018-023; missing required tables: ${missingTables.join(', ')}.`);
+    fail(`Tenant schema is not ready for migrations 018-024; missing required tables: ${missingTables.join(', ')}.`);
   }
 
   const identities = await sql.query(
@@ -283,7 +319,7 @@ try {
         fail(`${name} is recorded but its schema is incomplete; refusing to continue.`);
       }
     }
-    console.log('All target migrations 018-023 are already recorded and verified; no changes made.');
+    console.log('All target migrations 018-024 are already recorded and verified; no changes made.');
     process.exit(0);
   }
 
