@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -28,6 +29,16 @@ import { visibleNavItems } from "../lib/navigation";
 import { brandFor } from "../lib/branding";
 import { useChristmasMode } from "./ChristmasModeProvider";
 import { useChristmasFonts } from "../lib/christmas-fonts";
+
+const ChristmasAppChrome = dynamic(
+  () => import("./ChristmasAppChrome").then((m) => m.ChristmasAppChrome),
+  { ssr: false },
+);
+
+const ChristmasSoundButton = dynamic(
+  () => import("./ChristmasSoundButton").then((m) => m.ChristmasSoundButton),
+  { ssr: false },
+);
 
 export default function AppHeader() {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -99,6 +110,12 @@ export default function AppHeader() {
       await disablePushNotifications();
     } catch {
       // Push is optional; logout must succeed even when it is unavailable.
+    }
+    try {
+      const { getChristmasAudio } = await import("../lib/christmas-audio");
+      getChristmasAudio().stop();
+    } catch {
+      // ignore if audio was never loaded
     }
     await clearStoredAuthAsync();
     // Server route clears the httpOnly session + refresh cookies, then redirects
@@ -192,6 +209,8 @@ export default function AppHeader() {
           >
             {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
+
+          {christmasEnabled ? <ChristmasSoundButton placement="header" /> : null}
 
           <button
             type="button"
@@ -379,6 +398,7 @@ export default function AppHeader() {
       <PushPermissionBanner />
 
       <CommandPalette isOpen={paletteOpen} onClose={() => setPaletteOpen(false)} />
+      {christmasEnabled ? <ChristmasAppChrome /> : null}
     </>
   );
 }

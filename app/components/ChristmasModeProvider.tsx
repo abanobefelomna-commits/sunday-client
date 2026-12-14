@@ -12,6 +12,7 @@ import { applyChristmasMode } from "../lib/christmas-mode";
 interface ChristmasModeContextValue {
   enabled: boolean;
   toggle: () => void;
+  disable: () => void;
 }
 
 const ChristmasModeContext = createContext<ChristmasModeContextValue | null>(null);
@@ -23,10 +24,19 @@ export function ChristmasModeProvider({ children }: { children: ReactNode }) {
     const next = !enabled;
     applyChristmasMode(next, document.documentElement);
     setEnabled(next);
+    if (!next) {
+      void import("../lib/christmas-audio").then((m) => m.getChristmasAudio().stop());
+    }
   }, [enabled]);
 
+  const disable = useCallback(() => {
+    applyChristmasMode(false, document.documentElement);
+    setEnabled(false);
+    void import("../lib/christmas-audio").then((m) => m.getChristmasAudio().stop());
+  }, []);
+
   return (
-    <ChristmasModeContext.Provider value={{ enabled, toggle }}>
+    <ChristmasModeContext.Provider value={{ enabled, toggle, disable }}>
       {children}
     </ChristmasModeContext.Provider>
   );

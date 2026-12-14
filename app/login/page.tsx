@@ -45,6 +45,7 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [farewellTarget, setFarewellTarget] = useState<string | null>(null);
   const searchParams = useSearchParams();
   const { t, locale, setLocale, direction } = useI18n();
   const church = useChurchContext();
@@ -76,7 +77,12 @@ function LoginForm() {
       setLocale(res.user.locale === "ar" || res.user.locale === "en" ? res.user.locale : locale,
         res.user.locale !== "ar" && res.user.locale !== "en");
       toast.success(t("login.welcome", { name }));
-      window.location.href = nextDestination(searchParams.get("next"));
+      const dest = nextDestination(searchParams.get("next"));
+      if (christmasMode.enabled) {
+        setFarewellTarget(dest);
+      } else {
+        window.location.href = dest;
+      }
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : t("login.failed");
@@ -95,6 +101,7 @@ function LoginForm() {
         password={password}
         loading={loading}
         error={error}
+        farewellTarget={farewellTarget}
         church={church}
         onIdentifierChange={setIdentifier}
         onPasswordChange={setPassword}

@@ -3403,654 +3403,323 @@ table.data tbody tr:hover { background: color-mix(in srgb, var(--pri) 4%, transp
   }
 }
 
-/* Reversible Christmas palette. All rules stay scoped to the root attribute. */
-html[data-christmas="true"] {
+/* =====================================================================
+   Christmas Mode: Neo-Brutalism In-App Theme (scoped to [data-christmas='true'] / [data-season='christmas'])
+   Public landing page (.ps-publicSite) is strictly excluded.
+   ===================================================================== */
+html[data-christmas="true"],
+[data-season="christmas"] {
   color-scheme: light;
-  --bg: #f4f7f2;
-  --ink: #183329;
-  --mute: #617268;
-  --line: #dbe5db;
-  --card: #fffefa;
-  --pri: #9b2f42;
-  --pri-hover: #7f2435;
-  --accent: #bd9846;
-  --accent-soft: #f5edd9;
+  --ink: #1a0f2e;
+  --bg: #fff4d9;
+  --card: #ffffff;
+  --paper: #ffffff;
+  --cream: #fff4d9;
+  --mute: #5d5273;
+  --line: #1a0f2e;
+  --pri: #ff3b4e;
+  --pri-hover: #d81f36;
   --on: #ffffff;
-  --ok: #256c4e;
-  --ok-soft: #e4f2e9;
-  --warn: #a77724;
-  --warn-soft: #faf0d9;
-  --shadow-sm: 0 1px 2px rgba(24, 51, 41, 0.05), 0 9px 22px -17px rgba(24, 51, 41, 0.38);
-  --shadow-md: 0 2px 5px rgba(24, 51, 41, 0.07), 0 20px 45px -30px rgba(24, 51, 41, 0.44);
-}
-
-html[data-christmas="true"][data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #101b18;
-  --ink: #edf4ee;
-  --mute: #a6b6aa;
-  --line: #33463b;
-  --card: #182620;
-  --pri: #dc7a86;
-  --pri-hover: #ee929a;
-  --accent: #d7bb72;
-  --accent-soft: #493f23;
-  --on: #101b18;
-  --ok: #70c49a;
-  --ok-soft: #18382a;
-  --warn: #e6c374;
-  --warn-soft: #3d321a;
-  --danger-soft: #482528;
-  --violet-soft: #332b44;
+  --ok: #1fbf75;
+  --ok-soft: #c9f5de;
+  --warn: #ffd23f;
+  --warn-soft: #fff0b3;
+  --bad: #ff3b4e;
+  --bad-soft: #ffd9de;
+  --accent: #ffd23f;
+  --accent-soft: #fff0b3;
+  --sky: #7cd4ff;
+  --lil: #b9a2ff;
+  --pink: #ff9ec4;
+  --nb-bd: 3px solid #1a0f2e;
+  --nb-r: 18px;
+  --nb-sh: 6px 6px 0 #1a0f2e;
+  --nb-sh-s: 4px 4px 0 #1a0f2e;
+  --nb-sh-l: 9px 9px 0 #1a0f2e;
+  --nb-disp: "Lalezar", "Cairo", system-ui, sans-serif;
 }
 
 html[data-christmas="true"] body {
+  background-color: #fff4d9;
+  background-image: radial-gradient(rgba(26, 15, 46, 0.2) 1.6px, transparent 1.9px);
+  background-size: 24px 24px;
+  background-attachment: fixed;
   color: var(--ink);
-  background-color: var(--bg);
-  background-image:
-    radial-gradient(circle, rgba(255, 255, 255, 0.68) 0 1px, transparent 1.8px),
-    radial-gradient(circle, rgba(189, 152, 70, 0.14) 0 1px, transparent 1.8px);
-  background-position: 3px 7px, 47px 39px;
-  background-size: 118px 151px, 171px 197px;
-  transition: background-color 220ms ease, color 220ms ease;
-}
-
-html[data-christmas="true"] body.in-app {
-  background:
-    radial-gradient(circle, rgba(255, 255, 255, 0.76) 0 1px, transparent 1.8px) 3px 7px / 104px 136px,
-    radial-gradient(circle, rgba(189, 152, 70, 0.22) 0 1px, transparent 1.9px) 47px 39px / 157px 183px,
-    radial-gradient(60% 45% at 92% -8%, color-mix(in srgb, var(--pri) 12%, transparent), transparent),
-    radial-gradient(45% 35% at 5% 30%, color-mix(in srgb, var(--ok) 8%, transparent), transparent),
-    var(--bg);
 }
 
 html[data-christmas="true"] .ab {
-  background: color-mix(in srgb, var(--card) 91%, transparent);
-  border-bottom-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+  background: #ffffff;
+  border-bottom: var(--nb-bd);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
-html[data-christmas="true"] .lg2,
+html[data-christmas="true"] .lg2 {
+  border: var(--nb-bd);
+  border-radius: 14px;
+  background: #ff3b4e;
+  color: #ffffff;
+  box-shadow: 3px 3px 0 #1a0f2e;
+  transform: rotate(-5deg);
+  transition: transform 0.2s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+
+html[data-christmas="true"] .lg2.xmas-beat-bump {
+  animation: xmas-nb-bump 0.28s ease-out;
+}
+
+@keyframes xmas-nb-bump {
+  50% { transform: scale(1.16) rotate(-6deg); }
+}
+
+html[data-christmas="true"] .ib,
 html[data-christmas="true"] .av {
-  background: linear-gradient(135deg, var(--pri), var(--ok));
+  border: var(--nb-bd);
+  border-radius: 13px;
+  background: #ffffff;
+  color: var(--ink);
+  box-shadow: 3px 3px 0 #1a0f2e;
+  transition: transform 0.12s, box-shadow 0.12s, background 0.12s;
+}
+
+html[data-christmas="true"] .av {
+  border-radius: 50%;
+  background: #1fbf75;
+  font-family: var(--nb-disp);
 }
 
 html[data-christmas="true"] .ib:hover {
-  border-color: var(--accent);
-  color: var(--pri);
+  transform: translate(-2px, -2px);
+  box-shadow: 5px 5px 0 #1a0f2e;
+  background: #ffd23f;
 }
 
+html[data-christmas="true"] .ib:active,
+html[data-christmas="true"] .av:active {
+  transform: translate(3px, 3px);
+  box-shadow: 0 0 0 #1a0f2e;
+}
+
+/* Sidebar & Navigation */
 html[data-christmas="true"] .tb2 {
-  color: #fff8e8;
-  background: linear-gradient(160deg, #922d40 0%, #752536 57%, #174a37 100%);
-  border-color: rgba(226, 195, 125, 0.55);
-  box-shadow: 0 18px 40px -18px rgba(46, 31, 27, 0.55);
-}
-
-html[data-christmas="true"] .sidebar-brand {
-  color: #fff8e8;
-  border-color: rgba(244, 224, 178, 0.28);
-}
-
-html[data-christmas="true"] .sidebar-brand-mark {
-  color: #fff8e8;
-  background: linear-gradient(135deg, #b3444e, #26734f);
-  border: 1px solid rgba(238, 208, 133, 0.6);
+  background: #ffffff;
+  border: var(--nb-bd);
+  border-radius: var(--nb-r);
+  box-shadow: var(--nb-sh);
 }
 
 html[data-christmas="true"] .tb2 a,
 html[data-christmas="true"] .nav-more {
-  color: rgba(255, 248, 232, 0.82);
-}
-
-html[data-christmas="true"] .tb2 a.on,
-html[data-christmas="true"] .tb2 a:hover,
-html[data-christmas="true"] .nav-more:hover {
-  color: #ffe4a1;
-}
-
-html[data-christmas="true"] .nav-active-indicator,
-html[data-christmas="true"] .tb2 a.on {
-  background: linear-gradient(100deg, rgba(255, 230, 170, 0.2), rgba(129, 198, 151, 0.13));
-}
-
-html[data-christmas="true"] .surface,
-html[data-christmas="true"] .sheet,
-html[data-christmas="true"] .auth-card,
-html[data-christmas="true"] .cp {
-  background-color: var(--card);
-  border-color: color-mix(in srgb, var(--accent) 24%, var(--line));
-  box-shadow: var(--shadow-sm);
-}
-
-html[data-christmas="true"] .btn:not(.ghost) {
-  background: linear-gradient(120deg, var(--pri), color-mix(in srgb, var(--pri) 74%, #6f2333));
-  box-shadow: 0 8px 22px -10px color-mix(in srgb, var(--pri) 60%, transparent);
-}
-
-html[data-christmas="true"] .btn:not(.ghost):hover {
-  background: linear-gradient(120deg, var(--pri-hover), var(--pri));
-}
-
-html[data-christmas="true"] .btn.ghost {
-  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
-}
-
-html[data-christmas="true"] .hero-inner-card {
-  background:
-    radial-gradient(ellipse at 90% 0%, rgba(228, 195, 122, 0.24), transparent 40%),
-    linear-gradient(120deg, #712536 0%, #8e2c3c 48%, #17533b 112%);
-  box-shadow: 0 24px 54px -30px rgba(47, 37, 31, 0.7);
-}
-
-html[data-christmas="true"] .kpi-grid-item .surface {
-  border-top: 2px solid color-mix(in srgb, var(--accent) 56%, var(--line));
-}
-
-html[data-christmas="true"] .auth-page {
-  background:
-    radial-gradient(circle, rgba(255, 255, 255, 0.78) 0 1px, transparent 1.8px) 2px 8px / 96px 132px,
-    radial-gradient(circle, rgba(238, 205, 126, 0.5) 0 1px, transparent 2px) 46px 37px / 161px 177px,
-    radial-gradient(ellipse at 86% 10%, rgba(213, 177, 100, 0.2), transparent 32%),
-    radial-gradient(ellipse at 12% 90%, rgba(36, 112, 76, 0.3), transparent 38%),
-    linear-gradient(145deg, #102738, #173b47 55%, #173b30);
-}
-
-html[data-christmas="true"] .auth-card {
-  border-color: rgba(221, 191, 119, 0.62);
-  box-shadow: 0 28px 75px rgba(5, 19, 24, 0.36);
-}
-
-html[data-christmas="true"] .auth-mark {
-  background: linear-gradient(135deg, #9b2f42, #256c4e);
-  border: 1px solid rgba(238, 211, 145, 0.75);
-}
-
-html[data-christmas="true"] .auth-accent-link {
-  color: var(--pri);
-}
-
-html[data-christmas="true"] input,
-html[data-christmas="true"] select,
-html[data-christmas="true"] textarea {
-  border-color: var(--line);
+  border: 3px solid transparent;
+  border-radius: 14px;
   color: var(--ink);
-}
-
-html[data-christmas="true"] table th {
-  background-color: color-mix(in srgb, var(--ok) 8%, var(--card));
-  color: var(--ink);
-}
-
-html[data-christmas="true"] table td {
-  border-color: var(--line);
-}
-
-html[data-christmas="true"] .bg-white {
-  background-color: var(--card);
-}
-
-html[data-christmas="true"] .bg-slate-50,
-html[data-christmas="true"] .bg-slate-100 {
-  background-color: color-mix(in srgb, var(--ok) 5%, var(--card));
-}
-
-html[data-christmas="true"] .text-slate-900,
-html[data-christmas="true"] .text-slate-800 {
-  color: var(--ink);
-}
-
-html[data-christmas="true"] .text-slate-700,
-html[data-christmas="true"] .text-slate-600,
-html[data-christmas="true"] .text-slate-500 {
-  color: var(--mute);
-}
-
-html[data-christmas="true"] .border-slate-100,
-html[data-christmas="true"] .border-slate-200 {
-  border-color: var(--line);
-}
-
-html[data-christmas="true"] .text-indigo-700,
-html[data-christmas="true"] .text-indigo-600 {
-  color: var(--pri);
-}
-
-html[data-christmas="true"] .bg-indigo-50,
-html[data-christmas="true"] .bg-indigo-100 {
-  background-color: color-mix(in srgb, var(--pri) 8%, var(--card));
-}
-
-html[data-christmas="true"] .border-indigo-100,
-html[data-christmas="true"] .border-indigo-200 {
-  border-color: color-mix(in srgb, var(--pri) 24%, var(--line));
-}
-
-/* Authenticated workspace finish: keep every existing page layout intact,
-   while carrying the Christmas palette through dashboard and inner pages. */
-html[data-christmas="true"] .tb2 {
-  border-radius: 24px;
-  border-color: rgba(235, 210, 155, 0.62);
-  background:
-    radial-gradient(ellipse at 50% 0%, rgba(255, 226, 165, 0.13), transparent 46%),
-    linear-gradient(155deg, #8e293d 0%, #742638 55%, #154b37 100%);
-}
-
-html[data-christmas="true"] .tb2 a,
-html[data-christmas="true"] .nav-more {
-  transition: background-color 180ms ease, color 180ms ease, transform 180ms ease;
-}
-
-html[data-christmas="true"] .tb2 a:hover,
-html[data-christmas="true"] .nav-more:hover {
-  background: rgba(255, 244, 218, 0.1);
-}
-
-html[data-christmas="true"] .tb2 a.on {
-  color: #fff0c4;
-  background: linear-gradient(110deg, rgba(255, 231, 175, 0.18), rgba(151, 211, 164, 0.12));
-  box-shadow: inset 0 0 0 1px rgba(255, 231, 175, 0.16);
-}
-
-html[data-christmas="true"] .pg {
-  position: relative;
-  isolation: isolate;
-}
-
-html[data-christmas="true"] .page-head h1 {
-  color: var(--ink);
-  text-wrap: balance;
-}
-
-html[data-christmas="true"] .page-head .eyebrow,
-html[data-christmas="true"] .eyebrow {
-  color: var(--pri);
-}
-
-html[data-christmas="true"] .surface,
-html[data-christmas="true"] .kpi,
-html[data-christmas="true"] .ti,
-html[data-christmas="true"] .listrow,
-html[data-christmas="true"] .pending-banner {
-  border-color: color-mix(in srgb, var(--accent) 25%, var(--line));
-  box-shadow: 0 12px 30px -23px rgba(32, 55, 42, 0.52), 0 2px 7px rgba(32, 55, 42, 0.04);
-}
-
-html[data-christmas="true"] .surface {
-  background-image: linear-gradient(145deg, rgba(255, 255, 255, 0.34), transparent 48%);
-}
-
-html[data-christmas="true"] .surface-head {
-  padding-bottom: 12px;
-  border-bottom: 1px solid color-mix(in srgb, var(--accent) 20%, var(--line));
-}
-
-html[data-christmas="true"] .surface-head h2,
-html[data-christmas="true"] .surface-head h3 {
-  color: var(--ink);
-}
-
-html[data-christmas="true"] .hero-inner-card {
-  border: 1px solid rgba(238, 210, 145, 0.54);
-  background:
-    radial-gradient(circle at 11% 16%, rgba(255, 247, 219, 0.16) 0 1px, transparent 2px) 0 0 / 38px 38px,
-    radial-gradient(ellipse at 88% 4%, rgba(228, 191, 109, 0.25), transparent 34%),
-    radial-gradient(ellipse at 9% 100%, rgba(31, 119, 75, 0.44), transparent 42%),
-    linear-gradient(118deg, #692637 0%, #922f40 48%, #174c38 112%);
-  box-shadow: 0 24px 54px -30px rgba(64, 32, 34, 0.7), inset 0 1px rgba(255, 255, 255, 0.14);
-}
-
-html[data-christmas="true"] .hero-inner-card::after {
-  border-color: rgba(255, 236, 190, 0.1);
-}
-
-html[data-christmas="true"] .hero-chips span {
-  border-color: rgba(255, 240, 202, 0.24);
-  background: rgba(255, 250, 235, 0.12);
-}
-
-html[data-christmas="true"] .kpi {
-  overflow: hidden;
-  background:
-    linear-gradient(145deg, rgba(255, 255, 255, 0.5), transparent 52%),
-    var(--card);
-}
-
-html[data-christmas="true"] .kpi::before {
-  content: "";
-  position: absolute;
-  inset-block: 14px;
-  inset-inline-start: 0;
-  width: 3px;
-  border-radius: 0 4px 4px 0;
-  background: linear-gradient(180deg, var(--accent), var(--kpi-color, var(--pri)));
-}
-
-html[data-christmas="true"] .kpi-icon {
-  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
-  box-shadow: inset 0 1px rgba(255, 255, 255, 0.55);
-}
-
-html[data-christmas="true"] .btn:not(.ghost),
-html[data-christmas="true"] .btn.ghost,
-html[data-christmas="true"] .ib,
-html[data-christmas="true"] input,
-html[data-christmas="true"] select,
-html[data-christmas="true"] textarea {
-  transition: border-color 180ms ease, background-color 180ms ease, color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
-}
-
-html[data-christmas="true"] .btn:not(.ghost) {
-  border: 1px solid rgba(118, 34, 48, 0.16);
-  color: #fffaf0;
-  background: linear-gradient(120deg, #a33245, #84283b 72%, #74283a);
-  box-shadow: 0 8px 18px -12px rgba(112, 37, 50, 0.8), inset 0 1px rgba(255, 255, 255, 0.18);
-}
-
-html[data-christmas="true"] .btn.ghost {
-  color: var(--ink);
-  background: color-mix(in srgb, var(--card) 82%, var(--ok-soft));
-}
-
-html[data-christmas="true"] .btn:not(:disabled):hover {
-  transform: translateY(-1px);
-}
-
-html[data-christmas="true"] :is(button, a, input, select, textarea):focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--accent) 58%, transparent);
-  outline-offset: 2px;
-}
-
-html[data-christmas="true"] input:not([type="checkbox"]):not([type="radio"]),
-html[data-christmas="true"] select,
-html[data-christmas="true"] textarea {
-  background-color: color-mix(in srgb, var(--card) 94%, var(--ok-soft));
-}
-
-html[data-christmas="true"] :is(input, select, textarea):focus {
-  border-color: color-mix(in srgb, var(--pri) 62%, var(--accent));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--pri) 13%, transparent);
-}
-
-html[data-christmas="true"] table {
-  border-color: var(--line);
-  color: var(--ink);
-}
-
-html[data-christmas="true"] table th {
-  background: linear-gradient(100deg, color-mix(in srgb, var(--ok) 9%, var(--card)), color-mix(in srgb, var(--accent) 9%, var(--card)));
-  border-bottom-color: color-mix(in srgb, var(--accent) 32%, var(--line));
-}
-
-html[data-christmas="true"] table tbody tr:nth-child(even) {
-  background-color: color-mix(in srgb, var(--ok) 3%, var(--card));
-}
-
-html[data-christmas="true"] table tbody tr:hover {
-  background-color: color-mix(in srgb, var(--accent) 8%, var(--card));
-}
-
-html[data-christmas="true"] .badge,
-html[data-christmas="true"] .cb {
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 11%, transparent);
-}
-
-html[data-christmas="true"] .notice,
-html[data-christmas="true"] .pending-banner {
-  background-image: linear-gradient(120deg, rgba(255, 255, 255, 0.45), transparent 62%);
-}
-
-html[data-christmas="true"] .sheet,
-html[data-christmas="true"] .cpb,
-html[data-christmas="true"] [role="dialog"] {
-  border-color: color-mix(in srgb, var(--accent) 36%, var(--line));
-  box-shadow: 0 28px 75px -30px rgba(28, 45, 35, 0.48), 0 4px 14px rgba(28, 45, 35, 0.08);
-}
-
-html[data-christmas="true"] .sheet-head {
-  border-bottom-color: color-mix(in srgb, var(--accent) 25%, var(--line));
-}
-
-html[data-christmas="true"] .empty {
-  border-color: color-mix(in srgb, var(--accent) 28%, var(--line));
-  background: linear-gradient(145deg, color-mix(in srgb, var(--card) 96%, var(--ok-soft)), var(--card));
-}
-
-html[data-christmas="true"] .skel {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--ok) 7%, var(--line)), color-mix(in srgb, var(--accent) 14%, var(--line)), color-mix(in srgb, var(--ok) 7%, var(--line)));
-  background-size: 220% 100%;
-}
-
-@media (max-width: 700px) {
-  html[data-christmas="true"] .tb2 {
-    border-radius: 23px;
-    box-shadow: 0 13px 34px -17px rgba(37, 29, 26, 0.68), inset 0 1px rgba(255, 255, 255, 0.13);
-  }
-
-  html[data-christmas="true"] .surface-head {
-    align-items: flex-start;
-  }
-}
-
-.surface,
-.auth-card,
-.tb2,
-.ab,
-.hero-inner-card,
-.ps-header,
-.ps-hero,
-.ps-featureCard,
-.ps-stepCard,
-.ps-faqItem,
-.ps-contactCard,
-.ps-previewBanner,
-.ps-footer {
-  transition:
-    background-color 220ms ease,
-    background 220ms ease,
-    color 220ms ease,
-    border-color 220ms ease,
-    box-shadow 220ms ease;
-}
-
-.christmas-mode-toggle {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 5px 9px;
-  color: #fff8e8;
-  border: 1px solid rgba(225, 193, 122, 0.72);
-  border-radius: 12px 5px 5px 12px;
-  background: linear-gradient(105deg, #8f2c3e 0 42%, #1c5a40 42% 100%);
-  box-shadow: inset 4px 0 rgba(255, 248, 226, 0.16), 0 4px 12px rgba(21, 39, 29, 0.16);
-  font: inherit;
-  font-size: 0.72rem;
   font-weight: 800;
-  line-height: 1.2;
-  cursor: pointer;
-  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+  transition: transform 0.12s, box-shadow 0.12s, background 0.12s;
 }
 
-.christmas-mode-toggle:hover {
-  transform: translateY(-1px);
-  border-color: #f5dc9d;
-  box-shadow: inset 4px 0 rgba(255, 248, 226, 0.2), 0 7px 16px rgba(21, 39, 29, 0.23);
+html[data-christmas="true"] .tb2 a:hover,
+html[data-christmas="true"] .nav-more:hover {
+  background: #fff4d9;
+  border-color: #1a0f2e;
+  transform: translate(-2px, -2px);
+  box-shadow: 3px 3px 0 #1a0f2e;
 }
 
-.christmas-mode-toggle.is-active {
-  border-color: #f5dc9d;
-  box-shadow: inset 4px 0 rgba(255, 248, 226, 0.22), 0 0 0 2px rgba(224, 193, 120, 0.2);
+html[data-christmas="true"] .tb2 a:hover svg {
+  transform: rotate(-12deg) scale(1.12);
 }
 
-.christmas-mode-book {
-  position: relative;
-  width: 30px;
-  height: 30px;
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  color: #f4d78e;
-  border-inline-start: 2px solid rgba(255, 246, 220, 0.72);
-}
-
-.christmas-mode-book-icon {
-  width: 21px;
-  height: 21px;
-  stroke-width: 1.8;
-}
-
-.christmas-mode-tree-icon {
-  position: absolute;
-  inset-block-start: -4px;
-  inset-inline-end: -5px;
-  width: 13px;
-  height: 13px;
-  padding: 1px;
-  color: #fff2c6;
-  border-radius: 50%;
-  background: #2c754e;
-  stroke-width: 2;
-}
-
-.christmas-mode-label {
-  max-width: 140px;
-  text-align: start;
-  white-space: nowrap;
+html[data-christmas="true"] .tb2 a.on {
+  background: #ffd23f;
+  color: #1a0f2e;
+  border-color: #1a0f2e;
+  box-shadow: var(--nb-sh-s);
+  transform: rotate(-1deg);
 }
 
 .christmas-mode-toggle--sidebar {
   display: inline-flex;
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 54px;
-  flex-direction: column;
-  gap: 3px;
-  padding: 4px 2px;
-  border-radius: 16px;
-}
-
-.christmas-mode-toggle--sidebar .christmas-mode-book {
-  width: 24px;
-  height: 24px;
-}
-
-.christmas-mode-toggle--sidebar .christmas-mode-book-icon {
-  width: 18px;
-  height: 18px;
-}
-
-.christmas-mode-toggle--sidebar .christmas-mode-tree-icon {
-  width: 10px;
-  height: 10px;
-}
-
-.christmas-mode-toggle--sidebar .christmas-mode-label {
-  max-width: 48px;
-  font-size: 0.55rem;
-  line-height: 1.12;
-  text-align: center;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.auth-topbar-actions {
-  display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 0.45rem;
+  border-radius: 12px;
+  font-weight: 800;
 }
 
-.christmas-mode-toggle--login {
-  min-height: 38px;
-  padding-inline: 9px;
-  color: #fff8e8;
+html[data-christmas="true"] .christmas-mode-toggle--sidebar {
+  border: var(--nb-bd);
+  background: #ffd23f;
+  color: #1a0f2e;
+  box-shadow: 3px 3px 0 #1a0f2e;
 }
 
-.christmas-mode-toggle--login .christmas-mode-book {
-  width: 24px;
-  height: 24px;
+/* Page Headings & Eyebrows */
+html[data-christmas="true"] .page-head h1,
+html[data-christmas="true"] .surface-head h2,
+html[data-christmas="true"] .surface-head h3,
+html[data-christmas="true"] .hero-inner-card h2 {
+  font-family: var(--nb-disp);
+  color: var(--ink);
 }
 
-.christmas-mode-toggle--login .christmas-mode-book-icon {
-  width: 19px;
-  height: 19px;
+html[data-christmas="true"] .eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.15rem 0.75rem;
+  border: 2.5px solid #1a0f2e;
+  border-radius: 99px;
+  background: #1fbf75;
+  color: #1a0f2e;
+  font-weight: 800;
+  box-shadow: 3px 3px 0 #1a0f2e;
+  transform: rotate(-1.5deg);
 }
 
-@media (min-width: 1024px) {
-  .christmas-mode-toggle--sidebar {
-    width: 100%;
-    min-height: 48px;
-    flex: 0 0 auto;
-    flex-direction: row;
-    justify-content: flex-start;
-    margin-block-start: 8px;
-    padding: 6px 10px;
-    border-radius: 14px 5px 5px 14px;
-  }
-
-  .christmas-mode-toggle--sidebar .christmas-mode-book {
-    width: 30px;
-    height: 30px;
-  }
-
-  .christmas-mode-toggle--sidebar .christmas-mode-book-icon {
-    width: 21px;
-    height: 21px;
-  }
-
-  .christmas-mode-toggle--sidebar .christmas-mode-label {
-    max-width: 140px;
-    font-size: 0.72rem;
-    line-height: 1.2;
-    text-align: start;
-    white-space: nowrap;
-    overflow-wrap: normal;
-  }
+/* Surfaces, Cards, KPIs */
+html[data-christmas="true"] .surface,
+html[data-christmas="true"] .sheet,
+html[data-christmas="true"] .cp,
+html[data-christmas="true"] .ti,
+html[data-christmas="true"] .listrow,
+html[data-christmas="true"] .pending-banner,
+html[data-christmas="true"] .class-card {
+  background: #ffffff;
+  border: var(--nb-bd);
+  border-radius: var(--nb-r);
+  box-shadow: var(--nb-sh);
 }
 
-@media (max-width: 420px) {
-  .auth-topbar-actions {
-    gap: 5px;
-  }
+html[data-christmas="true"] .kpi {
+  border: var(--nb-bd);
+  border-radius: var(--nb-r);
+  background: #ffffff;
+  box-shadow: var(--nb-sh);
+  transition: transform 0.15s cubic-bezier(0.3, 1.6, 0.5, 1), box-shadow 0.15s;
+}
 
-  .christmas-mode-toggle--login {
-    width: 40px;
-    min-height: 38px;
-    padding: 4px;
-  }
+html[data-christmas="true"] .kpi-grid-item:nth-child(4n+1) .kpi { background: #7cd4ff; }
+html[data-christmas="true"] .kpi-grid-item:nth-child(4n+2) .kpi { background: #8ff0bd; }
+html[data-christmas="true"] .kpi-grid-item:nth-child(4n+3) .kpi { background: #ffd23f; }
+html[data-christmas="true"] .kpi-grid-item:nth-child(4n) .kpi { background: #ff9ec4; }
 
-  .christmas-mode-toggle--login .christmas-mode-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    clip-path: inset(50%);
+html[data-christmas="true"] .kpi:hover {
+  transform: translate(-3px, -3px) rotate(-1deg);
+  box-shadow: var(--nb-sh-l);
+}
+
+html[data-christmas="true"] .kpi:active {
+  transform: translate(4px, 4px);
+  box-shadow: 0 0 0 #1a0f2e;
+}
+
+html[data-christmas="true"] .kpi strong {
+  font-family: var(--nb-disp);
+  font-size: clamp(1.8rem, 4vw, 2.5rem);
+  color: #1a0f2e;
+}
+
+html[data-christmas="true"] .kpi-icon {
+  border: var(--nb-bd);
+  border-radius: 12px;
+  background: #ffffff;
+  color: #1a0f2e;
+  box-shadow: 3px 3px 0 #1a0f2e;
+}
+
+html[data-christmas="true"] .hero-inner-card {
+  border: var(--nb-bd);
+  border-radius: 24px;
+  background-color: #ff3b4e;
+  background-image: radial-gradient(rgba(26, 15, 46, 0.2) 2.2px, transparent 2.6px);
+  background-size: 18px 18px;
+  color: #ffffff;
+  box-shadow: var(--nb-sh-l);
+}
+
+html[data-christmas="true"] .hero-inner-card h2 {
+  color: #ffffff;
+  text-shadow: 3px 3px 0 #1a0f2e;
+}
+
+html[data-christmas="true"] .hero-chips span {
+  border: 2.5px solid #1a0f2e;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #1a0f2e;
+  font-weight: 800;
+  box-shadow: 3px 3px 0 #1a0f2e;
+}
+
+/* Buttons */
+html[data-christmas="true"] .btn {
+  border: var(--nb-bd);
+  border-radius: 14px;
+  font-weight: 800;
+  box-shadow: var(--nb-sh-s);
+  transition: transform 0.1s, box-shadow 0.1s;
+}
+
+html[data-christmas="true"] .btn:not(.ghost) {
+  background: #ff3b4e;
+  color: #ffffff;
+  text-shadow: 1px 1px 0 #1a0f2e;
+}
+
+html[data-christmas="true"] .btn.ghost {
+  background: #ffffff;
+  color: #1a0f2e;
+}
+
+html[data-christmas="true"] .btn:hover:not(:disabled) {
+  transform: translate(-2px, -2px);
+  box-shadow: 6px 6px 0 #1a0f2e;
+}
+
+html[data-christmas="true"] .btn:active:not(:disabled) {
+  transform: translate(4px, 4px);
+  box-shadow: 0 0 0 #1a0f2e;
+}
+
+/* Form Controls */
+html[data-christmas="true"] input:not([type="checkbox"]):not([type="radio"]),
+html[data-christmas="true"] select,
+html[data-christmas="true"] textarea {
+  border: var(--nb-bd);
+  border-radius: 14px;
+  background: #ffffff;
+  color: #1a0f2e;
+  box-shadow: 3px 3px 0 #1a0f2e;
+}
+
+html[data-christmas="true"] input:focus,
+html[data-christmas="true"] select:focus,
+html[data-christmas="true"] textarea:focus {
+  outline: none;
+  background: #fffbe8;
+  box-shadow: 5px 5px 0 #1a0f2e;
+}
+
+/* Locked Classes */
+html[data-christmas="true"] .class-card-locked {
+  background: repeating-linear-gradient(-45deg, #f1ead7 0 10px, #fbf6e8 10px 20px);
+  border-color: #5d5273;
+  box-shadow: 6px 6px 0 #b8ae94;
+}
+
+/* Mobile safety: zero horizontal overflow */
+@media (max-width: 640px) {
+  html[data-christmas="true"] .pg,
+  html[data-christmas="true"] .surface,
+  html[data-christmas="true"] .kpi {
+    min-width: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html[data-christmas="true"] body,
-  .surface,
-  .auth-card,
-  .tb2,
-  .ab,
-  .hero-inner-card,
-  .ps-header,
-  .ps-hero,
-  .ps-featureCard,
-  .ps-stepCard,
-  .ps-faqItem,
-  .ps-contactCard,
-  .ps-previewBanner,
-  .ps-footer,
-  .christmas-mode-toggle {
-    transition: none;
-  }
-
-  .christmas-mode-toggle:hover {
-    transform: none;
+  html[data-christmas="true"] .lg2.xmas-beat-bump,
+  html[data-christmas="true"] .kpi,
+  html[data-christmas="true"] .btn {
+    animation: none !important;
+    transition: none !important;
   }
 }

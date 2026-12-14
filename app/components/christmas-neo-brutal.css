@@ -1,0 +1,232 @@
+/* Lazy-loaded Neo-Brutalism Christmas Chrome (only when Christmas mode is active inside the app) */
+
+.xmas-garland {
+  position: relative;
+  width: 100%;
+  height: 12px;
+  border-bottom: 3px solid #1a0f2e;
+  pointer-events: none;
+  background: repeating-linear-gradient(-45deg, #ff3b4e 0 12px, #fff 12px 24px);
+  background-size: 34px 100%;
+  animation: xmas-slide 1.6s linear infinite;
+}
+
+@keyframes xmas-slide {
+  to {
+    background-position: 34px 0;
+  }
+}
+
+.xmas-ticker {
+  position: relative;
+  z-index: 5;
+  overflow: hidden;
+  background: #1a0f2e;
+  color: #ffd23f;
+  border-bottom: 3px solid #1a0f2e;
+}
+
+.xmas-ticker-track {
+  display: flex;
+  width: max-content;
+  padding: 0.3rem 0;
+  animation: xmas-marq 38s linear infinite;
+}
+
+.xmas-ticker-track span {
+  flex: none;
+  padding-inline: 1.4rem;
+  font: 400 1rem "Lalezar", "Cairo", system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.xmas-ticker-track span:nth-child(3n + 2) {
+  color: #fff;
+}
+
+.xmas-ticker-track span:nth-child(3n) {
+  color: #ff9ec4;
+}
+
+@keyframes xmas-marq {
+  to {
+    transform: translateX(50%);
+  }
+}
+
+html[dir="ltr"] .xmas-ticker-track {
+  animation-name: xmas-marq-l;
+}
+
+@keyframes xmas-marq-l {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.xmas-ticker:hover .xmas-ticker-track {
+  animation-play-state: paused;
+}
+
+/* Header mute button (Neo-Brutalism style) */
+.xmas-sound-btn--header {
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0 0 11px;
+  border: 3px solid #1a0f2e;
+  border-radius: 13px;
+  background: #ffd23f;
+  box-shadow: 3px 3px 0 #1a0f2e;
+  cursor: pointer;
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+
+.xmas-sound-btn--header:hover {
+  transform: translate(-2px, -2px);
+  box-shadow: 5px 5px 0 #1a0f2e;
+}
+
+.xmas-sound-btn--header:active {
+  transform: translate(3px, 3px);
+  box-shadow: 0 0 0 #1a0f2e;
+}
+
+.xmas-sound-btn--header[aria-pressed="false"] {
+  background: #fff;
+}
+
+.xmas-sound-btn--header .xmas-sound-bars {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+}
+
+.xmas-sound-btn--header .xmas-sound-bars i {
+  width: 3.5px;
+  height: 15px;
+  border-radius: 3px;
+  background: #1a0f2e;
+  transform-origin: bottom;
+  animation: xmas-hdr-eq 0.55s ease-in-out infinite alternate;
+}
+
+.xmas-sound-btn--header .xmas-sound-bars i:nth-child(2) { animation-delay: -0.3s; }
+.xmas-sound-btn--header .xmas-sound-bars i:nth-child(3) { animation-delay: -0.45s; }
+.xmas-sound-btn--header .xmas-sound-bars i:nth-child(4) { animation-delay: -0.15s; }
+
+.xmas-sound-btn--header[aria-pressed="false"] .xmas-sound-bars i {
+  animation: none;
+  transform: scaleY(0.2);
+}
+
+@keyframes xmas-hdr-eq {
+  from { transform: scaleY(0.25); }
+  to { transform: scaleY(1); }
+}
+
+/* Confetti layer */
+.xmas-app-fx {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.xmas-app-fx i {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  width: var(--w, 11px);
+  height: var(--h, 11px);
+  border: 2px solid #1a0f2e;
+  background: var(--bg);
+  border-radius: var(--br, 3px);
+  animation: xmas-app-fly var(--t, 0.85s) cubic-bezier(0.1, 0.7, 0.3, 1) forwards;
+}
+
+@keyframes xmas-app-fly {
+  0% {
+    transform: translate(-50%, -50%) scale(0.2) rotate(0);
+    opacity: 1;
+  }
+  75% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(1) rotate(var(--rot));
+    opacity: 0;
+  }
+}
+
+/* Entrance curtain */
+.xmas-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  pointer-events: none;
+}
+
+.xmas-curtain i {
+  flex: 1;
+  background: var(--bg);
+  border-inline: 3px solid #1a0f2e;
+  transform-origin: top;
+  animation: xmas-wipe 0.9s cubic-bezier(0.7, 0, 0.2, 1) forwards;
+  animation-delay: calc(var(--k) * 70ms + 0.35s);
+}
+
+.xmas-curtain b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font: 400 clamp(2.6rem, 12vw, 7rem) "Lalezar", "Cairo", system-ui, sans-serif;
+  color: #fff;
+  text-shadow: 6px 6px 0 #1a0f2e;
+  animation: xmas-hello 1.2s ease-out forwards;
+}
+
+@keyframes xmas-wipe {
+  to {
+    transform: scaleY(0);
+  }
+}
+
+@keyframes xmas-hello {
+  0% {
+    transform: scale(0.3) rotate(-10deg);
+    opacity: 0;
+  }
+  30% {
+    transform: scale(1.1) rotate(3deg);
+    opacity: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-garland,
+  .xmas-ticker-track,
+  .xmas-curtain i,
+  .xmas-curtain b {
+    animation: none !important;
+  }
+  .xmas-curtain {
+    display: none;
+  }
+}

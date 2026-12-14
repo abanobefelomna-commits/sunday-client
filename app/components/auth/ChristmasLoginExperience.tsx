@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   useCallback,
   useEffect,
@@ -15,8 +16,10 @@ import {
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useI18n } from "../../lib/app-i18n";
 import { useChristmasFonts } from "../../lib/christmas-fonts";
+import { getChristmasAudio } from "../../lib/christmas-audio";
 import { withChurchParam } from "../../lib/church-context";
 import ChristmasModeToggle from "../ChristmasModeToggle";
+import { ChristmasSoundButton } from "../ChristmasSoundButton";
 import {
   ChooseChurchCard,
   ChurchContextBar,
@@ -37,6 +40,7 @@ interface ChristmasLoginExperienceProps {
   password: string;
   loading: boolean;
   error: string | null;
+  farewellTarget?: string | null;
   church: ChurchContext;
   onIdentifierChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
@@ -129,13 +133,17 @@ export function ChristmasLoginExperience({
   password,
   loading,
   error,
+  farewellTarget = null,
   church,
   onIdentifierChange,
   onPasswordChange,
   onSubmit,
 }: ChristmasLoginExperienceProps) {
+  const router = useRouter();
   const { t, locale, setLocale, direction } = useI18n();
   useChristmasFonts(true);
+  const [lightsBeat, setLightsBeat] = useState(false);
+  const farewellStartedRef = useRef(false);
   const reducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
     getReducedMotionSnapshot,
@@ -535,6 +543,106 @@ export function ChristmasLoginExperience({
   }, [reducedMotion]);
 
   useEffect(() => {
+    return getChristmasAudio().subscribeBeat(() => {
+      setLightsBeat((prev) => !prev);
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!farewellTarget || farewellStartedRef.current) return;
+    farewellStartedRef.current = true;
+
+    const finishNavigation = () => {
+      try {
+        window.sessionStorage.setItem("ss_christmas_curtain", "1");
+      } catch {
+        // ignore storage errors
+      }
+      router.push(farewellTarget);
+    };
+
+    const scene = sceneRef.current;
+    const holder = holderRef.current;
+    const svg = scene?.querySelector("svg");
+    const grab = scene?.querySelector(`.${styles.grab}`);
+
+    if (reducedMotion || introRunning || !scene || !holder || !svg || !grab || !holder.animate) {
+      finishNavigation();
+      return;
+    }
+
+    setSceneClasses(["out", "depart"]);
+    setSceneVisible(true);
+    setHolderBuild(true);
+    setCaption(locale === "ar" ? "مع السلامة! بابا نويل راجع الزلاجة..." : "Off we go! Santa is packing up...");
+
+    const sr = svg.getBoundingClientRect();
+    const k = sr.width / 600 || 1;
+    const card = holder.getBoundingClientRect();
+    const W = window.innerWidth;
+    const mirror = direction === "rtl";
+    const x = Math.max(card.left + 30, Math.min(card.right - 30, card.left + card.width / 2));
+    const landEl = document.querySelector(`.${styles.land}`);
+    const landRect = landEl?.getBoundingClientRect();
+    const groundY = landRect
+      ? landRect.bottom - 52 * Math.max(W / 1440, landRect.height / 400)
+      : window.innerHeight - 60;
+    const tx = x - (sr.left + 113 * k);
+    const ty = groundY - (sr.top + 280 * k);
+    svg.style.transformOrigin = `${113 * k}px ${280 * k}px`;
+    svg.style.transform = `translate(${tx}px,${ty}px)${mirror ? " scaleX(-1)" : ""}`;
+
+    const cx = card.left + card.width / 2;
+    const cy = card.top + card.height / 2;
+    const arm = grab.animate(
+      [
+        { transform: "rotate(90deg)", offset: 0 },
+        { transform: "rotate(-15deg)", offset: 0.2 },
+        { transform: "rotate(58deg)", offset: 0.4 },
+        { transform: "rotate(-15deg)", offset: 0.6 },
+        { transform: "rotate(40deg)", offset: 0.78 },
+        { transform: "rotate(-51.5deg)", offset: 1 },
+      ],
+      { duration: 1900, easing: "ease-in-out", fill: "forwards" },
+    );
+    const roll = holder.animate(
+      [
+        { transform: "none", opacity: 1, offset: 0 },
+        { transform: "rotate(1.5deg) scale(0.86, 0.92)", opacity: 1, offset: 0.25 },
+        { transform: "rotate(-3deg) scale(0.45, 0.7)", opacity: 1, offset: 0.5 },
+        { transform: "rotate(2deg) scale(0.12, 0.5)", opacity: 1, offset: 0.78 },
+        { transform: "scale(0.05, 0.22)", opacity: 0 },
+      ],
+      { duration: 1900, easing: "cubic-bezier(0.45, 0, 0.55, 1)", fill: "forwards" },
+    );
+
+    const farewellTimers: number[] = [];
+    const lat = (ms: number, fn: () => void) => {
+      farewellTimers.push(window.setTimeout(fn, ms));
+    };
+    lat(380, () => burstRef.current(cx, cy, 24));
+    lat(1150, () => burstRef.current(cx, cy, 24));
+    lat(1900, () => {
+      setSceneClasses(["out", "depart", "held"]);
+      arm.cancel();
+    });
+    lat(2250, () => setSceneClasses(["out", "depart", "held", "tuck"]));
+    lat(2800, () => setSceneClasses(["out", "depart", "held", "tuck", "rest2"]));
+    lat(3050, () => setSceneClasses(["out", "depart", "held", "tuck", "rest2", "boarding"]));
+    lat(3900, () => setSceneClasses(["out", "depart", "held", "tuck", "rest2", "boarding", "seated"]));
+    lat(4100, () => setSceneClasses(["out", "depart", "held", "tuck", "rest2", "boarding", "seated", "leave2"]));
+    lat(5250, () => setSceneClasses(["out", "depart", "held", "tuck", "rest2", "boarding", "seated", "leave2", "leaving"]));
+    lat(5850, () => {
+      roll.cancel();
+      finishNavigation();
+    });
+
+    return () => {
+      farewellTimers.forEach((id) => window.clearTimeout(id));
+    };
+  }, [direction, farewellTarget, introRunning, locale, reducedMotion, router]);
+
+  useEffect(() => {
     if (!reducedMotion || !introRunning) return;
     const frame = window.requestAnimationFrame(finishIntro);
     return () => window.cancelAnimationFrame(frame);
@@ -710,7 +818,7 @@ export function ChristmasLoginExperience({
         <ChristmasSleigh />
       </div>
 
-      <div className={styles.lights} aria-hidden="true">
+      <div className={cx("lights", lightsBeat && "beat")} aria-hidden="true">
         {Array.from({ length: lightsCount }, (_, index) => (
           <i
             key={index}
@@ -747,6 +855,8 @@ export function ChristmasLoginExperience({
       >
         {t("christmas.skip")}
       </button>
+
+      <ChristmasSoundButton placement="login" />
 
       <main className={styles.stage}>
         <header className={styles.topbar}>
