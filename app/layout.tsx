@@ -4,7 +4,7 @@
 export const instant = false;
 
 import type { Metadata, Viewport } from "next";
-import { Bagel_Fat_One, Cairo, Lalezar } from "next/font/google";
+import { Cairo } from "next/font/google";
 import SafeAnalytics from "./components/SafeAnalytics";
 import { cookies, headers } from "next/headers";
 import "./globals.css";
@@ -31,20 +31,6 @@ const cairo = Cairo({
   subsets: ["arabic", "latin"],
   weight: ["300", "400", "500", "600", "700", "800"],
   variable: "--font-cairo",
-  display: "swap",
-});
-
-const bagel = Bagel_Fat_One({
-  subsets: ["latin"],
-  weight: "400",
-  variable: "--font-bagel",
-  display: "swap",
-});
-
-const lalezar = Lalezar({
-  subsets: ["arabic", "latin"],
-  weight: "400",
-  variable: "--font-lalezar",
   display: "swap",
 });
 
@@ -134,7 +120,7 @@ export default async function RootLayout({
     <html
       lang={locale}
       dir={localeDirection(locale)}
-      className={`${cairo.variable} ${bagel.variable} ${lalezar.variable}`}
+      className={cairo.variable}
       data-scroll-behavior="smooth"
       suppressHydrationWarning
     >

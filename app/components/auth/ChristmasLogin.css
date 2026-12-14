@@ -1,7 +1,7 @@
 [data-christmas-login] {
   --ink: #1a0f2e; --cream: #fff8ec; --paper: #fffdf8; --red: #ff3b4e; --red-dark: #d81f36; --green: #1fbf75; --pine: #0e5a46; --gold: #ffd23f; --gold-deep: #e8a920; --muted: #6a5d80;
-  --display: var(--font-bagel), var(--font-lalezar), "Arial Rounded MT Bold", system-ui, sans-serif;
-  --ui: var(--font-cairo), system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
+  --display: "Bagel Fat One", "Lalezar", "Cairo", "Arial Rounded MT Bold", system-ui, sans-serif;
+  --ui: "Cairo", var(--font-cairo), system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
 }
 [data-christmas-login], [data-christmas-login] * { box-sizing: border-box; }
 [data-christmas-login] { min-height: 100%; }
@@ -339,7 +339,7 @@
 
 /* ---------- Arabic wordmark: whole words animate, letters stay joined ---------- */
 [data-christmas-login] .xmas-wordmark.xmas-wm-ar { direction: rtl; display: flex; flex-wrap: wrap; justify-content: center; gap: 0 0.3em; white-space: normal; letter-spacing: 0; line-height: 1.25;
-  font-family: var(--font-lalezar), var(--font-cairo), sans-serif; font-size: clamp(2.8rem, 11vw, 5.6rem); }
+  font-family: "Lalezar", "Cairo", var(--font-cairo), system-ui, sans-serif; font-size: clamp(2.8rem, 11vw, 5.6rem); }
 [data-christmas-login] .xmas-wordmark.xmas-wm-ar span { letter-spacing: 0; -webkit-text-stroke: 6px var(--ink); }
 [data-christmas-login].xmas-ready .xmas-hero > :nth-child(2) { animation-delay: 0s; }
 [data-christmas-login].xmas-ready .xmas-hero > :nth-child(3) { animation-delay: 0.12s; }

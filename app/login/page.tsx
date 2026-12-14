@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -23,7 +24,13 @@ import { withChurchParam } from "../lib/church-context";
 import { brandFor } from "../lib/branding";
 import ChristmasModeToggle from "../components/ChristmasModeToggle";
 import { useChristmasMode } from "../components/ChristmasModeProvider";
-import { ChristmasLoginExperience } from "../components/auth/ChristmasLoginExperience";
+const ChristmasLoginExperience = dynamic(
+  () =>
+    import("../components/auth/ChristmasLoginExperience").then(
+      (mod) => mod.ChristmasLoginExperience,
+    ),
+  { ssr: false },
+);
 
 function nextDestination(value: string | null): string {
   const safe = safeNextPath(value, null);

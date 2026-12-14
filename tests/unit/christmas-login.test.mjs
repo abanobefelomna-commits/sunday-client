@@ -30,13 +30,14 @@ test('Santa discovers visible field groups in DOM order and submits last', () =>
   assert.match(experience, /registerStageRun/);
 });
 
-test('Christmas CSS is scoped to its login root and uses bundled fonts', () => {
+test('Christmas CSS is scoped to its login root and declares Christmas fonts with fallbacks', () => {
   assert.match(styles, /^\[data-christmas-login\]/m);
   assert.doesNotMatch(styles, /(?:^|,)\s*(?:html|body|:root|\.root)(?:\s|[.#[:{])/m);
   assert.doesNotMatch(styles, /@import\s+url\(["']?https?:/i);
-  assert.match(styles, /--font-bagel/);
-  assert.match(styles, /--font-lalezar/);
-  assert.match(styles, /--font-cairo/);
+  assert.match(styles, /Bagel Fat One/);
+  assert.match(styles, /Lalezar/);
+  assert.match(styles, /Cairo/);
+  assert.match(styles, /system-ui/);
 });
 
 test('embedded registration marks all visible sections for Santa without replacing its real form', () => {

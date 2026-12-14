@@ -16,9 +16,9 @@ const contentSecurityPolicy = [
   `script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com${
     isAppCheckClientEnabled ? " https://www.google.com https://www.gstatic.com" : ""
   }${isProduction ? "" : " 'unsafe-eval'"}`,
-  "style-src 'self' 'unsafe-inline'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "img-src 'self' data: blob:",
-  "font-src 'self' data:",
+  "font-src 'self' data: https://fonts.gstatic.com",
   `connect-src 'self' https://va.vercel-scripts.com https://vitals.vercel-insights.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://fcm.googleapis.com${
     isAppCheckClientEnabled
       ? " https://content-firebaseappcheck.googleapis.com https://www.google.com"

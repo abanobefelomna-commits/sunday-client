@@ -14,6 +14,7 @@ import {
 } from "react";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useI18n } from "../../lib/app-i18n";
+import { useChristmasFonts } from "../../lib/christmas-fonts";
 import { withChurchParam } from "../../lib/church-context";
 import ChristmasModeToggle from "../ChristmasModeToggle";
 import {
@@ -134,6 +135,7 @@ export function ChristmasLoginExperience({
   onSubmit,
 }: ChristmasLoginExperienceProps) {
   const { t, locale, setLocale, direction } = useI18n();
+  useChristmasFonts(true);
   const reducedMotion = useSyncExternalStore(
     subscribeReducedMotion,
     getReducedMotionSnapshot,
