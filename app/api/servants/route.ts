@@ -18,6 +18,7 @@ import {
   isPrivilegedServantRole,
   normalizeServantRole,
   reconcileServantLeadership,
+  servantDirectoryServiceClause,
   servantRoleLabel,
 } from '@/src/server/servants';
 import {
@@ -29,7 +30,7 @@ import {
 } from '@/src/server/service-places';
 import { isUuid } from '@/src/server/validation';
 import { canManagePrivilegedServants, canViewServantContact } from '@/src/server/access';
-
+import { hasServicesSchema } from '@/src/server/services';
 function serviceSelectionMessage(error: ServiceSelectionError): { status: 400 | 403; message: string } {
   switch (error) {
     case 'leader_scope':
@@ -82,6 +83,12 @@ async function GETHandler(req: Request) {
         ? access.adminServiceIds
         : null;
 
+    // Tenants that have not applied the services migration (023) must keep
+    // working. PostgreSQL resolves every relation while planning the statement,
+    // even when the branch would not be evaluated, so the service predicate is
+    // omitted entirely when the schema is absent.
+    const serviceFilterClause = servantDirectoryServiceClause(await hasServicesSchema());
+
     // Every registered member of the church can browse the servant directory.
     // Contact details are removed below unless the account may view them.
     const servants = await query<{
@@ -109,21 +116,7 @@ async function GETHandler(req: Request) {
          AND ($2::text IS NULL OR s."role"::text = $2)
          AND ($3::text IS NULL OR s."phone" ILIKE '%' || $3 || '%')
          AND ($4::uuid IS NULL OR sc."classesId" = $4)
-         AND (
-           $5::uuid[] IS NULL
-           OR EXISTS (
-             SELECT 1 FROM "servants_classes" scoped
-             JOIN "classes" scoped_class ON scoped_class."id" = scoped."classesId"
-             WHERE scoped."servantsId" = s."id"
-               AND scoped_class."serviceId" = ANY($5::uuid[])
-           )
-           OR EXISTS (
-             SELECT 1 FROM "user_service_memberships" membership
-             WHERE membership."userId" = s."userId"
-               AND membership."serviceId" = ANY($5::uuid[])
-               AND membership."status" = 'active'
-           )
-         )
+         ${serviceFilterClause}
        ORDER BY s."createdAt" DESC
        LIMIT $6 OFFSET $7`,
       [search, role, phone, classId, serviceFilterIds, limit, offset],
@@ -137,21 +130,7 @@ async function GETHandler(req: Request) {
          AND ($2::text IS NULL OR s."role"::text = $2)
          AND ($3::text IS NULL OR s."phone" ILIKE '%' || $3 || '%')
          AND ($4::uuid IS NULL OR sc."classesId" = $4)
-         AND (
-           $5::uuid[] IS NULL
-           OR EXISTS (
-             SELECT 1 FROM "servants_classes" scoped
-             JOIN "classes" scoped_class ON scoped_class."id" = scoped."classesId"
-             WHERE scoped."servantsId" = s."id"
-               AND scoped_class."serviceId" = ANY($5::uuid[])
-           )
-           OR EXISTS (
-             SELECT 1 FROM "user_service_memberships" membership
-             WHERE membership."userId" = s."userId"
-               AND membership."serviceId" = ANY($5::uuid[])
-               AND membership."status" = 'active'
-           )
-         )`,
+         ${serviceFilterClause}`,
       [search, role, phone, classId, serviceFilterIds],
     );
 
@@ -264,7 +243,12 @@ async function GETHandler(req: Request) {
       },
     });
   } catch (error: unknown) {
-    console.error('Get servants error:', error);
+    // Never log query parameters or row data: the directory contains contact
+    // details. The message alone is enough to diagnose a missing migration.
+    console.error(
+      'Get servants failed:',
+      error instanceof Error ? error.message : 'unknown error',
+    );
     return serverError('فشل جلب قائمة الخدام');
   }
 }

@@ -49,6 +49,36 @@ export function isPrivilegedServantRole(value: unknown): boolean {
   return code !== null && PRIVILEGED_ROLE_CODES.has(code);
 }
 
+/**
+ * SQL predicate that narrows the servant directory to the services an
+ * administrator manages.
+ *
+ * Tenants that have not applied the services migration (023) must never
+ * reference the services tables. PostgreSQL resolves every relation while
+ * planning a statement, even when a parameter would make the branch
+ * unreachable, so the legacy clause drops the service scope entirely.
+ */
+export function servantDirectoryServiceClause(servicesSchemaPresent: boolean): string {
+  if (!servicesSchemaPresent) {
+    return 'AND $5::uuid[] IS NULL';
+  }
+  return `AND (
+    $5::uuid[] IS NULL
+    OR EXISTS (
+      SELECT 1 FROM "servants_classes" scoped
+      JOIN "classes" scoped_class ON scoped_class."id" = scoped."classesId"
+      WHERE scoped."servantsId" = s."id"
+        AND scoped_class."serviceId" = ANY($5::uuid[])
+    )
+    OR EXISTS (
+      SELECT 1 FROM "user_service_memberships" membership
+      WHERE membership."userId" = s."userId"
+        AND membership."serviceId" = ANY($5::uuid[])
+        AND membership."status" = 'active'
+    )
+  )`;
+}
+
 /** Map an account role (admin/priest) to a servant role code. */
 export function servantRoleFromAccountRole(value: unknown): ServantRoleCode | null {
   const normalized = typeof value === 'string' ? value.trim().toLowerCase() : '';

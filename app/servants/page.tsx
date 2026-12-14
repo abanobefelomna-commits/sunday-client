@@ -621,7 +621,7 @@ export default function ServantsPage() {
                       </span>
                     </small>
                     <b className="text-slate-900 dark:text-slate-100 mt-0.5">{s.name}</b>
-                    {s.phone ? (
+                    {canViewContact && s.phone ? (
                       <span>
                         <a
                           href={`tel:${s.phone}`}
@@ -632,7 +632,7 @@ export default function ServantsPage() {
                         </a>
                       </span>
                     ) : null}
-                    {s.email && (
+                    {canViewContact && s.email && (
                       <span className="text-xs text-slate-400" dir="ltr">
                         {s.email}
                       </span>
