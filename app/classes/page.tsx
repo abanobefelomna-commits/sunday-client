@@ -16,7 +16,7 @@ import { canManageClass, createClass, deleteClassImage, getClassDirectory, getIm
 const GRADE_STYLES = ["#3867d6", "#8e5bbd", "#d27642", "#149273", "#2e8cbf", "#c45866", "#526778"];
 
 export default function ClassesPage() {
-  const { t, number } = useI18n();
+  const { t, locale, number } = useI18n();
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
@@ -25,6 +25,7 @@ export default function ClassesPage() {
   const [editing, setEditing] = useState<ClassItem | null>(null);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [serviceId, setServiceId] = useState("");
   const [saving, setSaving] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -82,14 +83,25 @@ export default function ClassesPage() {
       setOptimisticOrder(null);
     }
   }, [classesQuery.data, optimisticOrder]);
-  const openCreate = () => { setEditing(null); setName(""); setDescription(""); setDialogOpen(true); };
+  const openCreate = () => {
+    setEditing(null);
+    setName("");
+    setDescription("");
+    const services = currentUser?.services ?? [];
+    const preferred =
+      services.find((svc) => svc.key === currentUser?.selectedServiceKey)?.id ??
+      services[0]?.id ??
+      "";
+    setServiceId(preferred);
+    setDialogOpen(true);
+  };
   const openEdit = (item: ClassItem) => { setEditing(item); setName(item.name); setDescription(item.description ?? ""); setDialogOpen(true); };
   const saveClass = async () => {
     if (!name.trim()) { toast.error(t("classes.nameRequired")); return; }
     setSaving(true);
     try {
       if (editing) await updateClass(editing.id, { name: name.trim(), description: description.trim() || null });
-      else await createClass({ name: name.trim(), description: description.trim() || null });
+      else await createClass({ name: name.trim(), description: description.trim() || null, serviceId: serviceId || undefined });
       setDialogOpen(false);
       toast.success(editing ? t("classes.updated") : t("classes.created"));
       await refreshClasses();
@@ -245,6 +257,16 @@ export default function ClassesPage() {
       {dialogOpen && <Modal title={editing ? t("classes.editTitle") : t("classes.createTitle")} subtitle={t("classes.modalSubtitle")} onClose={() => !saving && setDialogOpen(false)}>
         <div className="form-grid class-editor">
           <label className="fld full"><span>{t("classes.name")}</span><input value={name} onChange={(event) => setName(event.target.value)} maxLength={160} autoFocus /></label>
+          {!editing && (currentUser?.services?.length ?? 0) > 1 ? (
+            <label className="fld full">
+              <span>{locale === "ar" ? "الخدمة" : "Service"}</span>
+              <select value={serviceId} onChange={(event) => setServiceId(event.target.value)}>
+                {currentUser?.services?.map((svc) => (
+                  <option key={svc.id} value={svc.id}>{svc.name}</option>
+                ))}
+              </select>
+            </label>
+          ) : null}
           <label className="fld full"><span>{t("classes.description")}</span><textarea value={description} onChange={(event) => setDescription(event.target.value)} maxLength={500} rows={3} /></label>
           <div className="class-editor-actions full">
             <button type="button" className="btn ghost" onClick={() => setDialogOpen(false)} disabled={saving}>{t("common.cancel")}</button>

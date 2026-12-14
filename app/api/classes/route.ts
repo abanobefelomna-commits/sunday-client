@@ -2,6 +2,7 @@ import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne, transaction } from '@/src/server/db';
 import { ensureDefaultClasses } from '@/src/server/classes';
 import { canManageClassStructure, isServiceScopedAccess } from '@/src/server/access';
+import { hasServicesSchema, readRequestedServiceKey, resolveRequestedServiceId } from '@/src/server/services';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { requireTenantContext } from '@/src/server/tenant/context';
 import {
@@ -138,11 +139,6 @@ async function POSTHandler(req: Request) {
     if (!user) return unauthorized();
     const access = await getAccessContext(user);
     if (!canManageClassStructure(access)) return forbidden();
-    // New classes are always Sunday-school classes until the class editor can
-    // choose a service. Service-scoped administrators must not create them.
-    if (isServiceScopedAccess(access)) {
-      return forbidden('إنشاء الفصول غير متاح لمسؤول خدمة في كنيسة متعددة الخدمات');
-    }
 
     let body: Record<string, unknown>;
     try {
@@ -156,6 +152,61 @@ async function POSTHandler(req: Request) {
         ? null
         : requiredText(body.description, 'الوصف', 500);
     const tenantId = requireTenantContext().churchId;
+
+    const servicesSchemaPresent = await hasServicesSchema();
+    const adminServiceIds = access.adminServiceIds ?? [];
+    let resolvedServiceId: string | null = null;
+    if (servicesSchemaPresent) {
+      const rawServiceId = typeof body.serviceId === 'string' && body.serviceId.trim() ? body.serviceId.trim() : null;
+      const rawServiceKey = typeof body.serviceKey === 'string' && body.serviceKey.trim()
+        ? body.serviceKey.trim()
+        : readRequestedServiceKey(req);
+
+      if (rawServiceId) {
+        if (!isUuid(rawServiceId)) return badRequest('معرّف الخدمة غير صالح');
+        const svcRow = await queryOne<{ id: string }>(
+          `SELECT "id" FROM "services" WHERE "id" = $1 AND "churchId" = $2 AND "isActive" = true LIMIT 1`,
+          [rawServiceId, tenantId],
+        );
+        if (!svcRow) return badRequest('الخدمة المختارة غير متاحة');
+        if (access.serviceScoped && !access.allServices && !adminServiceIds.includes(svcRow.id)) {
+          return forbidden('لا يمكنك إنشاء فصل خارج خدماتك');
+        }
+        resolvedServiceId = svcRow.id;
+      } else if (rawServiceKey) {
+        const selection = resolveRequestedServiceId(access, rawServiceKey);
+        if (!selection.ok) {
+          return selection.code === 'SERVICE_NOT_ALLOWED'
+            ? forbidden('لا يمكنك إنشاء فصل خارج خدماتك')
+            : badRequest('الخدمة المختارة غير متاحة');
+        }
+        if (selection.serviceId) {
+          if (access.serviceScoped && !access.allServices && !adminServiceIds.includes(selection.serviceId)) {
+            return forbidden('لا يمكنك إنشاء فصل خارج خدماتك');
+          }
+          resolvedServiceId = selection.serviceId;
+        }
+      }
+
+      if (!resolvedServiceId) {
+        if (access.serviceScoped && !access.allServices) {
+          if (adminServiceIds.length === 1) {
+            resolvedServiceId = adminServiceIds[0];
+          } else if (adminServiceIds.length === 0) {
+            return forbidden('لا يمكنك إنشاء فصل خارج خدماتك');
+          } else {
+            return badRequest('يرجى اختيار الخدمة التي ينتمي إليها الفصل');
+          }
+        } else {
+          const defaultSvc = await queryOne<{ id: string }>(
+            `SELECT "id" FROM "services" WHERE "churchId" = $1 AND "key" = 'sunday_school' AND "isActive" = true LIMIT 1`,
+            [tenantId],
+          );
+          resolvedServiceId = defaultSvc?.id ?? null;
+        }
+      }
+    }
+
     const duplicate = await queryOne<{ id: string }>(
       `SELECT "id" FROM "classes"
        WHERE "churchId" = $1 AND "deletedAt" IS NULL AND lower(trim("name")) = lower(trim($2))
@@ -164,19 +215,33 @@ async function POSTHandler(req: Request) {
     );
     if (duplicate) return conflict('يوجد فصل بهذا الاسم بالفعل');
 
-    const created = await queryOne<ClassRecord>(
-      `INSERT INTO "classes"
-         ("id", "churchId", "name", "nameKey", "grade", "description", "academicYear",
-          "isActive", "sortOrder", "createdAt", "updatedAt")
-       SELECT uuid_generate_v4(), $1, $2, lower(trim($2)), 'custom-' || replace(uuid_generate_v4()::text, '-', ''),
-              $3, 'عام', true, COALESCE(MAX("sortOrder"), 0) + 1, now(), now()
-       FROM "classes"
-       WHERE "churchId" = $1 AND "deletedAt" IS NULL
-       RETURNING "id", "name", "grade", "description", "academicYear", "image",
-                 "isActive", "sortOrder", 0::int AS "childrenCount", 0::int AS "servantsCount",
-                 "createdAt", "updatedAt"`,
-      [tenantId, name, description],
-    );
+    const created = servicesSchemaPresent
+      ? await queryOne<ClassRecord>(
+          `INSERT INTO "classes"
+             ("id", "churchId", "name", "nameKey", "grade", "description", "academicYear",
+              "isActive", "sortOrder", "serviceId", "createdAt", "updatedAt")
+           SELECT uuid_generate_v4(), $1, $2, lower(trim($2)), 'custom-' || replace(uuid_generate_v4()::text, '-', ''),
+                  $3, 'عام', true, COALESCE(MAX("sortOrder"), 0) + 1, $4, now(), now()
+           FROM "classes"
+           WHERE "churchId" = $1 AND "deletedAt" IS NULL
+           RETURNING "id", "name", "grade", "description", "academicYear", "image",
+                     "isActive", "sortOrder", 0::int AS "childrenCount", 0::int AS "servantsCount",
+                     "createdAt", "updatedAt"`,
+          [tenantId, name, description, resolvedServiceId],
+        )
+      : await queryOne<ClassRecord>(
+          `INSERT INTO "classes"
+             ("id", "churchId", "name", "nameKey", "grade", "description", "academicYear",
+              "isActive", "sortOrder", "createdAt", "updatedAt")
+           SELECT uuid_generate_v4(), $1, $2, lower(trim($2)), 'custom-' || replace(uuid_generate_v4()::text, '-', ''),
+                  $3, 'عام', true, COALESCE(MAX("sortOrder"), 0) + 1, now(), now()
+           FROM "classes"
+           WHERE "churchId" = $1 AND "deletedAt" IS NULL
+           RETURNING "id", "name", "grade", "description", "academicYear", "image",
+                     "isActive", "sortOrder", 0::int AS "childrenCount", 0::int AS "servantsCount",
+                     "createdAt", "updatedAt"`,
+          [tenantId, name, description],
+        );
     if (!created) return serverError('تعذر إنشاء الفصل');
 
     await recordAudit({

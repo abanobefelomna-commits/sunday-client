@@ -999,6 +999,8 @@ export async function getClass(id: string): Promise<ClassItem> {
 export async function createClass(data: {
   name: string;
   description?: string | null;
+  serviceId?: string | null;
+  serviceKey?: string | null;
 }): Promise<ClassItem> {
   return request('/api/classes', {
     method: 'POST',
