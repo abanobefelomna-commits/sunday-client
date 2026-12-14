@@ -1001,6 +1001,7 @@ h2 {
   align-items: center;
   gap: 12px;
   padding: 12px 20px;
+  min-width: 0;
   background: color-mix(in srgb, var(--bg) 85%, transparent);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -1013,6 +1014,9 @@ h2 {
   gap: 10px;
   font-weight: 700;
   font-size: 1.15rem;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
 }
 
 .lg2 {
@@ -1030,6 +1034,26 @@ h2 {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex: 0 0 auto;
+}
+
+/* Phone header: the brand may truncate, and the two display controls move
+   into the account menu instead of forcing the bar wider than the viewport. */
+@media (max-width: 640px) {
+  .ab {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .tu {
+    gap: 8px;
+  }
+
+  .tu .header-locale-toggle,
+  .tu .header-theme-toggle,
+  .tu .header-service-switcher {
+    display: none;
+  }
 }
 
 .ib {

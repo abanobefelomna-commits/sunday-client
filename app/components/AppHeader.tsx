@@ -26,6 +26,8 @@ import {
 import { useI18n } from "../lib/app-i18n";
 import { visibleNavItems } from "../lib/navigation";
 import { brandFor } from "../lib/branding";
+import { useChristmasMode } from "./ChristmasModeProvider";
+import { useChristmasFonts } from "../lib/christmas-fonts";
 
 export default function AppHeader() {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -35,6 +37,8 @@ export default function AppHeader() {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const pathname = usePathname();
   const { t, locale, setLocale } = useI18n();
+  const { enabled: christmasEnabled } = useChristmasMode();
+  useChristmasFonts(christmasEnabled);
 
   useEffect(() => {
     const syncUser = () => {
@@ -158,7 +162,7 @@ export default function AppHeader() {
               onChange={(event) => switchService(event.target.value)}
               aria-label={locale === "ar" ? "الخدمة الحالية" : "Current service"}
               title={locale === "ar" ? "تبديل الخدمة" : "Switch service"}
-              className="h-9 max-w-[132px] rounded-lg border border-slate-200 bg-white/80 px-2 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200"
+              className="header-service-switcher h-9 max-w-[132px] rounded-lg border border-slate-200 bg-white/80 px-2 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200"
             >
               <option value="">{locale === "ar" ? "كل الخدمات" : "All services"}</option>
               {switcherServices.map((service) => (
@@ -171,7 +175,7 @@ export default function AppHeader() {
 
           <button
             type="button"
-            className="ib"
+            className="ib header-locale-toggle"
             onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
             aria-label={locale === "ar" ? "English" : "العربية"}
             title={locale === "ar" ? "English" : "العربية"}
@@ -181,7 +185,7 @@ export default function AppHeader() {
 
           <button
             type="button"
-            className="ib"
+            className="ib header-theme-toggle"
             onClick={toggleTheme}
             aria-label={theme === "dark" ? t("header.themeLight") : t("header.themeDark")}
             title={theme === "dark" ? t("header.themeLight") : t("header.themeDark")}
@@ -306,6 +310,57 @@ export default function AppHeader() {
                     <User className="h-4 w-4 opacity-70" aria-hidden="true" />
                     <span>{t("nav.profile")}</span>
                   </Link>
+                  {switcherServices.length > 1 ? (
+                    <label className="px-2.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 flex items-center gap-2.5">
+                      <span className="opacity-70" aria-hidden="true">✝</span>
+                      <span className="shrink-0">
+                        {locale === "ar" ? "الخدمة" : "Service"}
+                      </span>
+                      <select
+                        value={activeServiceKey}
+                        onChange={(event) => {
+                          switchService(event.target.value);
+                          setMenuOpen(false);
+                        }}
+                        className="ms-auto min-w-0 max-w-[9rem] rounded-lg border border-slate-200 bg-white/80 px-2 py-1 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200"
+                      >
+                        <option value="">{locale === "ar" ? "كل الخدمات" : "All services"}</option>
+                        {switcherServices.map((service) => (
+                          <option key={service.id} value={service.key}>
+                            {serviceLabel(service)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : null}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setLocale(locale === "ar" ? "en" : "ar");
+                      setMenuOpen(false);
+                    }}
+                    className="px-2.5 py-2 text-sm font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-2.5 text-slate-700 dark:text-slate-200"
+                  >
+                    <Languages className="h-4 w-4 opacity-70" aria-hidden="true" />
+                    <span>{locale === "ar" ? "English" : "العربية"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      toggleTheme();
+                      setMenuOpen(false);
+                    }}
+                    className="px-2.5 py-2 text-sm font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-2.5 text-slate-700 dark:text-slate-200"
+                  >
+                    {theme === "dark" ? (
+                      <Sun className="h-4 w-4 opacity-70" aria-hidden="true" />
+                    ) : (
+                      <Moon className="h-4 w-4 opacity-70" aria-hidden="true" />
+                    )}
+                    <span>{theme === "dark" ? t("header.themeLight") : t("header.themeDark")}</span>
+                  </button>
                   <button
                     type="button"
                     onClick={handleLogout}
