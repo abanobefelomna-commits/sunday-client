@@ -1,6 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { Sparkles } from "lucide-react";
 import { getChristmasAudio } from "../lib/christmas-audio";
 import { useI18n } from "../lib/app-i18n";
 import "./christmas-neo-brutal.css";
@@ -19,7 +22,10 @@ function daysUntilCopticChristmas(): number {
 }
 
 export function ChristmasAppChrome() {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
+  const pathname = usePathname();
+  const showAssistantFab =
+    pathname !== "/assistant" && !pathname.startsWith("/assistant/");
   const fxRef = useRef<HTMLDivElement | null>(null);
   const [showCurtain, setShowCurtain] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -124,6 +130,16 @@ export function ChristmasAppChrome() {
         </div>
       </div>
       <div ref={fxRef} className="xmas-app-fx" aria-hidden="true" />
+      {showAssistantFab ? (
+        <Link
+          href="/assistant"
+          className="xmas-assistant-fab"
+          aria-label={t("nav.assistant")}
+          title={t("nav.assistant")}
+        >
+          <Sparkles size={24} aria-hidden="true" />
+        </Link>
+      ) : null}
       {showCurtain ? (
         <div className="xmas-curtain" aria-hidden="true">
           {CURTAIN_COLORS.map((bg, index) => (

@@ -1,10 +1,15 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import { MOTION } from "../motion";
+import { useChristmasModeOptional } from "../ChristmasModeProvider";
 import { useI18n } from "../../lib/app-i18n";
+import {
+  formatCountUpText,
+  hasCountUpNumbers,
+} from "../../lib/christmas-count-up";
 import { formatDateTimeFor } from "../../lib/format";
 import { progressRingColor } from "../../lib/progress";
 
@@ -31,6 +36,27 @@ export function PageHeader({
   );
 }
 
+function CountUpValue({ value }: { value: string | number }) {
+  const [progress, setProgress] = useState(0);
+
+  useEffect(() => {
+    let frame = 0;
+    let startedAt: number | null = null;
+    const tick = (now: number) => {
+      if (startedAt === null) startedAt = now;
+      const next = Math.min(1, (now - startedAt) / 1100);
+      setProgress(next);
+      if (next < 1) frame = requestAnimationFrame(tick);
+    };
+    frame = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  const text = typeof value === "number" ? String(value) : value;
+  if (progress >= 1) return <>{value}</>;
+  return <>{formatCountUpText(text, progress)}</>;
+}
+
 export function StatCard({
   label,
   value,
@@ -46,13 +72,27 @@ export function StatCard({
   color?: string;
   trend?: ReactNode;
 }) {
+  const christmasMode = useChristmasModeOptional();
+  const reduceMotion = useReducedMotion();
+  const canAnimate =
+    typeof value === "number" ||
+    (typeof value === "string" && hasCountUpNumbers(value));
+  const animateValue =
+    christmasMode?.enabled === true && !reduceMotion && canAnimate;
+
   return (
     <article className="kpi" style={{ ["--kpi-color" as string]: color ?? "var(--pri)" }}>
       <div className="kpi-top">
         <span>{label}</span>
         {icon ? <span className="kpi-icon" aria-hidden="true">{icon}</span> : null}
       </div>
-      <strong>{value}</strong>
+      <strong data-xmas-count={animateValue ? "true" : undefined}>
+        {animateValue ? (
+          <CountUpValue key={String(value)} value={value as string | number} />
+        ) : (
+          value
+        )}
+      </strong>
       {trend ? <span className="trend">{trend}</span> : null}
       {hint ? <small>{hint}</small> : null}
     </article>
@@ -214,19 +254,27 @@ export function MiniBars({
   height?: number;
 }) {
   const reduceMotion = useReducedMotion();
+  const christmasMode = useChristmasModeOptional();
   const { t } = useI18n();
+  const christmasBars = christmasMode?.enabled === true;
   const max = Math.max(1, ...data.map((item) => item.value));
   return (
     <div className="mini-bars" style={{ height }} role="img" aria-label={t("ui.chartAria")}>
-      {data.map((item) => (
+      {data.map((item, index) => (
         <div key={item.label} title={item.hint ?? `${item.label}: ${item.value}`}>
           <motion.i
-            initial={false}
+            key={`${item.label}:${christmasBars ? "christmas" : "default"}`}
+            data-xmas-bar={christmasBars ? "true" : undefined}
+            initial={christmasBars && !reduceMotion ? { height: "4%" } : false}
             animate={{ height: `${Math.max(4, (item.value / max) * 100)}%` }}
             transition={
               reduceMotion
                 ? { duration: 0 }
-                : { duration: MOTION.duration.chart, ease: MOTION.ease }
+                : {
+                    duration: christmasBars ? 0.85 : MOTION.duration.chart,
+                    delay: christmasBars ? index * 0.08 : 0,
+                    ease: MOTION.ease,
+                  }
             }
           />
           <small>{item.label}</small>

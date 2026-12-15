@@ -9,6 +9,7 @@ import BottomNav from "../components/BottomNav";
 import OfflineDataNotice from "../components/OfflineDataNotice";
 import { Modal } from "../components/ui";
 import { MotionCard, MotionGroup, MotionInView } from "../components/motion";
+import { useChristmasModeOptional } from "../components/ChristmasModeProvider";
 import { useI18n } from "../lib/app-i18n";
 import { invalidateDataCache, useCachedQuery } from "../lib/data-cache";
 import { canManageClass, createClass, deleteClassImage, getClassDirectory, getImageUrl, getStoredUser, isPrivilegedUser, reorderClasses, restoreDefaultClasses, updateClass, uploadClassImage, type AuthUser, type ClassItem } from "../lib/api";
@@ -17,6 +18,8 @@ const GRADE_STYLES = ["#3867d6", "#8e5bbd", "#d27642", "#149273", "#2e8cbf", "#c
 
 export default function ClassesPage() {
   const { t, locale, number } = useI18n();
+  const christmasMode = useChristmasModeOptional();
+  const christmasEnabled = christmasMode?.enabled === true;
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
@@ -30,6 +33,7 @@ export default function ClassesPage() {
   const [restoring, setRestoring] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const pendingClassId = useRef<string | null>(null);
+  const lockShakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isPrivileged = isPrivilegedUser(currentUser);
   const canPromote =
     isPrivileged || currentUser?.permissions?.includes("classes.write") === true;
@@ -70,6 +74,31 @@ export default function ClassesPage() {
     const user = getStoredUser();
     void Promise.resolve().then(() => setCurrentUser(user));
   }, []);
+
+  useEffect(
+    () => () => {
+      if (lockShakeTimerRef.current) clearTimeout(lockShakeTimerRef.current);
+    },
+    [],
+  );
+
+  const shakeLockedCard = (element: HTMLElement) => {
+    if (!christmasEnabled) return;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (!reduceMotion) {
+      element.classList.remove("xmas-lock-shake");
+      void element.offsetWidth;
+      element.classList.add("xmas-lock-shake");
+      if (lockShakeTimerRef.current) clearTimeout(lockShakeTimerRef.current);
+      lockShakeTimerRef.current = setTimeout(() => {
+        element.classList.remove("xmas-lock-shake");
+        lockShakeTimerRef.current = null;
+      }, 520);
+    }
+    void import("../lib/christmas-audio").then((m) =>
+      m.getChristmasAudio().playSfx("lock"),
+    );
+  };
 
   // Clear the optimistic order once the server order matches it.
   useEffect(() => {
@@ -213,7 +242,22 @@ export default function ClassesPage() {
               const isUploading = uploadingId === classItem.id;
               const locked = classItem.canEnter === false;
               if (locked) {
-                return <MotionCard key={classItem.id} className="class-card class-card-locked" style={{ "--class-color": color } as CSSProperties}>
+                return <MotionCard
+                  key={classItem.id}
+                  className="class-card class-card-locked"
+                  style={{ "--class-color": color } as CSSProperties}
+                  role={christmasEnabled ? "button" : undefined}
+                  tabIndex={christmasEnabled ? 0 : undefined}
+                  ariaLabel={christmasEnabled ? `${classItem.name} — ${t("classes.lockedNotice")}` : undefined}
+                  ariaDisabled={christmasEnabled ? true : undefined}
+                  onClick={christmasEnabled ? (event) => shakeLockedCard(event.currentTarget) : undefined}
+                  onKeyDown={christmasEnabled ? (event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      shakeLockedCard(event.currentTarget);
+                    }
+                  } : undefined}
+                >
                   <div className="class-cover" aria-hidden="true">
                     <span className="class-cover-pattern" />
                     <span className="class-cover-icon"><Lock size={24} /></span>

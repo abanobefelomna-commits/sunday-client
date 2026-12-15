@@ -1,6 +1,11 @@
 "use client";
 
-import type { CSSProperties, ReactNode } from "react";
+import type {
+  CSSProperties,
+  KeyboardEvent,
+  MouseEvent,
+  ReactNode,
+} from "react";
 import { useEffect } from "react";
 import {
   motion,
@@ -8,6 +13,7 @@ import {
   useReducedMotion,
   type Variants,
 } from "framer-motion";
+import { useChristmasModeOptional } from "./ChristmasModeProvider";
 
 /**
  * Central motion language for the whole product.
@@ -133,7 +139,12 @@ export function MotionGroup({
   ariaLabel?: string;
 }) {
   const reduceMotion = useReducedMotion();
+  const christmasMode = useChristmasModeOptional();
   const MotionTag = motion[as] as typeof motion.div;
+  // Christmas mode intentionally enters cards one by one rather than as a
+  // single block, while reduced-motion users still get instant content.
+  const effectiveStagger =
+    christmasMode?.enabled === true ? Math.max(stagger, 0.09) : stagger;
 
   return (
     <MotionTag
@@ -147,7 +158,10 @@ export function MotionGroup({
       variants={{
         hidden: {},
         visible: {
-          transition: { staggerChildren: reduceMotion ? 0 : stagger, delayChildren: delay },
+          transition: {
+            staggerChildren: reduceMotion ? 0 : effectiveStagger,
+            delayChildren: delay,
+          },
         },
       }}
     >
@@ -184,10 +198,22 @@ export function MotionCard({
   children,
   className,
   style,
+  onClick,
+  onKeyDown,
+  role,
+  tabIndex,
+  ariaLabel,
+  ariaDisabled,
 }: {
   children: ReactNode;
   className?: string;
   style?: CSSProperties;
+  onClick?: (event: MouseEvent<HTMLElement>) => void;
+  onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
+  role?: string;
+  tabIndex?: number;
+  ariaLabel?: string;
+  ariaDisabled?: boolean;
 }) {
   const reduceMotion = useReducedMotion();
 
@@ -196,6 +222,12 @@ export function MotionCard({
       data-motion="card"
       className={className}
       style={style}
+      role={role}
+      tabIndex={tabIndex}
+      aria-label={ariaLabel}
+      aria-disabled={ariaDisabled}
+      onClick={onClick}
+      onKeyDown={onKeyDown}
       variants={reduceMotion ? undefined : fadeUpSmall}
       whileHover={reduceMotion ? undefined : { y: -4 }}
       whileTap={reduceMotion ? undefined : { scale: 0.995 }}

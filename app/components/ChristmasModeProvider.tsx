@@ -49,3 +49,12 @@ export function useChristmasMode(): ChristmasModeContextValue {
   }
   return value;
 }
+
+/**
+ * Optional variant for shared UI primitives that may render outside the
+ * provider (tests, standalone previews). Christmas-only enhancements stay off
+ * when no provider is mounted.
+ */
+export function useChristmasModeOptional(): ChristmasModeContextValue | null {
+  return useContext(ChristmasModeContext);
+}

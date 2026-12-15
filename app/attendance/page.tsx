@@ -47,6 +47,7 @@ import {
   todayIso,
 } from "../lib/format";
 import { useI18n } from "../lib/app-i18n";
+import { useChristmasModeOptional } from "../components/ChristmasModeProvider";
 import { useOnlineStatus } from "../lib/use-online-status";
 import { getTenantSlugSync, resolveTenantSlug } from "../lib/tenant-scope";
 import {
@@ -95,6 +96,8 @@ function isNetworkFailure(err: unknown): boolean {
 
 export default function AttendancePage() {
   const { t, locale, number } = useI18n();
+  const christmasMode = useChristmasModeOptional();
+  const christmasEnabled = christmasMode?.enabled === true;
   const isOnline = useOnlineStatus();
   const today = todayIso();
   const [selectedDate, setSelectedDate] = useState(today);
@@ -109,6 +112,11 @@ export default function AttendancePage() {
   const [savingLocally, setSavingLocally] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [christmasStamp, setChristmasStamp] = useState<{
+    childId: string;
+    status: Status;
+    nonce: number;
+  } | null>(null);
   const [offlineQueueCount, setOfflineQueueCount] = useState(0);
   const [failedQueueCount, setFailedQueueCount] = useState(0);
   const [failedErrorMsg, setFailedErrorMsg] = useState<string | null>(null);
@@ -118,6 +126,7 @@ export default function AttendancePage() {
   }>({ used: false, updatedAt: null });
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const stampTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevSyncStatusRef = useRef<SyncStatus>("idle");
 
   const showToast = useCallback((message: string) => {
@@ -125,6 +134,23 @@ export default function AttendancePage() {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToast(null), 3200);
   }, []);
+
+  const triggerChristmasStamp = useCallback((childId: string, status: Status) => {
+    setChristmasStamp({ childId, status, nonce: Date.now() });
+    if (stampTimerRef.current) clearTimeout(stampTimerRef.current);
+    stampTimerRef.current = setTimeout(() => setChristmasStamp(null), 1150);
+    void import("../lib/christmas-audio").then((m) =>
+      m.getChristmasAudio().playSfx("stamp"),
+    );
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (stampTimerRef.current) clearTimeout(stampTimerRef.current);
+    },
+    [],
+  );
 
   const currentUserId = useCallback(() => getStoredUser()?.id ?? "", []);
   const resolveTenant = useCallback(
@@ -518,6 +544,7 @@ export default function AttendancePage() {
     const userId = currentUserId();
     // Optimistic UI update
     setAttendanceMap((current) => ({ ...current, [child.id]: status }));
+    if (christmasEnabled) triggerChristmasStamp(child.id, status);
 
     if (isOnline) {
       try {
@@ -1050,6 +1077,15 @@ export default function AttendancePage() {
                 const queueInfo = pendingMap[child.id];
                 return (
                   <div key={child.id} className="listrow listrow-person">
+                    {christmasEnabled && christmasStamp && christmasStamp.childId === child.id ? (
+                      <span
+                        key={christmasStamp.nonce}
+                        className={`xmas-stamp xmas-stamp--${christmasStamp.status}`}
+                        aria-hidden="true"
+                      >
+                        {t(`attendance.${christmasStamp.status}` as Parameters<typeof t>[0])}
+                      </span>
+                    ) : null}
                     <div className="listrow-main">
                       <span className="avatar-md" aria-hidden="true">
                         {initials(child.name)}

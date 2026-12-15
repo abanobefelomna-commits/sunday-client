@@ -91,7 +91,7 @@
 [data-christmas-login] input::placeholder { color: #9b90ad; font-weight: 500; }
 [data-christmas-login] select {
   appearance: none; -webkit-appearance: none; padding-inline-end: 2.4rem; cursor: pointer;
-  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.xmas-w3.xmas-org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1.5 1.5 7 7l5.5-5.5' fill='none' stroke='%231a0f2e' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 0.9rem center;
+  background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'%3E%3Cpath d='M1.5 1.5 7 7l5.5-5.5' fill='none' stroke='%231a0f2e' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 0.9rem center;
 }
 [data-christmas-login][dir="rtl"] select { background-position: left 0.9rem center; }
 [data-christmas-login] select:invalid { color: #9b90ad; font-weight: 500; }
@@ -422,14 +422,14 @@
   display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; direction: inherit;
 }
 [data-christmas-login] .xmas-homeLink, [data-christmas-login] .xmas-languageButton {
-  display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; min-height: 38px; padding: 0.35rem 0.8rem;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; min-height: 44px; padding: 0.35rem 0.8rem;
   border: 1.5px solid rgba(255, 255, 255, 0.6); border-radius: 99px; background: rgba(26, 15, 46, 0.72);
   color: #fff; font: 700 0.82rem var(--ui); text-decoration: none; backdrop-filter: blur(6px); cursor: pointer;
 }
 [data-christmas-login] .xmas-topActions { display: flex; align-items: center; gap: 0.6rem; }
 [data-christmas-login] .xmas-brandBadge { padding: 0.35rem 0.8rem; border: 1.5px solid rgba(255, 210, 63, 0.7); border-radius: 99px; background: rgba(26, 15, 46, 0.72); color: #fff; font: 800 0.82rem var(--ui); }
 [data-christmas-login] [class~="christmas-mode-toggle--login"] {
-  min-height: 38px; padding: 0.2rem 0.65rem; border: 2px solid var(--gold); border-radius: 12px;
+  min-height: 44px; padding: 0.2rem 0.65rem; border: 2px solid var(--gold); border-radius: 12px;
   background: linear-gradient(145deg, #a8273c, #6d1631); color: #fff; box-shadow: 0 4px 0 #391226;
 }
 [data-christmas-login] [class~="christmas-mode-toggle--login"] [class~="christmas-mode-label"] { color: #fff; font: 800 0.75rem var(--ui); }
@@ -451,7 +451,7 @@
   [data-christmas-login] .xmas-topbar { inset-inline: 10px; }
   [data-christmas-login] .xmas-brandBadge { display: none; }
   [data-christmas-login] [class~="christmas-mode-toggle--login"] [class~="christmas-mode-label"] { display: none; }
-  [data-christmas-login] [class~="christmas-mode-toggle--login"] { width: 40px; min-width: 40px; padding-inline: 0; }
+  [data-christmas-login] [class~="christmas-mode-toggle--login"] { width: 44px; min-width: 44px; padding-inline: 0; }
 }
 @media (max-width: 480px) { [data-christmas-login] .xmas-santaButton { width: 54vw; } }
 
@@ -496,4 +496,18 @@
 [data-christmas-login] .xmas-lights.xmas-beat i:nth-child(odd)::after {
   opacity: 1;
   box-shadow: 0 6px 20px 5px var(--c);
+}
+[data-christmas-login] .xmas-sound-btn--login.xmas-music-pulse {
+  animation: xmas-login-music-pulse 0.28s ease-out;
+}
+@keyframes xmas-login-music-pulse {
+  0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 210, 63, 0.55); }
+  35% { transform: scale(1.14); box-shadow: 0 0 0 6px rgba(255, 210, 63, 0.35); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 210, 63, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-christmas-login] .xmas-sound-btn--login.xmas-music-pulse,
+  [data-christmas-login] .xmas-sound-bars i {
+    animation: none !important;
+  }
 }

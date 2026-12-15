@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getChristmasAudio } from "../lib/christmas-audio";
 import { useI18n } from "../lib/app-i18n";
 
@@ -14,6 +14,7 @@ export function ChristmasSoundButton({
   className = "",
 }: ChristmasSoundButtonProps) {
   const { locale } = useI18n();
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
   const [state, setState] = useState<{ muted: boolean; started: boolean }>({
     muted: false,
     started: false,
@@ -22,9 +23,18 @@ export function ChristmasSoundButton({
   useEffect(() => {
     const engine = getChristmasAudio();
     engine.start();
-    const unsub = engine.subscribeState(setState);
+    const unsubState = engine.subscribeState(setState);
+    const unsubBeat = engine.subscribeBeat(() => {
+      const button = buttonRef.current;
+      if (!button || button.getAttribute("aria-pressed") === "false") return;
+      if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+      button.classList.remove("xmas-music-pulse");
+      void button.offsetWidth;
+      button.classList.add("xmas-music-pulse");
+    });
     return () => {
-      unsub();
+      unsubState();
+      unsubBeat();
     };
   }, []);
 
@@ -38,6 +48,7 @@ export function ChristmasSoundButton({
 
   return (
     <button
+      ref={buttonRef}
       id={placement === "login" ? "soundBtn" : undefined}
       type="button"
       className={`xmas-sound-btn xmas-sound-btn--${placement} ${className}`.trim()}
