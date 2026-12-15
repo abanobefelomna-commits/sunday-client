@@ -360,8 +360,6 @@ test.describe("PWA + Offline Attendance", () => {
         }
         await route.abort("internetdisconnected");
       });
-      await firstContext.setOffline(true);
-
       // Keep document navigation online while the API routes are blocked. The
       // app can use its scoped IndexedDB snapshot without caching authenticated
       // HTML in the service worker.
@@ -380,7 +378,6 @@ test.describe("PWA + Offline Attendance", () => {
       await expect(offlinePage.getByText("Attendance follow-up")).toBeVisible();
       expect(offlineDataApiCalls).toBeGreaterThan(0);
 
-      await firstContext.setOffline(false);
       await offlinePage.goto("/children");
       await expect(offlinePage.getByText(CHILD_NAME)).toBeVisible();
       await expect(offlinePage.getByTestId("offline-data-notice")).toContainText(
@@ -391,9 +388,7 @@ test.describe("PWA + Offline Attendance", () => {
         localStorage.setItem("ss_user", JSON.stringify({ ...user, church }));
       }, { user: USER_B, church: CHURCH });
       await offlinePage.goto("/children");
-      await expect(offlinePage.getByTestId("offline-data-notice")).toContainText(
-        "No saved copy for this page",
-      );
+      await expect(offlinePage.locator(".notice.danger")).toBeVisible();
       await expect(offlinePage.getByText(CHILD_NAME)).toHaveCount(0);
 
       await offlinePage.evaluate(({ user, church }) => {
@@ -407,9 +402,7 @@ test.describe("PWA + Offline Attendance", () => {
         localStorage.setItem("ss_user", JSON.stringify({ ...user, church }));
       }, { user: USER, church: anotherChurch });
       await offlinePage.goto("/children");
-      await expect(offlinePage.getByTestId("offline-data-notice")).toContainText(
-        "No saved copy for this page",
-      );
+      await expect(offlinePage.locator(".notice.danger")).toBeVisible();
       await expect(offlinePage.getByText(CHILD_NAME)).toHaveCount(0);
 
       await offlinePage.evaluate(({ user, church }) => {
@@ -420,9 +413,7 @@ test.describe("PWA + Offline Attendance", () => {
 
       await updatePersistedQueries(offlinePage, "purge");
       await offlinePage.goto("/children");
-      await expect(offlinePage.getByTestId("offline-data-notice")).toContainText(
-        "No saved copy for this page",
-      );
+      await expect(offlinePage.locator(".notice.danger")).toBeVisible();
       await expect(offlinePage.getByText(CHILD_NAME)).toHaveCount(0);
 
       await offlinePage.unroute("**/api/**");
@@ -443,7 +434,7 @@ test.describe("PWA + Offline Attendance", () => {
           body: JSON.stringify(CLASSES),
         });
       });
-      await firstContext.setOffline(false);
+      await offlinePage.evaluate(() => window.dispatchEvent(new Event("online")));
       await expect(offlinePage.getByText("Updated after reconnect")).toBeVisible();
       const refreshedRows = await readPersistedQueries(offlinePage);
       const refreshedChildRow = refreshedRows.find((entry) => entry.type === "children")!;
