@@ -474,7 +474,10 @@ export async function installApiMocks(page: Page, options: ApiMockOptions = {}) 
     }
 
     if (path === "/api/auth/me") {
-      await route.fulfill(json({ user: USER }));
+      // The real endpoint returns the user object directly (flat), including
+      // the church payload. Returning `{ user }` here made `setStoredUser`
+      // treat every refresh as a different account and wipe the offline cache.
+      await route.fulfill(json({ ...USER, church: CHURCH }));
       return;
     }
 
