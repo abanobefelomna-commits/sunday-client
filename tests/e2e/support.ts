@@ -382,9 +382,22 @@ export const NOTIFICATION_PREFERENCES = {
   attendanceAlert: true,
 };
 
+export type MockUser = typeof USER & {
+  permissions?: string[] | null;
+  [key: string]: unknown;
+};
+
 type ApiMockOptions = {
   /** Return 401 for every authenticated data endpoint and for refresh. */
   expired?: boolean;
+  /** Override the signed-in profile returned by auth and /api/auth/me. */
+  user?: MockUser;
+  /** Override the GET /api/children response. */
+  children?: unknown;
+  /** Override the GET /api/servants response. */
+  servants?: unknown;
+  /** Initial follow-up cases for stateful PATCH/POST handling. */
+  followUps?: Array<Record<string, unknown>>;
 };
 
 function json(body: unknown, status = 200) {
@@ -396,6 +409,11 @@ function json(body: unknown, status = 200) {
 }
 
 export async function installApiMocks(page: Page, options: ApiMockOptions = {}) {
+  const activeUser = options.user ?? USER;
+  const followUpCases = (options.followUps ?? [FOLLOW_UP_CASE]).map((item) => ({
+    ...item,
+  }));
+
   await page.route("**/api/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -406,7 +424,7 @@ export async function installApiMocks(page: Page, options: ApiMockOptions = {}) 
       await route.fulfill(
         json({
           accessToken: TOKEN,
-          user: USER,
+          user: activeUser,
           church: CHURCH,
           refreshToken: "e2e-refresh-token",
         }),
@@ -418,7 +436,7 @@ export async function installApiMocks(page: Page, options: ApiMockOptions = {}) 
       await route.fulfill(
         options.expired
           ? json({ message: "Session expired" }, 401)
-          : json({ accessToken: REFRESHED_TOKEN, user: USER, church: CHURCH }),
+          : json({ accessToken: REFRESHED_TOKEN, user: activeUser, church: CHURCH }),
       );
       return;
     }
@@ -448,8 +466,115 @@ export async function installApiMocks(page: Page, options: ApiMockOptions = {}) 
       return;
     }
 
+    if (path === "/api/children" && method === "GET") {
+      await route.fulfill(json(options.children ?? CHILDREN));
+      return;
+    }
+
+    if (path.startsWith("/api/children/") && method === "GET") {
+      await route.fulfill(json(CHILD_PROFILE));
+      return;
+    }
+
+    if (path === "/api/servants" && method === "GET") {
+      await route.fulfill(json(options.servants ?? SERVANTS));
+      return;
+    }
+
+    if (path.startsWith("/api/servants/") && method === "GET") {
+      await route.fulfill(json(SERVANTS.data[0]));
+      return;
+    }
+
     if (path === "/api/follow-ups") {
-      await route.fulfill(json(FOLLOW_UPS));
+      if (method === "POST") {
+        await route.fulfill(json({ followUp: followUpCases[0] ?? FOLLOW_UP_CASE }));
+        return;
+      }
+      const statusFilter = url.searchParams.get("status");
+      const visible = followUpCases.filter((item) => {
+        if (!statusFilter) return true;
+        if (statusFilter === "active") {
+          return item.status !== "resolved" && item.status !== "dismissed";
+        }
+        return item.status === statusFilter;
+      });
+      await route.fulfill(
+        json({
+          ...FOLLOW_UPS,
+          data: visible,
+          meta: {
+            ...FOLLOW_UPS.meta,
+            total: visible.length,
+            totalPages: Math.max(1, Math.ceil(visible.length / FOLLOW_UPS.meta.limit)),
+          },
+        }),
+      );
+      return;
+    }
+
+    if (path === "/api/follow-ups/rules" && method === "GET") {
+      await route.fulfill(json({ data: [] }));
+      return;
+    }
+
+    const followUpMatch = path.match(/^\/api\/follow-ups\/([^/]+)$/);
+    if (followUpMatch) {
+      const id = followUpMatch[1];
+      const item = followUpCases.find((entry) => entry.id === id);
+      if (method === "PATCH") {
+        if (!item) {
+          await route.fulfill(json({ message: "Not found" }, 404));
+          return;
+        }
+        let body: Record<string, unknown> = {};
+        try {
+          body = (request.postDataJSON() as Record<string, unknown>) ?? {};
+        } catch {
+          body = {};
+        }
+        Object.assign(item, body, { updatedAt: new Date().toISOString() });
+        if (body.status === "resolved" && !("resolvedAt" in body)) {
+          item.resolvedAt = new Date().toISOString();
+        }
+        await route.fulfill(json({ followUp: item }));
+        return;
+      }
+      if (method === "GET") {
+        await route.fulfill(
+          json({
+            ...FOLLOW_UP_DETAIL,
+            followUp: item ?? FOLLOW_UP_DETAIL.followUp,
+          }),
+        );
+        return;
+      }
+    }
+
+    const followUpActivityMatch = path.match(/^\/api\/follow-ups\/([^/]+)\/activities$/);
+    if (followUpActivityMatch && method === "POST") {
+      const id = followUpActivityMatch[1];
+      let body: Record<string, unknown> = {};
+      try {
+        body = (request.postDataJSON() as Record<string, unknown>) ?? {};
+      } catch {
+        body = {};
+      }
+      const activity = {
+        id: `activity-e2e-${Date.now()}`,
+        type: typeof body.type === "string" ? body.type : "note",
+        title: typeof body.title === "string" ? body.title : "",
+        notes: typeof body.notes === "string" ? body.notes : null,
+        occurredAt: new Date().toISOString(),
+        actorName: activeUser.name,
+        actorId: activeUser.id,
+      };
+      const item = followUpCases.find((entry) => entry.id === id);
+      if (item) {
+        item.activityCount = Number(item.activityCount ?? 0) + 1;
+        item.lastActivityAt = activity.occurredAt;
+      }
+      await route.fulfill(json({ activity }));
       return;
     }
 
@@ -477,7 +602,7 @@ export async function installApiMocks(page: Page, options: ApiMockOptions = {}) 
       // The real endpoint returns the user object directly (flat), including
       // the church payload. Returning `{ user }` here made `setStoredUser`
       // treat every refresh as a different account and wipe the offline cache.
-      await route.fulfill(json({ ...USER, church: CHURCH }));
+      await route.fulfill(json({ ...activeUser, church: CHURCH }));
       return;
     }
 
@@ -497,23 +622,23 @@ export async function seedSession(context: BrowserContext) {
   ]);
 }
 
-export async function seedLocalAuth(page: Page, token = TOKEN) {
+export async function seedLocalAuth(page: Page, token = TOKEN, user: MockUser = USER) {
   await page.addInitScript(
-    ([tokenValue, user, church]) => {
+    ([tokenValue, userValue, church]) => {
       try {
         if (window.sessionStorage.getItem("__e2e_auth_seeded")) return;
         window.sessionStorage.setItem("__e2e_auth_seeded", "1");
         window.localStorage.setItem("ss_token", tokenValue);
         window.localStorage.setItem(
           "ss_user",
-          JSON.stringify({ ...user, church }),
+          JSON.stringify({ ...userValue, church }),
         );
         window.localStorage.setItem("ss_cache_tenant", church.slug);
       } catch {
         // Storage is best-effort; tests would fail loudly if it is unavailable.
       }
     },
-    [token, USER, CHURCH] as const,
+    [token, user, CHURCH] as const,
   );
 }
 
