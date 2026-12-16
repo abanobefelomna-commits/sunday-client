@@ -14,8 +14,8 @@ test("dashboard values animate via the localized count-up helper", async () => {
   assert.match(ui, /useChristmasModeOptional/);
 });
 
-test("Neo-Brutalism interactions are wired to the shared audio engine", async () => {
-  const [attendance, classes, chrome, sound, neon] = await Promise.all([
+test("Winter Wonderland interactions are wired to the shared audio engine", async () => {
+  const [attendance, classes, chrome, sound, chromeCss] = await Promise.all([
     read("app/attendance/page.tsx"),
     read("app/classes/page.tsx"),
     read("app/components/ChristmasAppChrome.tsx"),
@@ -33,27 +33,26 @@ test("Neo-Brutalism interactions are wired to the shared audio engine", async ()
   assert.match(chrome, /pathname !== "\/assistant"/);
   assert.match(sound, /subscribeBeat/);
   assert.match(sound, /xmas-music-pulse/);
-  assert.match(neon, /@keyframes xmas-music-pulse/);
-  assert.match(neon, /\.xmas-assistant-fab/);
-  assert.match(neon, /prefers-reduced-motion: reduce/);
+  assert.match(chromeCss, /@keyframes xmas-music-pulse/);
+  assert.match(chromeCss, /\.xmas-assistant-fab/);
+  assert.match(chromeCss, /prefers-reduced-motion: reduce/);
 });
 
-test("Christmas theme keeps Neo-Brutalism tokens, 44px targets, and reduced-motion rules", async () => {
-  const [css, neon] = await Promise.all([
+test("Seasonal theme uses Winter Wonderland tokens, removes Brutalism, and preserves reduced-motion rules", async () => {
+  const [css, winterCss, chromeCss] = await Promise.all([
     read("app/globals.css"),
+    read("app/styles/winter-wonderland.css"),
     read("app/components/christmas-neo-brutal.css"),
   ]);
 
-  assert.match(css, /--nb-bd:\s*3px solid #1a0f2e/);
-  assert.match(css, /--nb-sh:\s*6px 6px 0 #1a0f2e/);
-  assert.match(css, /@keyframes xmas-stamp-pop/);
-  assert.match(css, /@keyframes xmas-lock-shake/);
-  assert.match(css, /\[data-season="christmas"\]/);
-  assert.match(css, /width:\s*44px/);
-  assert.match(css, /min-height:\s*44px/);
-  assert.match(css, /prefers-reduced-motion: reduce/);
-  assert.match(neon, /width:\s*44px/);
-  assert.match(neon, /prefers-reduced-motion: reduce/);
+  assert.match(css, /@import "\.\/styles\/winter-wonderland\.css";/);
+  assert.doesNotMatch(winterCss, /--nb-bd:\s*3px solid #1a0f2e/);
+  assert.doesNotMatch(winterCss, /--nb-sh:\s*6px 6px 0 #1a0f2e/);
+  assert.match(winterCss, /--ww-glass:/);
+  assert.match(winterCss, /\[data-winter-phase="coptic_nativity"\]/);
+  assert.match(winterCss, /\[data-winter-phase="extended_winter"\]/);
+  assert.match(winterCss, /prefers-reduced-motion: reduce/);
+  assert.match(chromeCss, /prefers-reduced-motion: reduce/);
 });
 
 test("Christmas login CSS has a valid SVG namespace and scoped pulse", async () => {

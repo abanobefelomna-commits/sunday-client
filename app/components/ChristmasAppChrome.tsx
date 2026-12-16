@@ -1,42 +1,44 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Sparkles } from "lucide-react";
 import { getChristmasAudio } from "../lib/christmas-audio";
 import { useI18n } from "../lib/app-i18n";
+import { useChristmasMode } from "./ChristmasModeProvider";
+import type { SnowIntensity } from "../lib/seasonal-calendar";
 import "./christmas-neo-brutal.css";
 
-const CONFETTI_COLORS = ["#ff3b4e", "#1fbf75", "#ffd23f", "#7cd4ff", "#ff9ec4", "#b9a2ff"];
-const CURTAIN_COLORS = ["#ff3b4e", "#1fbf75", "#ffd23f", "#7cd4ff", "#ff9ec4"];
-
-function daysUntilCopticChristmas(): number {
-  const now = new Date();
-  const target = new Date(now.getFullYear(), 0, 7);
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  if (today > target) {
-    target.setFullYear(target.getFullYear() + 1);
-  }
-  return Math.max(0, Math.ceil((target.getTime() - today.getTime()) / 86_400_000));
-}
-
 /**
- * Lightweight festive snow layer. One canvas only, capped particle count,
- * paused while the tab is hidden, and completely disabled for reduced motion.
+ * Lightweight multi-layer winter snowfall. One canvas only, capped particle
+ * count based on phase intensity, paused while the tab is hidden, and
+ * completely disabled for prefers-reduced-motion.
  */
-function SnowLayer() {
+function SnowLayer({ intensity }: { intensity: SnowIntensity }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
+    if (intensity === "none") return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
     if (reduce.matches) return;
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext("2d");
     if (!canvas || !ctx) return;
 
-    type Flake = { x: number; y: number; r: number; vy: number; drift: number; phase: number; color: string };
-    const colors = ["#ffffff", "#ffd23f", "#ff9ec4", "#7cd4ff", "#8ff0bd"];
+    type Flake = {
+      x: number;
+      y: number;
+      r: number;
+      vy: number;
+      drift: number;
+      phase: number;
+      alpha: number;
+      color: string;
+    };
+    const colors = ["#ffffff", "#e7f1ff", "#cfe3fc", "#ffffff"];
+    const densityFactor =
+      intensity === "normal" ? 1 : intensity === "gentle" ? 0.72 : 0.48;
     let flakes: Flake[] = [];
     let width = 0;
     let height = 0;
@@ -52,30 +54,35 @@ function SnowLayer() {
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const count = Math.min(54, Math.max(22, Math.floor(width / 26)));
-      flakes = Array.from({ length: count }, (_, i) => ({
-        x: Math.random() * width,
-        y: Math.random() * height,
-        r: 1.6 + Math.random() * 2.8,
-        vy: 0.35 + Math.random() * 0.75,
-        drift: 0.4 + Math.random() * 0.9,
-        phase: Math.random() * Math.PI * 2,
-        color: colors[i % colors.length],
-      }));
+      const baseCount = Math.min(48, Math.max(18, Math.floor(width / 28)));
+      const count = Math.max(12, Math.round(baseCount * densityFactor));
+      flakes = Array.from({ length: count }, (_, i) => {
+        const foreground = i % 3 === 0;
+        return {
+          x: Math.random() * width,
+          y: Math.random() * height,
+          r: foreground ? 2.1 + Math.random() * 1.9 : 1.0 + Math.random() * 1.3,
+          vy: foreground ? 0.42 + Math.random() * 0.55 : 0.22 + Math.random() * 0.35,
+          drift: foreground ? 0.55 + Math.random() * 0.65 : 0.25 + Math.random() * 0.45,
+          phase: Math.random() * Math.PI * 2,
+          alpha: foreground ? 0.78 : 0.45,
+          color: colors[i % colors.length],
+        };
+      });
     };
 
-    const draw = (time: number) => {
+    const draw = () => {
       if (!running) return;
       ctx.clearRect(0, 0, width, height);
       for (const flake of flakes) {
         flake.y += flake.vy;
-        flake.phase += 0.012;
+        flake.phase += 0.01;
         if (flake.y > height + 6) {
           flake.y = -6;
           flake.x = Math.random() * width;
         }
-        const x = flake.x + Math.sin(flake.phase) * flake.drift * 6;
-        ctx.globalAlpha = 0.65;
+        const x = flake.x + Math.sin(flake.phase) * flake.drift * 7;
+        ctx.globalAlpha = flake.alpha;
         ctx.fillStyle = flake.color;
         ctx.beginPath();
         ctx.arc(x, flake.y, flake.r, 0, Math.PI * 2);
@@ -122,121 +129,181 @@ function SnowLayer() {
       document.removeEventListener("visibilitychange", onVisibility);
       reduce.removeEventListener?.("change", onMotionChange);
     };
-  }, []);
+  }, [intensity]);
 
-  return <canvas ref={canvasRef} className="xmas-snow-canvas" data-xmas-snow="true" aria-hidden="true" />;
+  if (intensity === "none") return null;
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="xmas-snow-canvas"
+      data-xmas-snow="true"
+      data-snow-intensity={intensity}
+      aria-hidden="true"
+    />
+  );
+}
+
+function WinterScenery() {
+  const { features } = useChristmasMode();
+  if (!features.isActive) return null;
+
+  return (
+    <div
+      className="ww-scenery"
+      data-winter-scenery={features.phase}
+      aria-hidden="true"
+    >
+      {/* Phase A only: Smoothly gliding Santa sleigh silhouette */}
+      {features.showSanta ? (
+        <div className="ww-sleigh" data-winter-santa="true">
+          <svg viewBox="0 0 260 72" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path
+              d="M16 54c18 6 42 5 64-2M18 48h46c4 0 8-4 10-9l4-11H38l-6 12c-2 5-8 8-14 8z"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="48" cy="21" r="5" fill="currentColor" />
+            <path
+              d="M42 28c3-4 9-4 13 0M78 36c28-2 66-5 92-12"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeDasharray="3 3"
+              opacity="0.7"
+            />
+            <path
+              d="M168 35c5-6 14-8 20-3l6-7m-4 9l8-4m-18 14l-5 12m14-11l4 11m12-18c6-5 15-7 21-2l5-7m-3 9l8-3m-17 13l-5 12m13-11l4 11"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Phase B only: Star of Bethlehem + Coptic Nativity & snowy church */}
+      {features.showStarOfBethlehem ? (
+        <div className="ww-bethlehem-star" data-winter-star="true">
+          <svg viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <circle cx="60" cy="60" r="26" fill="url(#wwStarGlow)" />
+            <path
+              d="M60 10L66 52L108 60L66 68L60 110L54 68L12 60L54 52Z"
+              fill="#f8e3a3"
+            />
+            <defs>
+              <radialGradient id="wwStarGlow" cx="0.5" cy="0.5" r="0.5">
+                <stop offset="0%" stopColor="#fde68a" stopOpacity="0.85" />
+                <stop offset="100%" stopColor="#fde68a" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+          </svg>
+        </div>
+      ) : null}
+
+      {features.showNativity ? (
+        <div className="ww-nativity-scene" data-winter-nativity="true">
+          <svg viewBox="0 0 360 110" fill="none" xmlns="http://www.w3.org/2000/svg">
+            {/* Snowy Coptic church domes & crosses silhouette */}
+            <path
+              d="M22 108V68c0-10 14-18 22-18s22 8 22 18v40H22z"
+              fill="currentColor"
+              opacity="0.14"
+            />
+            <path
+              d="M44 36v14M39 41h10"
+              stroke="#d4a24c"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+            {/* Manger & Nativity silhouette */}
+            <path
+              d="M205 108L248 54L304 54L344 108H205Z"
+              fill="currentColor"
+              opacity="0.16"
+            />
+            <path
+              d="M244 54L276 34L308 54"
+              stroke="#d4a24c"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <circle cx="276" cy="78" r="10" fill="#f3d285" opacity="0.45" />
+            <path
+              d="M268 88c4-5 12-5 16 0"
+              stroke="#d4a24c"
+              strokeWidth="2"
+              strokeLinecap="round"
+            />
+          </svg>
+        </div>
+      ) : null}
+
+      {/* Phases A, B, C: Subtle snow-covered pine trees */}
+      {features.showWinterTrees ? (
+        <div className="ww-trees" data-winter-trees="true">
+          <svg
+            className="ww-tree ww-tree--left"
+            viewBox="0 0 120 140"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="M60 12L28 56H44L20 94H42L14 130H106L78 94H100L76 56H92L60 12Z"
+              fill="currentColor"
+              opacity="0.12"
+            />
+            <path
+              d="M60 12L44 34C50 38 70 38 76 34L60 12Z"
+              fill="#ffffff"
+              opacity="0.72"
+            />
+          </svg>
+          <svg
+            className="ww-tree ww-tree--right"
+            viewBox="0 0 120 140"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <path
+              d="M60 18L30 60H46L22 96H44L18 130H102L76 96H98L74 60H90L60 18Z"
+              fill="currentColor"
+              opacity="0.1"
+            />
+            <path
+              d="M60 18L46 38C52 42 68 42 74 38L60 18Z"
+              fill="#ffffff"
+              opacity="0.68"
+            />
+          </svg>
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 export function ChristmasAppChrome() {
-  const { locale, t } = useI18n();
+  const { t } = useI18n();
+  const { features } = useChristmasMode();
   const pathname = usePathname();
   const showAssistantFab =
     pathname !== "/assistant" && !pathname.startsWith("/assistant/");
-  const fxRef = useRef<HTMLDivElement | null>(null);
-  const [showCurtain, setShowCurtain] = useState(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      return window.sessionStorage.getItem("ss_christmas_curtain") === "1";
-    } catch {
-      return false;
-    }
-  });
-
-  const daysLeft = useMemo(() => daysUntilCopticChristmas(), []);
 
   useEffect(() => {
-    if (!showCurtain) return;
-    try {
-      window.sessionStorage.removeItem("ss_christmas_curtain");
-    } catch {
-      // ignore storage errors
-    }
-    const timer = window.setTimeout(() => setShowCurtain(false), 1700);
-    return () => window.clearTimeout(timer);
-  }, [showCurtain]);
-
-  useEffect(() => {
+    if (!features.isActive) return;
     const engine = getChristmasAudio();
     engine.start();
+  }, [features.isActive]);
 
-    const unsubBeat = engine.subscribeBeat(() => {
-      const logo = document.querySelector(".lg2");
-      if (!logo) return;
-      logo.classList.remove("xmas-beat-bump");
-      void (logo as HTMLElement).offsetWidth;
-      logo.classList.add("xmas-beat-bump");
-    });
-
-    const burst = (x: number, y: number, count = 18) => {
-      const layer = fxRef.current;
-      if (!layer) return;
-      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-      for (let i = 0; i < count; i++) {
-        const dot = document.createElement("i");
-        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-        const dist = 42 + Math.random() * 88;
-        dot.style.setProperty("--x", `${x}px`);
-        dot.style.setProperty("--y", `${y}px`);
-        dot.style.setProperty("--dx", `${Math.cos(angle) * dist}px`);
-        dot.style.setProperty("--dy", `${Math.sin(angle) * dist - 20}px`);
-        dot.style.setProperty("--rot", `${Math.round((Math.random() - 0.5) * 420)}deg`);
-        dot.style.setProperty("--bg", CONFETTI_COLORS[i % CONFETTI_COLORS.length]);
-        dot.style.setProperty("--t", `${0.65 + Math.random() * 0.35}s`);
-        layer.appendChild(dot);
-        window.setTimeout(() => dot.remove(), 1100);
-      }
-    };
-
-    const onClick = (event: MouseEvent) => {
-      const target = event.target as HTMLElement | null;
-      if (!target) return;
-      const celebratory = target.closest(
-        ".lg2, .btn:not(.ghost), .kpi, [data-xmas-burst='true']",
-      );
-      if (!celebratory) return;
-      const rect = celebratory.getBoundingClientRect();
-      const x = event.clientX || rect.left + rect.width / 2;
-      const y = event.clientY || rect.top + rect.height / 2;
-      burst(x, y, celebratory.classList.contains("lg2") ? 28 : 16);
-      engine.playSfx(celebratory.classList.contains("btn") ? "success" : "pop");
-    };
-
-    document.addEventListener("click", onClick);
-    return () => {
-      unsubBeat();
-      document.removeEventListener("click", onClick);
-    };
-  }, []);
-
-  const tickerItems = useMemo(() => {
-    if (locale === "en") {
-      return [
-        "✦ Merry Christmas!",
-        `🎄 ${daysLeft} days until Christmas`,
-        "★ Sunday School Ministry",
-        "✦ Peace & Joy to all classes",
-      ];
-    }
-    return [
-      "✦ كل سنة وأنتم طيبون",
-      `🎄 باقي ${daysLeft} يوم على عيد الميلاد المجيد`,
-      "★ خدمة مدارس الأحد",
-      "✦ فرح وسلام لكل الفصول والخدام",
-    ];
-  }, [daysLeft, locale]);
+  if (!features.isActive) return null;
 
   return (
     <>
-      <SnowLayer />
-      <div className="xmas-garland" aria-hidden="true" />
-      <div className="xmas-ticker" aria-hidden="true">
-        <div className="xmas-ticker-track">
-          {[...tickerItems, ...tickerItems].map((item, idx) => (
-            <span key={idx}>{item}</span>
-          ))}
-        </div>
-      </div>
-      <div ref={fxRef} className="xmas-app-fx" aria-hidden="true" />
+      <SnowLayer intensity={features.snowIntensity} />
+      <WinterScenery />
       {showAssistantFab ? (
         <Link
           href="/assistant"
@@ -244,24 +311,8 @@ export function ChristmasAppChrome() {
           aria-label={t("nav.assistant")}
           title={t("nav.assistant")}
         >
-          <Sparkles size={24} aria-hidden="true" />
+          <Sparkles size={22} aria-hidden="true" />
         </Link>
-      ) : null}
-      {showCurtain ? (
-        <div className="xmas-curtain" aria-hidden="true">
-          {CURTAIN_COLORS.map((bg, index) => (
-            <i
-              key={index}
-              style={
-                {
-                  "--bg": bg,
-                  "--k": index,
-                } as React.CSSProperties
-              }
-            />
-          ))}
-          <b>{locale === "en" ? "Welcome!" : "أهلاً بك!"}</b>
-        </div>
       ) : null}
     </>
   );

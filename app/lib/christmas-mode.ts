@@ -1,17 +1,17 @@
+import type { WinterSeasonPhase } from "./seasonal-calendar";
+
 export function applyChristmasMode(
   enabled: boolean,
   root: Pick<HTMLElement, "setAttribute" | "removeAttribute">,
+  phase: WinterSeasonPhase = "christmas_wonderland",
 ): void {
-  if (enabled) {
+  if (enabled && phase !== "default") {
     root.setAttribute("data-christmas", "true");
-<<<<<<< HEAD
-    root.setAttribute("data-season", "christmas");
+    root.setAttribute("data-season", phase);
+    root.setAttribute("data-winter-phase", phase);
   } else {
     root.removeAttribute("data-christmas");
     root.removeAttribute("data-season");
-=======
-  } else {
-    root.removeAttribute("data-christmas");
->>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
+    root.removeAttribute("data-winter-phase");
   }
 }

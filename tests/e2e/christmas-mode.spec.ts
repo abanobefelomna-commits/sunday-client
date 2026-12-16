@@ -32,24 +32,14 @@ test.describe("Christmas mode", () => {
     await toggle.click();
     await expect(page.locator("html")).toHaveAttribute("data-christmas", "true");
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
-<<<<<<< HEAD
     await expect(page.locator("[data-christmas-login]")).toBeVisible();
     await expect(page.locator(".auth-page")).toHaveCount(0);
-=======
-    const christmasBackground = await page.locator(".auth-page").evaluate(
-      (element) => getComputedStyle(element).backgroundImage,
-    );
-    expect(christmasBackground).not.toBe(originalBackground);
->>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
 
     await toggle.click();
     await expect(page.locator("html")).not.toHaveAttribute("data-christmas");
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
-<<<<<<< HEAD
     await expect(page.locator("[data-christmas-login]")).toHaveCount(0);
     await expect(page.locator(".auth-page")).toBeVisible();
-=======
->>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
     const restoredBackground = await page.locator(".auth-page").evaluate(
       (element) => getComputedStyle(element).backgroundImage,
     );
@@ -57,7 +47,6 @@ test.describe("Christmas mode", () => {
 
     await toggle.click();
     await expect(page.locator("html")).toHaveAttribute("data-christmas", "true");
-<<<<<<< HEAD
     await expect(page.locator("[data-christmas-login]")).toBeVisible();
     await page.locator('[data-christmas-login] a[href="/"]').first().click();
     await expect(page).toHaveURL(/\/$/);
@@ -65,15 +54,6 @@ test.describe("Christmas mode", () => {
     await expect(page.locator("html")).toHaveAttribute("data-christmas", "true");
 
     await page.locator('.ps-publicSite a[href="/churches"]').first().click();
-=======
-    await page.locator('a[href="/register"]').first().click();
-    await expect(page).toHaveURL(/\/register(?:\?.*)?$/);
-    const registrationPage = page.locator(".auth-page").first();
-    await expect(registrationPage).toBeVisible();
-    await expect(page.locator("html")).toHaveAttribute("data-christmas", "true");
-
-    await registrationPage.locator('a[href="/churches"]').first().click();
->>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
     await expect(page).toHaveURL(/\/churches$/);
     await expect(page.locator(".pf-flowSite")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-christmas", "true");
@@ -157,10 +137,7 @@ test.describe("Christmas mode", () => {
       const toggle = page.locator(".christmas-mode-toggle--login");
       await toggle.click();
       await expect(page.locator("html")).toHaveAttribute("data-christmas", "true");
-<<<<<<< HEAD
       await expect(page.locator("[data-christmas-login]")).toBeVisible();
-=======
->>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
       let dimensions = await page.evaluate(() => ({
         viewport: window.innerWidth,
         document: document.documentElement.scrollWidth,
@@ -169,10 +146,7 @@ test.describe("Christmas mode", () => {
 
       await toggle.click();
       await expect(page.locator("html")).not.toHaveAttribute("data-christmas");
-<<<<<<< HEAD
       await expect(page.locator(".auth-page")).toBeVisible();
-=======
->>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
       dimensions = await page.evaluate(() => ({
         viewport: window.innerWidth,
         document: document.documentElement.scrollWidth,

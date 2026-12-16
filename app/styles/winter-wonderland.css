@@ -1,0 +1,601 @@
+/* ============================================================================
+   Sunday for Coptic Orthodox Churches — Winter Wonderland Seasonal System
+   Premium Winter Wonderland + Frosted Glassmorphism + Luxury Editorial Design
+   Scoped strictly to html[data-christmas="true"] so the default theme is
+   completely untouched when inactive.
+   ============================================================================ */
+
+html[data-christmas="true"] {
+  color-scheme: light;
+
+  /* Core Winter Wonderland Palette: White, Icy Blue, Midnight Blue, Warm Gold */
+  --ww-midnight: #0b1630;
+  --ww-navy: #12264d;
+  --ww-navy-soft: #1b3668;
+  --ww-ice-50: #f4f8ff;
+  --ww-ice-100: #e7f1ff;
+  --ww-ice-200: #cfe3fc;
+  --ww-ice-300: #a8ccf7;
+  --ww-gold: #c89436;
+  --ww-gold-bright: #e7c272;
+  --ww-gold-soft: #fbf1d8;
+  --ww-crimson: #9b1c26;
+  --ww-crimson-deep: #7b131d;
+  --ww-crimson-soft: #fdecee;
+
+  /* Frosted Glass Surfaces & Refined Borders */
+  --ww-glass: rgba(255, 255, 255, 0.82);
+  --ww-glass-strong: rgba(255, 255, 255, 0.92);
+  --ww-glass-tint: rgba(240, 247, 255, 0.78);
+  --ww-glass-dark: rgba(11, 22, 48, 0.82);
+  --ww-border: rgba(160, 200, 245, 0.55);
+  --ww-border-strong: rgba(120, 172, 232, 0.72);
+  --ww-border-gold: rgba(200, 148, 54, 0.42);
+  --ww-shadow-sm: 0 2px 10px -3px rgba(11, 22, 48, 0.1), 0 1px 3px rgba(11, 22, 48, 0.05);
+  --ww-shadow-md: 0 14px 36px -14px rgba(11, 22, 48, 0.18), 0 4px 12px -4px rgba(11, 22, 48, 0.08);
+  --ww-shadow-lg: 0 24px 60px -18px rgba(11, 22, 48, 0.28), 0 8px 20px -8px rgba(11, 22, 48, 0.12);
+  --ww-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Map application design tokens */
+  --bg: #eaf2fd;
+  --ink: #0f1f3d;
+  --mute: #4a5d80;
+  --line: rgba(154, 194, 240, 0.52);
+  --card: rgba(255, 255, 255, 0.84);
+  --paper: rgba(255, 255, 255, 0.92);
+  --pri: #9b1c26;
+  --pri-hover: #7b131d;
+  --accent: #c89436;
+  --accent-soft: #fbf1d8;
+  --on: #ffffff;
+
+  --ok: #157f65;
+  --ok-soft: #dcf5ed;
+  --warn: #b57b14;
+  --warn-soft: #fdf2d6;
+  --danger: #b4232c;
+  --danger-soft: #fde8ea;
+  --bad: #b4232c;
+  --bad-soft: #fde8ea;
+  --violet: #43579e;
+  --violet-soft: #e6ecfb;
+
+  --shadow-sm: var(--ww-shadow-sm);
+  --shadow-md: var(--ww-shadow-md);
+}
+
+/* Phase B: Coptic Orthodox Nativity (Jan 2 – Jan 7) — Bethlehem gold & midnight reverence */
+html[data-christmas="true"][data-winter-phase="coptic_nativity"] {
+  --pri: #17366d;
+  --pri-hover: #0f254d;
+  --accent: #d4a24c;
+  --accent-soft: #fcf3dc;
+  --ww-border-gold: rgba(212, 162, 76, 0.56);
+}
+
+/* Phase C: Extended Winter (Jan 8 – Jan 28) — Serene icy blue & frost white, minimal festive accents */
+html[data-christmas="true"][data-winter-phase="extended_winter"] {
+  --pri: #2457a8;
+  --pri-hover: #193f7d;
+  --accent: #5d8fd9;
+  --accent-soft: #e6f0ff;
+  --ww-border-gold: rgba(145, 189, 238, 0.55);
+}
+
+/* ============================================================================
+   Global Backdrop & Ambient Lighting
+   ============================================================================ */
+html[data-christmas="true"] body,
+html[data-christmas="true"] body.in-app {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(75% 42% at 50% -6%, rgba(11, 22, 48, 0.24), transparent 70%),
+    radial-gradient(48% 36% at 88% 8%, rgba(168, 204, 247, 0.52), transparent 68%),
+    radial-gradient(42% 32% at 10% 24%, rgba(200, 148, 54, 0.12), transparent 65%),
+    linear-gradient(180deg, #dce9fb 0%, #eef5ff 36%, #f5f9ff 100%);
+  background-attachment: fixed;
+  color: var(--ink);
+}
+
+html[data-christmas="true"][data-winter-phase="coptic_nativity"] body,
+html[data-christmas="true"][data-winter-phase="coptic_nativity"] body.in-app {
+  background-image:
+    radial-gradient(65% 40% at 72% -4%, rgba(212, 162, 76, 0.22), transparent 65%),
+    radial-gradient(70% 44% at 24% -6%, rgba(11, 22, 48, 0.26), transparent 70%),
+    linear-gradient(180deg, #dae6fa 0%, #ecf3fe 42%, #f6f9ff 100%);
+}
+
+html[data-christmas="true"][data-winter-phase="extended_winter"] body,
+html[data-christmas="true"][data-winter-phase="extended_winter"] body.in-app {
+  background-image:
+    radial-gradient(65% 38% at 50% -6%, rgba(36, 87, 168, 0.16), transparent 70%),
+    radial-gradient(50% 34% at 85% 12%, rgba(186, 218, 255, 0.5), transparent 68%),
+    linear-gradient(180deg, #e1edfc 0%, #eff5ff 44%, #f7faff 100%);
+}
+
+/* ============================================================================
+   Top Header Bar & Brand
+   ============================================================================ */
+html[data-christmas="true"] .ab {
+  background: rgba(255, 255, 255, 0.78);
+  border-bottom: 1px solid var(--ww-border);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  box-shadow: 0 4px 20px -8px rgba(11, 22, 48, 0.12);
+}
+
+html[data-christmas="true"] .lg2 {
+  background: linear-gradient(145deg, var(--ww-navy), var(--ww-midnight));
+  color: var(--ww-gold-bright);
+  border: 1px solid rgba(231, 194, 114, 0.45);
+  border-radius: 13px;
+  box-shadow: var(--ww-shadow-sm);
+  transform: none;
+  transition: transform 0.2s var(--ww-ease), box-shadow 0.2s var(--ww-ease);
+}
+
+html[data-christmas="true"] .lg2:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--ww-shadow-md);
+}
+
+html[data-christmas="true"] .ib,
+html[data-christmas="true"] .av {
+  background: var(--ww-glass-strong);
+  color: var(--ink);
+  border: 1px solid var(--ww-border);
+  border-radius: 12px;
+  box-shadow: var(--ww-shadow-sm);
+  transition: transform 0.18s var(--ww-ease), box-shadow 0.18s var(--ww-ease), background-color 0.18s var(--ww-ease), border-color 0.18s var(--ww-ease);
+}
+
+html[data-christmas="true"] .av {
+  border-radius: 999px;
+  background: linear-gradient(145deg, var(--ww-navy-soft), var(--ww-midnight));
+  color: #ffffff;
+  border-color: rgba(231, 194, 114, 0.55);
+}
+
+html[data-christmas="true"] .ib:hover {
+  background: #ffffff;
+  border-color: var(--ww-border-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--ww-shadow-md);
+}
+
+html[data-christmas="true"] .ib:active,
+html[data-christmas="true"] .av:active {
+  transform: translateY(0);
+}
+
+/* ============================================================================
+   Sidebar & Mobile Bottom Navigation
+   ============================================================================ */
+html[data-christmas="true"] .tb2 {
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid var(--ww-border);
+  border-radius: 22px;
+  box-shadow: var(--ww-shadow-md);
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+}
+
+html[data-christmas="true"] .sidebar-brand {
+  color: var(--ink);
+  border-bottom: 1px solid var(--ww-border);
+}
+
+html[data-christmas="true"] .sidebar-brand-mark {
+  background: linear-gradient(145deg, var(--ww-navy), var(--ww-midnight));
+  color: var(--ww-gold-bright);
+  border: 1px solid rgba(231, 194, 114, 0.5);
+  box-shadow: var(--ww-shadow-sm);
+}
+
+html[data-christmas="true"] .tb2 a,
+html[data-christmas="true"] .nav-more {
+  border: 1px solid transparent;
+  border-radius: 14px;
+  color: var(--mute);
+  font-weight: 600;
+  transition: background-color 0.18s var(--ww-ease), color 0.18s var(--ww-ease), border-color 0.18s var(--ww-ease), box-shadow 0.18s var(--ww-ease);
+}
+
+html[data-christmas="true"] .tb2 a:hover,
+html[data-christmas="true"] .nav-more:hover {
+  background: rgba(231, 241, 255, 0.85);
+  border-color: var(--ww-border);
+  color: var(--ink);
+  transform: none;
+  box-shadow: none;
+}
+
+html[data-christmas="true"] .tb2 a.on {
+  background: linear-gradient(135deg, var(--pri), var(--pri-hover));
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.25);
+  box-shadow: 0 8px 20px -8px rgba(15, 31, 61, 0.35);
+  transform: none;
+}
+
+html[data-christmas="true"][data-winter-phase="christmas_wonderland"] .tb2 a.on {
+  background: linear-gradient(135deg, #9b1c26, #7b131d);
+}
+
+html[data-christmas="true"] .tb2 a.on svg {
+  color: #ffffff;
+}
+
+html[data-christmas="true"] .nav-active-indicator {
+  background: transparent;
+}
+
+html[data-christmas="true"] .more-sheet {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid var(--ww-border-strong);
+  border-radius: 22px;
+  box-shadow: var(--ww-shadow-lg);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+html[data-christmas="true"] .christmas-mode-toggle--sidebar {
+  border: 1px solid var(--ww-border-gold);
+  border-radius: 14px;
+  background: linear-gradient(135deg, var(--ww-navy), var(--ww-navy-soft));
+  color: #ffffff;
+  box-shadow: var(--ww-shadow-sm);
+  transition: transform 0.18s var(--ww-ease), box-shadow 0.18s var(--ww-ease);
+}
+
+html[data-christmas="true"] .christmas-mode-toggle--sidebar:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--ww-shadow-md);
+  border-color: var(--ww-gold-bright);
+}
+
+html[data-christmas="true"] .christmas-mode-toggle--sidebar:active {
+  transform: translateY(0);
+}
+
+html[data-christmas="true"] .christmas-mode-toggle--sidebar .christmas-mode-book {
+  color: var(--ww-gold-bright);
+}
+
+/* ============================================================================
+   Headings, Eyebrows & Hero Cards
+   ============================================================================ */
+html[data-christmas="true"] .page-head h1 {
+  color: var(--ww-midnight);
+  letter-spacing: -0.015em;
+}
+
+html[data-christmas="true"] .page-head p {
+  color: var(--mute);
+}
+
+html[data-christmas="true"] .eyebrow {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(231, 241, 255, 0.85));
+  color: var(--pri);
+  border: 1px solid var(--ww-border-gold);
+  box-shadow: var(--ww-shadow-sm);
+}
+
+html[data-christmas="true"] .hero-inner-card,
+html[data-christmas="true"] .church-identity-card {
+  background: linear-gradient(135deg, rgba(11, 22, 48, 0.92), rgba(24, 52, 104, 0.88));
+  color: #ffffff;
+  border: 1px solid rgba(168, 204, 247, 0.35);
+  border-radius: 22px;
+  box-shadow: var(--ww-shadow-md);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+html[data-christmas="true"] .hero-inner-card h2,
+html[data-christmas="true"] .hero-inner-card p,
+html[data-christmas="true"] .church-identity-card strong,
+html[data-christmas="true"] .church-identity-card small {
+  color: #ffffff;
+}
+
+/* ============================================================================
+   Consistent Premium Button Design System
+   Preserves Sunday's recognizable pill geometry, spacing & sizes while
+   removing Brutalist borders and hard shadows.
+   ============================================================================ */
+html[data-christmas="true"] .btn,
+html[data-christmas="true"] button.btn,
+html[data-christmas="true"] a.btn {
+  border-radius: 999px;
+  border: 1px solid var(--ww-border-strong);
+  background: var(--ww-glass-strong);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: var(--ww-shadow-sm);
+  transition: transform 0.18s var(--ww-ease), box-shadow 0.18s var(--ww-ease), background-color 0.18s var(--ww-ease), border-color 0.18s var(--ww-ease), opacity 0.18s var(--ww-ease);
+}
+
+html[data-christmas="true"] .btn:hover:not(:disabled),
+html[data-christmas="true"] button.btn:hover:not(:disabled),
+html[data-christmas="true"] a.btn:hover {
+  background: #ffffff;
+  border-color: var(--ww-navy-soft);
+  transform: translateY(-1px);
+  box-shadow: var(--ww-shadow-md);
+}
+
+html[data-christmas="true"] .btn:active:not(:disabled),
+html[data-christmas="true"] button.btn:active:not(:disabled),
+html[data-christmas="true"] a.btn:active {
+  transform: translateY(0);
+  box-shadow: var(--ww-shadow-sm);
+}
+
+html[data-christmas="true"] .btn.pri,
+html[data-christmas="true"] button.btn.pri,
+html[data-christmas="true"] a.btn.pri {
+  background: linear-gradient(135deg, var(--pri), var(--pri-hover));
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 8px 22px -8px rgba(15, 31, 61, 0.36);
+}
+
+html[data-christmas="true"] .btn.pri:hover:not(:disabled),
+html[data-christmas="true"] button.btn.pri:hover:not(:disabled),
+html[data-christmas="true"] a.btn.pri:hover {
+  background: linear-gradient(135deg, var(--pri-hover), var(--ww-midnight));
+  border-color: rgba(231, 194, 114, 0.45);
+  box-shadow: 0 12px 26px -8px rgba(15, 31, 61, 0.44);
+}
+
+html[data-christmas="true"] .btn.ghost,
+html[data-christmas="true"] button.btn.ghost,
+html[data-christmas="true"] a.btn.ghost {
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ink);
+  border-color: var(--ww-border);
+  backdrop-filter: blur(10px);
+}
+
+html[data-christmas="true"] .btn.ghost:hover:not(:disabled),
+html[data-christmas="true"] button.btn.ghost:hover:not(:disabled),
+html[data-christmas="true"] a.btn.ghost:hover {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: var(--ww-border-strong);
+}
+
+html[data-christmas="true"] .btn.danger,
+html[data-christmas="true"] button.btn.danger {
+  background: linear-gradient(135deg, #b4232c, #8c1720);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+html[data-christmas="true"] .btn:disabled,
+html[data-christmas="true"] button.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
+/* ============================================================================
+   Cards, StatCards (KPIs), Surfaces & Badges
+   ============================================================================ */
+html[data-christmas="true"] .surface,
+html[data-christmas="true"] .card,
+html[data-christmas="true"] .kpi,
+html[data-christmas="true"] .class-card,
+html[data-christmas="true"] .class-card-locked {
+  background: var(--ww-glass);
+  border: 1px solid var(--ww-border);
+  border-radius: 20px;
+  box-shadow: var(--ww-shadow-sm);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  transition: transform 0.2s var(--ww-ease), box-shadow 0.2s var(--ww-ease), border-color 0.2s var(--ww-ease);
+}
+
+html[data-christmas="true"] .kpi:hover,
+html[data-christmas="true"] .class-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--ww-border-strong);
+  box-shadow: var(--ww-shadow-md);
+}
+
+html[data-christmas="true"] .kpi-icon {
+  background: linear-gradient(135deg, var(--ww-ice-100), #ffffff);
+  color: var(--ww-navy);
+  border: 1px solid var(--ww-border);
+  border-radius: 12px;
+}
+
+html[data-christmas="true"] .kpi strong {
+  color: var(--ww-midnight);
+}
+
+html[data-christmas="true"] .badge {
+  background: var(--ww-ice-100);
+  color: var(--ww-navy);
+  border: 1px solid var(--ww-border);
+  font-weight: 600;
+}
+
+html[data-christmas="true"] .badge.ok {
+  background: var(--ok-soft);
+  color: var(--ok);
+  border-color: rgba(21, 127, 101, 0.28);
+}
+
+html[data-christmas="true"] .badge.warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: rgba(181, 123, 20, 0.3);
+}
+
+html[data-christmas="true"] .badge.bad,
+html[data-christmas="true"] .badge.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: rgba(180, 35, 44, 0.28);
+}
+
+/* ============================================================================
+   Forms, Inputs, Selects & Floating Labels
+   ============================================================================ */
+html[data-christmas="true"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+html[data-christmas="true"] select,
+html[data-christmas="true"] textarea,
+html[data-christmas="true"] .floating-input {
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--ink);
+  border: 1px solid var(--ww-border-strong);
+  border-radius: 14px;
+  box-shadow: inset 0 1px 2px rgba(11, 22, 48, 0.04);
+  transition: border-color 0.18s var(--ww-ease), box-shadow 0.18s var(--ww-ease), background-color 0.18s var(--ww-ease);
+}
+
+html[data-christmas="true"] input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
+html[data-christmas="true"] select:focus,
+html[data-christmas="true"] textarea:focus,
+html[data-christmas="true"] .floating-input:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: var(--ww-navy-soft);
+  box-shadow: 0 0 0 3px rgba(168, 204, 247, 0.45);
+}
+
+/* ============================================================================
+   Tables
+   ============================================================================ */
+html[data-christmas="true"] .table-wrap {
+  background: var(--ww-glass);
+  border: 1px solid var(--ww-border);
+  border-radius: 20px;
+  box-shadow: var(--ww-shadow-sm);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+html[data-christmas="true"] table thead th {
+  background: rgba(231, 241, 255, 0.72);
+  color: var(--ww-navy);
+  border-bottom: 1px solid var(--ww-border);
+}
+
+html[data-christmas="true"] table tbody td {
+  border-bottom: 1px solid rgba(160, 200, 245, 0.32);
+}
+
+html[data-christmas="true"] table tbody tr:hover {
+  background: rgba(231, 241, 255, 0.42);
+}
+
+/* ============================================================================
+   Modals, Dialogs, Dropdowns, Command Palette & Toasts
+   ============================================================================ */
+html[data-christmas="true"] .modal-backdrop,
+html[data-christmas="true"] .cmdk-backdrop {
+  background: rgba(11, 22, 48, 0.56);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+html[data-christmas="true"] .modal,
+html[data-christmas="true"] [role="dialog"],
+html[data-christmas="true"] .cmdk,
+html[data-christmas="true"] .menu-pop,
+html[data-christmas="true"] .notif-pop {
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--ink);
+  border: 1px solid var(--ww-border-strong);
+  border-radius: 22px;
+  box-shadow: var(--ww-shadow-lg);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+}
+
+html[data-christmas="true"] [data-sonner-toast] {
+  background: rgba(255, 255, 255, 0.94) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--ww-border-strong) !important;
+  border-radius: 16px !important;
+  box-shadow: var(--ww-shadow-md) !important;
+  backdrop-filter: blur(16px);
+}
+
+/* ============================================================================
+   Empty States & Loading Skeletons
+   ============================================================================ */
+html[data-christmas="true"] .empty {
+  background: var(--ww-glass);
+  border: 1px dashed var(--ww-border-strong);
+  border-radius: 20px;
+  color: var(--mute);
+}
+
+html[data-christmas="true"] .skeleton,
+html[data-christmas="true"] .sk {
+  background: linear-gradient(90deg, rgba(215, 232, 252, 0.55) 25%, rgba(255, 255, 255, 0.85) 50%, rgba(215, 232, 252, 0.55) 75%);
+  background-size: 200% 100%;
+}
+
+/* ============================================================================
+   Seasonal Sub-modules (Analytics, Follow-ups, Activities, Games)
+   Neutralize legacy Brutalist borders & hard offset shadows when active.
+   ============================================================================ */
+html[data-christmas="true"] .xmas-an-card,
+html[data-christmas="true"] .xmas-an-hero,
+html[data-christmas="true"] .xmas-an-pill,
+html[data-christmas="true"] .xmas-fu-col,
+html[data-christmas="true"] .xmas-fu-card,
+html[data-christmas="true"] .act-card,
+html[data-christmas="true"] .gc-panel,
+html[data-christmas="true"] .games-card,
+html[data-christmas="true"] .games-stage,
+html[data-christmas="true"] .games-memory-card {
+  border: 1px solid var(--ww-border) !important;
+  box-shadow: var(--ww-shadow-sm) !important;
+  background: var(--ww-glass) !important;
+  color: var(--ink) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+html[data-christmas="true"] .xmas-an-bar,
+html[data-christmas="true"] .xmas-fu-btn,
+html[data-christmas="true"] .games-btn,
+html[data-christmas="true"] .gc-btn {
+  border: 1px solid var(--ww-border-strong) !important;
+  box-shadow: var(--ww-shadow-sm) !important;
+  border-radius: 999px !important;
+  transition: transform 0.18s var(--ww-ease), box-shadow 0.18s var(--ww-ease) !important;
+}
+
+html[data-christmas="true"] .xmas-stamp {
+  border: 1px solid var(--ww-border-gold) !important;
+  box-shadow: var(--ww-shadow-sm) !important;
+  border-radius: 999px !important;
+}
+
+/* ============================================================================
+   Accessibility: Reduced Motion & Mobile Safety
+   ============================================================================ */
+@media (max-width: 640px) {
+  html[data-christmas="true"] .pg,
+  html[data-christmas="true"] .surface,
+  html[data-christmas="true"] .kpi,
+  html[data-christmas="true"] .table-wrap {
+    min-width: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-christmas="true"] *,
+  html[data-christmas="true"] *::before,
+  html[data-christmas="true"] *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

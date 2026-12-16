@@ -4,49 +4,86 @@ import {
   createContext,
   useCallback,
   useContext,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
 import { applyChristmasMode } from "../lib/christmas-mode";
+import {
+  getWinterSeasonFeatures,
+  resolveWinterPhase,
+  SEASONAL_TIMEZONE,
+  type DateProvider,
+  type WinterSeasonFeatures,
+  type WinterSeasonPhase,
+} from "../lib/seasonal-calendar";
+import { SeasonalCalendarSync } from "./SeasonalCalendarSync";
 
 interface ChristmasModeContextValue {
   enabled: boolean;
+  phase: WinterSeasonPhase;
+  features: WinterSeasonFeatures;
   toggle: () => void;
-<<<<<<< HEAD
   disable: () => void;
-=======
->>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
+  applyPhase: (phase: WinterSeasonPhase) => void;
 }
 
 const ChristmasModeContext = createContext<ChristmasModeContextValue | null>(null);
 
-export function ChristmasModeProvider({ children }: { children: ReactNode }) {
+export function ChristmasModeProvider({
+  children,
+  dateProvider,
+}: {
+  children: ReactNode;
+  dateProvider?: DateProvider;
+}) {
   const [enabled, setEnabled] = useState(false);
+  const [phase, setPhase] = useState<WinterSeasonPhase>("default");
+
+  const resolveActivePhase = useCallback((): WinterSeasonPhase => {
+    const now = dateProvider ? dateProvider() : new Date();
+    const calendarPhase = resolveWinterPhase(now, SEASONAL_TIMEZONE);
+    return calendarPhase === "default" ? "christmas_wonderland" : calendarPhase;
+  }, [dateProvider]);
+
+  const applyPhase = useCallback((nextPhase: WinterSeasonPhase) => {
+    const active = nextPhase !== "default";
+    applyChristmasMode(active, document.documentElement, nextPhase);
+    setEnabled(active);
+    setPhase(nextPhase);
+    if (!active) {
+      void import("../lib/christmas-audio").then((m) => m.getChristmasAudio().stop());
+    }
+  }, []);
 
   const toggle = useCallback(() => {
     const next = !enabled;
-    applyChristmasMode(next, document.documentElement);
+    const nextPhase = next ? resolveActivePhase() : "default";
+    applyChristmasMode(next, document.documentElement, nextPhase);
     setEnabled(next);
-<<<<<<< HEAD
+    setPhase(nextPhase);
     if (!next) {
       void import("../lib/christmas-audio").then((m) => m.getChristmasAudio().stop());
     }
-  }, [enabled]);
+  }, [enabled, resolveActivePhase]);
 
   const disable = useCallback(() => {
-    applyChristmasMode(false, document.documentElement);
+    applyChristmasMode(false, document.documentElement, "default");
     setEnabled(false);
+    setPhase("default");
     void import("../lib/christmas-audio").then((m) => m.getChristmasAudio().stop());
   }, []);
 
-  return (
-    <ChristmasModeContext.Provider value={{ enabled, toggle, disable }}>
-=======
-  }, [enabled]);
+  const features = useMemo(
+    () => getWinterSeasonFeatures(enabled ? phase : "default"),
+    [enabled, phase],
+  );
 
   return (
-    <ChristmasModeContext.Provider value={{ enabled, toggle }}>
->>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
+    <ChristmasModeContext.Provider
+      value={{ enabled, phase, features, toggle, disable, applyPhase }}
+    >
+      <SeasonalCalendarSync applyPhase={applyPhase} dateProvider={dateProvider} />
       {children}
     </ChristmasModeContext.Provider>
   );
@@ -59,7 +96,6 @@ export function useChristmasMode(): ChristmasModeContextValue {
   }
   return value;
 }
-<<<<<<< HEAD
 
 /**
  * Optional variant for shared UI primitives that may render outside the
@@ -69,5 +105,3 @@ export function useChristmasMode(): ChristmasModeContextValue {
 export function useChristmasModeOptional(): ChristmasModeContextValue | null {
   return useContext(ChristmasModeContext);
 }
-=======
->>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)

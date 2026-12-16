@@ -511,3 +511,145 @@
     animation: none !important;
   }
 }
+
+/* ============================================================================
+   Winter Wonderland UI Component Treatment (Preserves Santa, Sleigh & Scene)
+   ============================================================================ */
+[data-christmas-login] {
+  --ink: #0f1f3d;
+  --cream: rgba(255, 255, 255, 0.92);
+  --paper: #ffffff;
+  --red: #9b1c26;
+  --red-dark: #7b131d;
+  --green: #157f65;
+  --pine: #0f4c3c;
+  --gold: #e7c272;
+  --gold-deep: #c89436;
+  --muted: #4a5d80;
+}
+
+[data-christmas-login] .xmas-face {
+  background: rgba(255, 255, 255, 0.9);
+  border: 1px solid rgba(180, 212, 248, 0.65);
+  border-radius: 26px;
+  padding: 1.5rem 1.45rem 1.25rem;
+  box-shadow:
+    0 24px 54px -14px rgba(11, 22, 48, 0.55),
+    0 0 0 1px rgba(255, 255, 255, 0.45) inset;
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+}
+
+[data-christmas-login] .xmas-face::before {
+  inset: 7px;
+  border: 1px solid rgba(200, 148, 54, 0.35);
+  border-radius: 20px;
+}
+
+[data-christmas-login] input[type="text"],
+[data-christmas-login] input[type="email"],
+[data-christmas-login] input[type="password"],
+[data-christmas-login] input[type="tel"],
+[data-christmas-login] select,
+[data-christmas-login] .xmas-registrationCard [class~="floating-input"] {
+  border: 1px solid rgba(145, 185, 232, 0.72);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0f1f3d;
+  font-family: var(--ui);
+  box-shadow: inset 0 1px 2px rgba(11, 22, 48, 0.04);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, background-color 0.18s ease;
+}
+
+[data-christmas-login] input:focus,
+[data-christmas-login] select:focus,
+[data-christmas-login][dir="rtl"] input:focus,
+[data-christmas-login][dir="rtl"] select:focus,
+[data-christmas-login] .xmas-registrationCard [class~="floating-input"]:focus {
+  outline: none;
+  border-color: #1b3668;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(168, 204, 247, 0.52);
+  transform: none;
+}
+
+[data-christmas-login] .xmas-registrationCard [class~="floating-fld"][class~="is-floating"] [class~="floating-label"] {
+  background: #ffffff;
+  border-radius: 6px;
+}
+
+[data-christmas-login] .xmas-showbtn {
+  border: 1px solid rgba(145, 185, 232, 0.7);
+  border-radius: 10px;
+  background: #eaf2fd;
+  color: #0f1f3d;
+  font-weight: 700;
+}
+
+[data-christmas-login] .xmas-btn,
+[data-christmas-login][dir="rtl"] .xmas-btn {
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 999px;
+  background: linear-gradient(135deg, #9b1c26, #7b131d);
+  color: #ffffff;
+  font-family: var(--ui);
+  font-size: 1rem;
+  font-weight: 700;
+  padding: 0.78rem 1.25rem;
+  box-shadow: 0 10px 24px -8px rgba(11, 22, 48, 0.42);
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, opacity 0.18s ease;
+}
+
+[data-christmas-login] .xmas-btn:hover:not(:disabled),
+[data-christmas-login][dir="rtl"] .xmas-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px -8px rgba(11, 22, 48, 0.5);
+}
+
+[data-christmas-login] .xmas-btn:active:not(:disabled),
+[data-christmas-login][dir="rtl"] .xmas-btn:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: 0 6px 14px -6px rgba(11, 22, 48, 0.35);
+}
+
+[data-christmas-login] .xmas-btn.xmas-green {
+  background: linear-gradient(135deg, #157f65, #0f5f4b);
+  color: #ffffff;
+}
+
+[data-christmas-login] .xmas-btn.xmas-ghost {
+  background: rgba(255, 255, 255, 0.88);
+  color: #0f1f3d;
+  border-color: rgba(145, 185, 232, 0.72);
+  box-shadow: 0 4px 12px -4px rgba(11, 22, 48, 0.14);
+}
+
+[data-christmas-login] .xmas-tiles div {
+  border: 1px solid rgba(180, 212, 248, 0.65);
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 10px 24px -10px rgba(11, 22, 48, 0.4);
+  backdrop-filter: blur(12px);
+}
+
+[data-christmas-login] .xmas-tiles div:nth-child(even) {
+  background: linear-gradient(145deg, #fbf1d8, #f3dc9f);
+}
+
+[data-christmas-login] .xmas-stickers span {
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 8px 18px -8px rgba(11, 22, 48, 0.35);
+}
+
+[data-christmas-login] .xmas-meter i,
+[data-christmas-login] .xmas-steps i {
+  border: 1px solid rgba(145, 185, 232, 0.55);
+}
+
+[data-christmas-login] .xmas-help,
+[data-christmas-login] .xmas-lang,
+[data-christmas-login] .xmas-skip {
+  background: rgba(11, 22, 48, 0.72);
+  border: 1px solid rgba(180, 212, 248, 0.38);
+  backdrop-filter: blur(12px);
+}
+
