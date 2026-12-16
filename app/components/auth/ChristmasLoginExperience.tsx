@@ -13,6 +13,7 @@ import {
   type FormEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
+import { flushSync } from "react-dom";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useI18n } from "../../lib/app-i18n";
 import { useChristmasFonts } from "../../lib/christmas-fonts";
@@ -81,7 +82,26 @@ function subscribeReducedMotion(callback: () => void): () => void {
 }
 
 function getReducedMotionSnapshot(): boolean {
+  if (typeof window === "undefined") return false;
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+const CHRISTMAS_CONFIG = {
+  // false (default) = the full intro plays on every visit.
+  // true = full intro once a day, then a quick entrance (add ?intro to replay).
+  introOncePerDay: false,
+};
+
+function shouldSkipInitialIntro(): boolean {
+  if (typeof window === "undefined" || !CHRISTMAS_CONFIG.introOncePerDay) return false;
+  try {
+    const today = new Date().toDateString();
+    const seen = window.localStorage.getItem("chrismast-intro") === today && !/[?&]intro\b/.test(window.location.search);
+    window.localStorage.setItem("chrismast-intro", today);
+    return seen;
+  } catch {
+    return false;
+  }
 }
 
 function cx(...names: Array<string | false | null | undefined>): string {
@@ -159,12 +179,17 @@ export function ChristmasLoginExperience({
   const [santaCover, setSantaCover] = useState(false);
   const [santaMood, setSantaMood] = useState<"cool" | "sad" | "wink" | "hop" | undefined>();
   const [eyeOffset, setEyeOffset] = useState({ x: 0, y: 0 });
-  const [bubble, setBubble] = useState("");
-  const [caption, setCaption] = useState("");
-  const [sceneVisible, setSceneVisible] = useState(true);
+  const [skipInitialIntro] = useState(() => {
+    const storedSkip = shouldSkipInitialIntro();
+    return getReducedMotionSnapshot() || storedSkip;
+  });
+  const [bubble, setBubble] = useState(() => (skipInitialIntro ? t("christmas.sayWelcome") : ""));
+  const [caption, setCaption] = useState(() => (skipInitialIntro ? "" : t("christmas.carArriving")));
+  const [sceneVisible, setSceneVisible] = useState(() => !skipInitialIntro);
   const [sceneClasses, setSceneClasses] = useState<string[]>([]);
-  const [introRunning, setIntroRunning] = useState(true);
-  const [ready, setReady] = useState(false);
+  const [introRunning, setIntroRunning] = useState(() => !skipInitialIntro);
+  const [arriving, setArriving] = useState(() => !skipInitialIntro);
+  const [ready, setReady] = useState(() => skipInitialIntro);
   const [holderBuild, setHolderBuild] = useState(false);
   const [holderLaunch, setHolderLaunch] = useState(false);
   const [lightsCount, setLightsCount] = useState(20);
@@ -180,10 +205,12 @@ export function ChristmasLoginExperience({
   const timersRef = useRef<Set<number>>(new Set());
   const animationsRef = useRef<Set<Animation>>(new Set());
   const animatedGroupsRef = useRef<WeakSet<HTMLElement>>(new WeakSet());
-  const runFieldSequenceRef = useRef<(face: HTMLElement | null, initial: boolean) => void>(() => undefined);
+  const runFieldSequenceRef = useRef<(face: HTMLElement | null) => void>(() => undefined);
   const bitsRef = useRef<ConfettiBit[]>([]);
-  const burstRef = useRef<(x?: number, y?: number, count?: number) => void>(() => undefined);
+  const burstRef = useRef<(x?: number, y?: number, count?: number, fallbackY?: number) => void>(() => undefined);
   const introStartedRef = useRef(false);
+  const arrivingRef = useRef(false);
+  const launchRef = useRef<Animation | null>(null);
   const sequenceRef = useRef(0);
   const lastEyeMoveRef = useRef(0);
   const countdownUnits = useMemo(
@@ -230,7 +257,7 @@ export function ChristmasLoginExperience({
   }, []);
 
   const revealPending = useCallback(() => {
-    holderRef.current?.querySelectorAll<HTMLElement>(".pending").forEach((element) => {
+    holderRef.current?.querySelectorAll<HTMLElement>(`.${styles.pending}, .pending`).forEach((element) => {
       element.classList.remove(styles.pending);
       element.classList.remove("pending");
     });
@@ -253,169 +280,24 @@ export function ChristmasLoginExperience({
     return [...visible.filter((element) => !element.hasAttribute("data-christmas-submit")), ...submit];
   }, []);
 
-  const endSequence = useCallback((initial: boolean) => {
-    setHolderBuild(false);
-    setHolderLaunch(false);
-    setSceneClasses(["held", "tuck", "rest2", "boarding", "seated", "leave2"]);
-    schedule(900, () => {
-      setSceneClasses(["leaving"]);
-      schedule(600, () => {
-        setSceneVisible(false);
-        setSceneClasses([]);
-        if (initial) {
-          setIntroRunning(false);
-          setReady(true);
-        }
-      });
-    });
-  }, [schedule]);
-
-  const runFieldSequence = useCallback((face: HTMLElement | null, initial: boolean) => {
-    const sequence = ++sequenceRef.current;
-    const groups = discoverVisibleGroups(face).filter((group) => !animatedGroupsRef.current.has(group));
-    cancelAnimations();
-    clearTimers();
-    revealPending();
-    if (groups.length === 0 || reducedMotion) {
-      if (face) discoverVisibleGroups(face).forEach((group) => animatedGroupsRef.current.add(group));
-      setSceneVisible(false);
-      setHolderBuild(false);
-      setHolderLaunch(false);
-      if (initial) {
-        setIntroRunning(false);
-        setReady(true);
-      }
-      return;
-    }
-
-    setHolderBuild(true);
-    setHolderLaunch(true);
-    setSceneVisible(true);
-    setSceneClasses(initial ? ["out", "held"] : ["out"]);
-    const scene = sceneRef.current;
-    const svg = scene?.querySelector("svg");
-    const grab = scene?.querySelector(`.${styles.grab}`);
-    const sack = scene?.querySelector(`.${styles.sack}`);
-    const paper = scene?.querySelector("#paperSpot");
-    groups.forEach((group) => {
-      group.classList.add(styles.pending);
-      group.classList.add("pending");
-    });
-
-    const tossOne = (index: number) => {
-      if (sequence !== sequenceRef.current) return;
-      if (index >= groups.length) {
-        endSequence(initial);
-        return;
-      }
-      const item = groups[index];
-      if (item.hasAttribute("data-christmas-submit")) setCaption(t("christmas.carOpen"));
-      setSceneClasses(["reach", "dig"]);
-      play(grab, [
-        { transform: "rotate(90deg)" },
-        { transform: "rotate(30.5deg)", offset: 0.22 },
-        { transform: "rotate(44deg)", offset: 0.32 },
-        { transform: "rotate(-62deg)", offset: 0.58 },
-        { transform: "rotate(-14deg)", offset: 0.74 },
-        { transform: "rotate(90deg)" },
-      ], { duration: 780, easing: "ease-in-out" });
-      play(sack, [
-        { transform: "none" },
-        { transform: "rotate(-4deg) scale(1.03, 0.97)", offset: 0.3 },
-        { transform: "rotate(3deg)", offset: 0.5 },
-        { transform: "none" },
-      ], { duration: 600, delay: 150, easing: "ease-in-out" });
-
-      schedule(430, () => {
-        if (sequence !== sequenceRef.current) return;
-        const source = paper?.getBoundingClientRect();
-        const destination = item.getBoundingClientRect();
-        const origin = source && source.width > 0
-          ? source
-          : scene?.getBoundingClientRect();
-        const dx = origin ? origin.left + origin.width / 2 - (destination.left + destination.width / 2) : 0;
-        const dy = origin ? origin.top + origin.height / 2 - (destination.top + destination.height / 2) : 0;
-        item.classList.remove(styles.pending);
-        item.classList.remove("pending");
-        animatedGroupsRef.current.add(item);
-        play(item, [
-          { transform: `translate(${dx}px, ${dy}px) scale(0.1) rotate(-25deg)`, opacity: 0 },
-          { transform: `translate(${dx * 0.45}px, ${dy * 0.45 - 70}px) scale(0.6) rotate(8deg)`, opacity: 1, offset: 0.5 },
-          { transform: "none", opacity: 1 },
-        ], { duration: 650, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
-        item.classList.add(styles.glint);
-        schedule(780, () => item.classList.remove(styles.glint));
-        const rect = item.getBoundingClientRect();
-        burstRef.current(rect.left + rect.width / 2, rect.top + rect.height / 2, index === groups.length - 1 ? 65 : 24);
-        if (index === groups.length - 1 && svg) {
-          play(scene?.querySelector(`.${styles.sn}`), [
-            { transform: "none" },
-            { transform: "translateY(-16px) rotate(-3deg)" },
-            { transform: "none" },
-          ], { duration: 500, easing: "ease-out" });
-        }
-        schedule(380, () => tossOne(index + 1));
-      });
-    };
-
-    if (initial) {
-      setSceneClasses(["held"]);
-      play(grab, [
-        { transform: "rotate(-51.5deg)" },
-        { transform: "rotate(-94deg)", offset: 0.35 },
-        { transform: "rotate(10deg)", offset: 0.58 },
-        { transform: "rotate(90deg)" },
-      ], { duration: 900, easing: "ease-in-out" });
-      schedule(480, () => {
-        if (sequence !== sequenceRef.current) return;
-        setSceneClasses([]);
-        const source = paper?.getBoundingClientRect();
-        const destination = holderRef.current?.getBoundingClientRect();
-        if (source && destination) {
-          const dx = source.left + source.width / 2 - (destination.left + destination.width / 2);
-          const dy = source.top + source.height / 2 - (destination.top + destination.height / 2);
-          const holder = holderRef.current;
-          if (holder) {
-            play(holder, [
-              { transform: `translate(${dx}px, ${dy}px) rotate(-10deg) scale(0.05, 0.22)`, opacity: 0, offset: 0 },
-              { transform: `translate(${dx}px, ${dy}px) rotate(-10deg) scale(0.05, 0.22)`, opacity: 1, offset: 0.06 },
-              { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 120}px) rotate(-200deg) scale(0.07, 0.4)`, opacity: 1, offset: 0.42 },
-              { transform: `translate(${dx * 0.12}px, ${dy * 0.12 - 14}px) rotate(-352deg) scale(0.14, 0.6)`, opacity: 1, offset: 0.72 },
-              { transform: "translateY(-5px) rotate(-360deg) scale(1.03, 1)", opacity: 1, offset: 0.9 },
-              { transform: "none", opacity: 1 },
-            ], { duration: 1150, easing: "cubic-bezier(0.3, 0.85, 0.35, 1)" });
-          }
-        }
-        schedule(650, () => tossOne(0));
-      });
-    } else {
-      setCaption(t("christmas.carGift"));
-      setSceneClasses(["out", "reach"]);
-      schedule(350, () => {
-        if (sequence === sequenceRef.current) tossOne(0);
-      });
-    }
-  }, [cancelAnimations, clearTimers, discoverVisibleGroups, endSequence, play, reducedMotion, revealPending, schedule, t]);
-
+  // Caption changes replay the pop animation, matching the reference scene.
   useEffect(() => {
-    runFieldSequenceRef.current = runFieldSequence;
-  }, [runFieldSequence]);
+    if (!caption) return;
+    const element = sceneRef.current?.querySelector<HTMLElement>(`.${styles.caption}`);
+    if (!element) return;
+    element.classList.remove(styles.pop);
+    void element.offsetWidth;
+    element.classList.add(styles.pop);
+  }, [caption]);
 
-  const finishIntro = useCallback(() => {
-    ++sequenceRef.current;
-    clearTimers();
-    cancelAnimations();
-    revealPending();
-    const activeFace = registerMode ? backFaceRef.current : frontFaceRef.current;
-    if (activeFace) discoverVisibleGroups(activeFace).forEach((group) => animatedGroupsRef.current.add(group));
-    setSceneVisible(false);
-    setSceneClasses([]);
-    setIntroRunning(false);
-    setReady(true);
-    setHolderBuild(false);
-    setHolderLaunch(false);
-    setSantaMood("hop");
-  }, [cancelAnimations, clearTimers, discoverVisibleGroups, registerMode, revealPending]);
+  // Body classes mirror the reference (`body.arriving` / `body.ready`).
+  useEffect(() => {
+    document.body.classList.toggle("arriving", arriving);
+    document.body.classList.toggle("ready", ready);
+    return () => {
+      document.body.classList.remove("arriving", "ready");
+    };
+  }, [arriving, ready]);
 
   useEffect(() => {
     const resize = () => setLightsCount(Math.max(8, Math.ceil(window.innerWidth / 56)));
@@ -509,11 +391,11 @@ export function ChristmasLoginExperience({
       if (!document.hidden && !reducedMotion) raf = window.requestAnimationFrame(loop);
     };
     resize();
-    burstRef.current = (x, y, count = 90) => {
+    burstRef.current = (x, y, count = 90, fallbackY = 0) => {
       if (reducedMotion) return;
       const box = holderRef.current?.getBoundingClientRect();
       const cx = x ?? (box ? box.left + box.width / 2 : width / 2);
-      const cy = y ?? (box ? box.top + box.height / 2 : height / 2);
+      const cy = y ?? (box ? box.top + fallbackY : height / 2);
       for (let index = 0; index < count; index += 1) {
         const angle = Math.random() * Math.PI * 2;
         const speed = 3 + Math.random() * 8;
@@ -548,6 +430,159 @@ export function ChristmasLoginExperience({
     });
   }, []);
 
+  const enter = useCallback(() => {
+    setArriving(false);
+    setReady(true);
+    setIntroRunning(false);
+  }, []);
+
+  const finishIntro = useCallback(() => {
+    if (!arrivingRef.current) return;
+    arrivingRef.current = false;
+    clearTimers();
+    if (launchRef.current) {
+      launchRef.current.cancel();
+      launchRef.current = null;
+    }
+    cancelAnimations();
+    revealPending();
+    const form = frontFaceRef.current?.querySelector("form");
+    form?.querySelectorAll<HTMLElement>(":scope > *").forEach((element) => {
+      element.classList.remove(styles.pending);
+      element.classList.remove("pending");
+    });
+    setHolderBuild(false);
+    setHolderLaunch(false);
+    const svg = sceneRef.current?.querySelector("svg");
+    if (svg) svg.style.transform = "";
+    setSceneVisible(false);
+    setSceneClasses([]);
+    setSantaMood("hop");
+    enter();
+    setBubble(t("christmas.sayWelcome"));
+  }, [cancelAnimations, clearTimers, enter, revealPending, t]);
+
+  // Non-initial (registration) field toss sequence.
+  const runFieldSequence = useCallback((face: HTMLElement | null) => {
+    const sequence = ++sequenceRef.current;
+    const groups = discoverVisibleGroups(face).filter((group) => !animatedGroupsRef.current.has(group));
+    cancelAnimations();
+    clearTimers();
+    revealPending();
+    if (groups.length === 0 || reducedMotion) {
+      if (face) discoverVisibleGroups(face).forEach((group) => animatedGroupsRef.current.add(group));
+      setSceneVisible(false);
+      setHolderBuild(false);
+      setHolderLaunch(false);
+      return;
+    }
+
+    setHolderBuild(true);
+    setHolderLaunch(true);
+    setSceneVisible(true);
+    setSceneClasses(["out"]);
+    const scene = sceneRef.current;
+    const svg = scene?.querySelector("svg");
+    const grab = scene?.querySelector(`.${styles.grab}`);
+    const sack = scene?.querySelector(`.${styles.sack}`);
+    const paper = scene?.querySelector("#paperSpot");
+    groups.forEach((group) => {
+      group.classList.add(styles.pending);
+      group.classList.add("pending");
+    });
+
+    const addScene = (...names: string[]) => {
+      setSceneClasses((prev) => {
+        const next = [...prev];
+        for (const name of names) if (!next.includes(name)) next.push(name);
+        return next;
+      });
+    };
+    const removeScene = (...names: string[]) => {
+      setSceneClasses((prev) => prev.filter((name) => !names.includes(name)));
+    };
+    const endSequence = () => {
+      setHolderBuild(false);
+      setHolderLaunch(false);
+      setSceneClasses(["held", "tuck", "rest2", "boarding", "seated", "leave2"]);
+      schedule(900, () => {
+        if (sequence !== sequenceRef.current) return;
+        setSceneClasses(["leaving"]);
+        schedule(600, () => {
+          if (sequence !== sequenceRef.current) return;
+          setSceneVisible(false);
+          setSceneClasses([]);
+        });
+      });
+    };
+    const tossOne = (index: number) => {
+      if (sequence !== sequenceRef.current) return;
+      if (index >= groups.length) {
+        endSequence();
+        return;
+      }
+      const item = groups[index];
+      if (item.hasAttribute("data-christmas-submit")) setCaption(t("christmas.carOpen"));
+      removeScene("held");
+      addScene("reach", "dig");
+      play(grab, [
+        { transform: "rotate(90deg)" },
+        { transform: "rotate(30.5deg)", offset: 0.22 },
+        { transform: "rotate(44deg)", offset: 0.32 },
+        { transform: "rotate(-62deg)", offset: 0.58 },
+        { transform: "rotate(-14deg)", offset: 0.74 },
+        { transform: "rotate(90deg)" },
+      ], { duration: 780, easing: "ease-in-out" });
+      play(sack, [
+        { transform: "none" },
+        { transform: "rotate(-4deg) scale(1.03, 0.97)", offset: 0.3 },
+        { transform: "rotate(3deg)", offset: 0.5 },
+        { transform: "none" },
+      ], { duration: 600, delay: 150 });
+
+      schedule(430, () => {
+        if (sequence !== sequenceRef.current) return;
+        const source = paper?.getBoundingClientRect();
+        const destination = item.getBoundingClientRect();
+        const origin = source && source.width > 0 ? source : scene?.getBoundingClientRect();
+        const dx = origin ? origin.left + origin.width / 2 - (destination.left + destination.width / 2) : 0;
+        const dy = origin ? origin.top + origin.height / 2 - (destination.top + destination.height / 2) : 0;
+        item.classList.remove(styles.pending);
+        item.classList.remove("pending");
+        animatedGroupsRef.current.add(item);
+        play(item, [
+          { transform: `translate(${dx}px, ${dy}px) scale(0.1) rotate(-25deg)`, opacity: 0 },
+          { transform: `translate(${dx * 0.45}px, ${dy * 0.45 - 70}px) scale(0.6) rotate(8deg)`, opacity: 1, offset: 0.5 },
+          { transform: "none", opacity: 1 },
+        ], { duration: 650, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+        item.classList.add(styles.glint);
+        schedule(780, () => item.classList.remove(styles.glint));
+        const rect = item.getBoundingClientRect();
+        burstRef.current(rect.left + rect.width / 2, rect.top + rect.height / 2, index === groups.length - 1 ? 65 : 24);
+        if (index === groups.length - 1 && svg) {
+          play(scene?.querySelector(`.${styles.sn}`), [
+            { transform: "none" },
+            { transform: "translateY(-16px) rotate(-3deg)" },
+            { transform: "none" },
+          ], { duration: 500, easing: "ease-out" });
+        }
+        schedule(380, () => tossOne(index + 1));
+      });
+    };
+
+    setCaption(t("christmas.carGift"));
+    addScene("out", "reach");
+    schedule(350, () => {
+      if (sequence === sequenceRef.current) tossOne(0);
+    });
+  }, [cancelAnimations, clearTimers, discoverVisibleGroups, play, reducedMotion, revealPending, schedule, t]);
+
+  useEffect(() => {
+    runFieldSequenceRef.current = runFieldSequence;
+  }, [runFieldSequence]);
+
+  // Farewell: standing on the card, Santa sweeps it up, tucks it in the sack,
+  // the sleigh lands next to him, he hops aboard and they lift off.
   useEffect(() => {
     if (!farewellTarget || farewellStartedRef.current) return;
     farewellStartedRef.current = true;
@@ -565,35 +600,85 @@ export function ChristmasLoginExperience({
     const holder = holderRef.current;
     const svg = scene?.querySelector("svg");
     const grab = scene?.querySelector(`.${styles.grab}`);
-
-    if (reducedMotion || introRunning || !scene || !holder || !svg || !grab || !holder.animate) {
+    if (reducedMotion || !scene || !holder || !svg || !grab || !holder.animate || arrivingRef.current) {
       finishNavigation();
       return;
     }
 
-    setSceneClasses(["out", "depart"]);
-    setSceneVisible(true);
-    setHolderBuild(true);
-    setCaption(locale === "ar" ? "مع السلامة! بابا نويل راجع الزلاجة..." : "Off we go! Santa is packing up...");
+    flushSync(() => {
+      setSceneClasses(["out", "depart"]);
+      setSceneVisible(true);
+      setHolderBuild(true);
+      setCaption(t("christmas.carBye"));
+    });
+
+    const addScene = (...names: string[]) => {
+      setSceneClasses((prev) => {
+        const next = [...prev];
+        for (const name of names) if (!next.includes(name)) next.push(name);
+        return next;
+      });
+    };
+
+    svg.style.transform = "";
+    svg.style.transformOrigin = "";
 
     const sr = svg.getBoundingClientRect();
-    const k = sr.width / 600 || 1;
+    const k = sr.width / 600;
     const card = holder.getBoundingClientRect();
     const W = window.innerWidth;
-    const mirror = direction === "rtl";
-    const x = Math.max(card.left + 30, Math.min(card.right - 30, card.left + card.width / 2));
-    const landEl = document.querySelector(`.${styles.land}`);
-    const landRect = landEl?.getBoundingClientRect();
-    const groundY = landRect
-      ? landRect.bottom - 52 * Math.max(W / 1440, landRect.height / 400)
+    const want = Math.max(card.left + 30, Math.min(card.right - 30, card.left + card.width / 2));
+    const fit = (lo: number, hi: number) => (lo <= hi ? Math.max(lo, Math.min(hi, want)) : NaN);
+    const xa = fit(113 * k + 6, W - 6 - 457 * k);
+    const xb = fit(457 * k + 6, W - 6 - 113 * k);
+    const da = Number.isNaN(xa) ? 1e9 : Math.abs(xa - want);
+    const db = Number.isNaN(xb) ? 1e9 : Math.abs(xb - want);
+    let mirror = db < da - 1 || (Math.abs(db - da) <= 1 && document.documentElement.dir === "rtl");
+    let x = mirror ? (Number.isNaN(xb) ? xa : xb) : (Number.isNaN(xa) ? xb : xa);
+    if (Number.isNaN(x)) x = want;
+
+    const half = 42 * k + 12;
+    const rtl = document.documentElement.dir === "rtl";
+    const pick = (mir: boolean, rightSide: boolean) => {
+      let lo = mir ? 457 * k + 6 : 113 * k + 6;
+      let hi = mir ? W - 6 - 113 * k : W - 6 - 457 * k;
+      if (rightSide) lo = Math.max(lo, card.right + half);
+      else hi = Math.min(hi, card.left - half);
+      return lo <= hi ? { x: rightSide ? lo : hi, mirrored: mir } : null;
+    };
+    const order: Array<[boolean, boolean]> = rtl
+      ? [[true, true], [true, false], [false, true], [false, false]]
+      : [[false, true], [false, false], [true, true], [true, false]];
+    for (const [mir, rightSide] of order) {
+      const spot = pick(mir, rightSide);
+      if (spot) {
+        mirror = spot.mirrored;
+        x = spot.x;
+        break;
+      }
+    }
+
+    const landEl = document.querySelector(`.${styles.land}`) ?? scene.querySelector(`.${styles.land}`);
+    const land = landEl?.getBoundingClientRect();
+    const groundY = land
+      ? land.bottom - 52 * Math.max(W / 1440, land.height / 400)
       : window.innerHeight - 60;
     const tx = x - (sr.left + 113 * k);
     const ty = groundY - (sr.top + 280 * k);
     svg.style.transformOrigin = `${113 * k}px ${280 * k}px`;
     svg.style.transform = `translate(${tx}px,${ty}px)${mirror ? " scaleX(-1)" : ""}`;
 
-    const cx = card.left + card.width / 2;
-    const cy = card.top + card.height / 2;
+    // Measure where his raised hand ends up while the scroll is "held".
+    scene.classList.add(styles.held);
+    const paperSpot = scene.querySelector("#paperSpot");
+    const from = paperSpot?.getBoundingClientRect();
+    const to = holder.getBoundingClientRect();
+    scene.classList.remove(styles.held);
+    const dx = from ? from.left - (to.left + to.width / 2) : 0;
+    const dy = from ? from.top - (to.top + to.height / 2) : 0;
+    const cx = to.left + to.width / 2;
+    const cy = to.top + to.height / 2;
+
     const arm = grab.animate(
       [
         { transform: "rotate(90deg)", offset: 0 },
@@ -608,10 +693,10 @@ export function ChristmasLoginExperience({
     const roll = holder.animate(
       [
         { transform: "none", opacity: 1, offset: 0 },
-        { transform: "rotate(1.5deg) scale(0.86, 0.92)", opacity: 1, offset: 0.25 },
-        { transform: "rotate(-3deg) scale(0.45, 0.7)", opacity: 1, offset: 0.5 },
-        { transform: "rotate(2deg) scale(0.12, 0.5)", opacity: 1, offset: 0.78 },
-        { transform: "scale(0.05, 0.22)", opacity: 0 },
+        { transform: `translate(${dx * 0.08}px, ${dy * 0.08}px) rotate(1.5deg) scale(0.86, 0.92)`, opacity: 1, offset: 0.25 },
+        { transform: `translate(${dx * 0.3}px, ${dy * 0.3}px) rotate(-3deg) scale(0.45, 0.7)`, opacity: 1, offset: 0.5 },
+        { transform: `translate(${dx * 0.7}px, ${dy * 0.7}px) rotate(2deg) scale(0.12, 0.5)`, opacity: 1, offset: 0.78 },
+        { transform: `translate(${dx}px, ${dy}px) scale(0.05, 0.22)`, opacity: 0 },
       ],
       { duration: 1900, easing: "cubic-bezier(0.45, 0, 0.55, 1)", fill: "forwards" },
     );
@@ -623,79 +708,231 @@ export function ChristmasLoginExperience({
     lat(380, () => burstRef.current(cx, cy, 24));
     lat(1150, () => burstRef.current(cx, cy, 24));
     lat(1900, () => {
-      setSceneClasses(["out", "depart", "held"]);
+      addScene("held");
       arm.cancel();
     });
-    lat(2250, () => setSceneClasses(["out", "depart", "held", "tuck"]));
-    lat(2800, () => setSceneClasses(["out", "depart", "held", "tuck", "rest2"]));
-    lat(3050, () => setSceneClasses(["out", "depart", "held", "tuck", "rest2", "boarding"]));
-    lat(3900, () => setSceneClasses(["out", "depart", "held", "tuck", "rest2", "boarding", "seated"]));
-    lat(4100, () => setSceneClasses(["out", "depart", "held", "tuck", "rest2", "boarding", "seated", "leave2"]));
-    lat(5250, () => setSceneClasses(["out", "depart", "held", "tuck", "rest2", "boarding", "seated", "leave2", "leaving"]));
+    lat(2250, () => addScene("tuck"));
+    lat(2800, () => addScene("rest2"));
+    lat(3050, () => addScene("boarding"));
+    lat(3900, () => addScene("seated"));
+    lat(4100, () => addScene("leave2"));
+    lat(5250, () => addScene("leaving"));
     lat(5850, () => {
+      svg.style.transform = "";
+      svg.style.transformOrigin = "";
       roll.cancel();
+      setSceneVisible(false);
+      setSceneClasses(["out"]);
+      setHolderBuild(false);
       finishNavigation();
     });
 
     return () => {
       farewellTimers.forEach((id) => window.clearTimeout(id));
     };
-  }, [direction, farewellTarget, introRunning, locale, reducedMotion, router]);
+  }, [farewellTarget, locale, reducedMotion, router, t]);
 
-  useEffect(() => {
-    if (!reducedMotion || !introRunning) return;
-    const frame = window.requestAnimationFrame(finishIntro);
-    return () => window.cancelAnimationFrame(frame);
-  }, [finishIntro, introRunning, reducedMotion]);
-
+  // Main entrance sequence (reference timings).
   useEffect(() => {
     if (introStartedRef.current) return;
     introStartedRef.current = true;
-    const frame = window.requestAnimationFrame(() => {
-      if (getReducedMotionSnapshot()) {
-        finishIntro();
+
+    const reduce = getReducedMotionSnapshot();
+    if (reduce || skipInitialIntro) {
+      arrivingRef.current = false;
+      const face = frontFaceRef.current;
+      if (face) discoverVisibleGroups(face).forEach((group) => animatedGroupsRef.current.add(group));
+      if (!reduce) burstRef.current(undefined, undefined, 50, 120);
+      return;
+    }
+
+    const scene = sceneRef.current;
+    const svg = scene?.querySelector("svg");
+    const front = frontFaceRef.current;
+    const form = front?.querySelector("form") ?? null;
+    if (svg) svg.style.transform = document.documentElement.dir === "rtl" ? "scaleX(-1)" : "";
+
+    arrivingRef.current = true;
+
+    const addScene = (...names: string[]) => {
+      setSceneClasses((prev) => {
+        const next = [...prev];
+        for (const name of names) if (!next.includes(name)) next.push(name);
+        return next;
+      });
+    };
+    const removeScene = (...names: string[]) => {
+      setSceneClasses((prev) => prev.filter((name) => !names.includes(name)));
+    };
+
+    const grab = scene?.querySelector(`.${styles.grab}`);
+    const sack = scene?.querySelector(`.${styles.sack}`);
+    const paperSpot = scene?.querySelector("#paperSpot");
+
+    const toss = (element: HTMLElement | null, big = false) => {
+      if (!element || !grab || typeof grab.animate !== "function") {
+        if (element) {
+          element.classList.remove(styles.pending);
+          element.classList.remove("pending");
+        }
         return;
       }
-      setCaption(t("christmas.carArriving"));
-      const scene = sceneRef.current;
-      const drive = scene?.querySelector(`.${styles.drv}`);
-      play(drive, [
-        { transform: "translateX(-110vw)" },
-        { transform: "translateX(0)" },
-      ], { duration: 2100, easing: "cubic-bezier(0.15, 0.6, 0.3, 1)" });
-      schedule(2200, () => setSceneClasses(["out", "jumping"]));
-      schedule(3000, () => setSceneClasses(["out", "jumping", "takeoff"]));
-      schedule(3200, () => {
-        setSceneClasses(["out", "reach"]);
-        setCaption(t("christmas.carGift"));
-      });
-      schedule(3500, () => setSceneClasses(["out", "reach", "dig"]));
-      schedule(4450, () => setSceneClasses(["out", "reach", "pull"]));
-      schedule(5350, () => {
-        const face = frontFaceRef.current;
-        const groups = discoverVisibleGroups(face);
-        groups.forEach((group) => {
-          group.classList.add(styles.pending);
-          group.classList.add("pending");
+      grab.animate([
+        { transform: "rotate(90deg)" },
+        { transform: "rotate(30.5deg)", offset: 0.22 },
+        { transform: "rotate(44deg)", offset: 0.32 },
+        { transform: "rotate(-62deg)", offset: 0.58 },
+        { transform: "rotate(-14deg)", offset: 0.74 },
+        { transform: "rotate(90deg)" },
+      ], { duration: 780, easing: "ease-in-out" });
+      sack?.animate([
+        { transform: "none" },
+        { transform: "rotate(-4deg) scale(1.03, 0.97)", offset: 0.3 },
+        { transform: "rotate(3deg)", offset: 0.5 },
+        { transform: "none" },
+      ], { duration: 600, delay: 150 });
+      schedule(430, () => {
+        const from = paperSpot?.getBoundingClientRect();
+        const to = element.getBoundingClientRect();
+        if (!from) {
+          element.classList.remove(styles.pending);
+          element.classList.remove("pending");
+          return;
+        }
+        const dx = from.left - (to.left + to.width / 2);
+        const dy = from.top - (to.top + to.height / 2);
+        element.classList.remove(styles.pending);
+        element.classList.remove("pending");
+        if (typeof element.animate === "function") {
+          element.animate([
+            { transform: `translate(${dx}px, ${dy}px) scale(0.1) rotate(-25deg)`, opacity: 0 },
+            { transform: `translate(${dx * 0.45}px, ${dy * 0.45 - 70}px) scale(0.6) rotate(8deg)`, opacity: 1, offset: 0.5 },
+            { transform: "none", opacity: 1 },
+          ], { duration: 650, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+        }
+        schedule(450, () => {
+          element.classList.add(styles.glint);
+          schedule(900, () => element.classList.remove(styles.glint));
         });
-        setHolderBuild(true);
-        setHolderLaunch(true);
-        setSceneClasses(["held"]);
-        runFieldSequenceRef.current(face, true);
+        schedule(600, () => {
+          burstRef.current(to.left + to.width / 2, to.top + to.height / 2, big ? 90 : 26);
+          if (big) {
+            scene?.querySelector("#sn")?.animate([
+              { transform: "none" },
+              { transform: "translateY(-16px) rotate(-3deg)" },
+              { transform: "none" },
+            ], { duration: 500, easing: "ease-out" });
+          }
+        });
       });
+    };
+
+    const throwPage = () => {
+      const holder = holderRef.current;
+      if (!holder) return;
+      setHolderBuild(true);
+      form?.querySelectorAll<HTMLElement>(":scope > *").forEach((element) => {
+        element.classList.add(styles.pending);
+        element.classList.add("pending");
+      });
+      removeScene("reach", "dig", "pull");
+      addScene("held");
+      if (grab && typeof grab.animate === "function") {
+        grab.animate([
+          { transform: "rotate(-51.5deg)" },
+          { transform: "rotate(-94deg)", offset: 0.35 },
+          { transform: "rotate(10deg)", offset: 0.58 },
+          { transform: "rotate(90deg)" },
+        ], { duration: 900, easing: "ease-in-out" });
+      }
+      schedule(480, () => {
+        const from = paperSpot?.getBoundingClientRect();
+        const to = holder.getBoundingClientRect();
+        if (!from) return;
+        const dx = from.left - (to.left + to.width / 2);
+        const dy = from.top - (to.top + to.height / 2);
+        removeScene("held");
+        setHolderLaunch(true);
+        burstRef.current(from.left, from.top, 30);
+        if (typeof holder.animate !== "function") return;
+        const launch = holder.animate([
+          { transform: `translate(${dx}px, ${dy}px) rotate(-10deg) scale(0.05, 0.22)`, opacity: 0, offset: 0 },
+          { transform: `translate(${dx}px, ${dy}px) rotate(-10deg) scale(0.05, 0.22)`, opacity: 1, offset: 0.06 },
+          { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 120}px) rotate(-200deg) scale(0.07, 0.4)`, opacity: 1, offset: 0.42 },
+          { transform: `translate(${dx * 0.12}px, ${dy * 0.12 - 14}px) rotate(-352deg) scale(0.14, 0.6)`, opacity: 1, offset: 0.72 },
+          { transform: "translateY(-5px) rotate(-360deg) scale(1.03, 1)", opacity: 1, offset: 0.9 },
+          { transform: "none", opacity: 1 },
+        ], { duration: 1150, easing: "cubic-bezier(0.3, 0.85, 0.35, 1)" });
+        launchRef.current = launch;
+        schedule(1000, () => {
+          burstRef.current(to.left + to.width / 2, to.top + 60, 70);
+          flipRef.current?.animate([
+            { filter: "brightness(1.3)" },
+            { filter: "none" },
+          ], { duration: 700, easing: "ease-out" });
+        });
+      });
+    };
+
+    const groups = discoverVisibleGroups(front);
+    const submitGroup = groups.find((group) => group.hasAttribute("data-christmas-submit")) ?? null;
+    const nonSubmit = groups.filter((group) => group !== submitGroup);
+    // Reference slots: 6500 / 7200 / 7900 / (8600 = submit). Extra visible
+    // fields share the nearest slot without changing the rhythm.
+    const slots: HTMLElement[][] = [[], [], []];
+    nonSubmit.forEach((element, index) => {
+      const slot = nonSubmit.length <= 3
+        ? Math.min(index, 2)
+        : Math.min(2, Math.floor((index * 3) / nonSubmit.length));
+      slots[slot].push(element);
     });
+    const tossSlot = (slot: HTMLElement[]) => {
+      slot.forEach((element, index) => {
+        if (index === 0) toss(element, false);
+        else schedule(index * 140, () => { if (arrivingRef.current) toss(element, false); });
+      });
+    };
+
+    schedule(2200, () => addScene("out", "jumping"));
+    schedule(3000, () => addScene("takeoff"));
+    schedule(3200, () => {
+      addScene("reach");
+      if (arrivingRef.current) setCaption(t("christmas.carGift"));
+    });
+    schedule(3500, () => addScene("dig"));
+    schedule(4450, () => addScene("pull"));
+    schedule(5350, throwPage);
+    schedule(6500, () => tossSlot(slots[0]));
+    schedule(7200, () => tossSlot(slots[1]));
+    schedule(7900, () => tossSlot(slots[2]));
+    schedule(8600, () => {
+      if (!arrivingRef.current) return;
+      setCaption(t("christmas.carOpen"));
+      toss(submitGroup, true);
+    });
+    schedule(9600, () => {
+      if (!arrivingRef.current) return;
+      setArriving(false);
+      setReady(true);
+      addScene("leaving");
+    });
+    schedule(10300, finishIntro);
+
     return () => {
-      window.cancelAnimationFrame(frame);
       clearTimers();
       cancelAnimations();
       revealPending();
     };
-  }, [cancelAnimations, clearTimers, discoverVisibleGroups, finishIntro, play, revealPending, schedule, t]);
+  }, [cancelAnimations, clearTimers, discoverVisibleGroups, finishIntro, revealPending, schedule, skipInitialIntro, t]);
+
+  useEffect(() => {
+    if (reducedMotion && introRunning) finishIntro();
+  }, [finishIntro, introRunning, reducedMotion]);
 
   useEffect(() => {
     if (!ready || introRunning || !registerMode) return;
     const face = backFaceRef.current;
-    const id = window.requestAnimationFrame(() => runFieldSequence(face, false));
+    const id = window.requestAnimationFrame(() => runFieldSequence(face));
     return () => window.cancelAnimationFrame(id);
   }, [ready, introRunning, registerMode, registrationStage, registerStageRun, runFieldSequence]);
 
@@ -783,7 +1020,7 @@ export function ChristmasLoginExperience({
 
   return (
     <div
-      className={cx("root", introRunning && "arriving", ready && "ready")}
+      className={cx("root", arriving && "arriving", ready && "ready")}
       dir={direction}
       lang={locale}
       data-christmas-login
@@ -842,7 +1079,7 @@ export function ChristmasLoginExperience({
         hidden={!sceneVisible}
         aria-hidden="true"
       >
-        {caption ? <p className={styles.caption}>{caption}</p> : null}
+        <p className={styles.caption} id="caption">{caption}</p>
         <ChristmasArrivalIllustration direction={direction} />
       </div>
 
@@ -858,7 +1095,7 @@ export function ChristmasLoginExperience({
 
       <ChristmasSoundButton placement="login" />
 
-      <main className={styles.stage}>
+      <main className={styles.stage} inert={introRunning || arriving}>
         <header className={styles.topbar}>
           <Link href="/" className={styles.homeLink}>
             <BackIcon aria-hidden="true" size={16} />
@@ -981,11 +1218,11 @@ export function ChristmasLoginExperience({
                         onChange={(event) => onPasswordChange(event.target.value)}
                         disabled={loading}
                         aria-invalid={Boolean(error)}
-                      onFocus={() => {
-                        setBubble(t(showPassword ? "christmas.sayPasswordVisible" : "christmas.sayPassword"));
-                        setSantaCover(!showPassword);
-                      }}
-                      onBlur={() => setSantaCover(false)}
+                        onFocus={() => {
+                          setBubble(t(showPassword ? "christmas.sayPasswordVisible" : "christmas.sayPassword"));
+                          setSantaCover(!showPassword);
+                        }}
+                        onBlur={() => setSantaCover(false)}
                         required
                       />
                       <button

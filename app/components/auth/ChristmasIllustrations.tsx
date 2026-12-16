@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useMemo } from "react";
 import styles from "./christmas-login-styles";
 import {
   arrivalSvg,
@@ -10,10 +10,10 @@ import {
 } from "./christmas-svg-source";
 
 const santaFaceStart = santaSvg.indexOf('<g stroke="#1a0f2e"');
-const santaFaceEnd = santaSvg.indexOf('<g id="shades">');
+const santaFaceEnd = santaSvg.indexOf('<g id="shades"');
 const santaFace = santaSvg
   .slice(santaFaceStart, santaFaceEnd)
-  .replace(/\sid="([^"]+)"/g, (_match, name: string) => ` class="${name}"`);
+  .replace(/\sid="([^"]+)"/g, "");
 const arrivalWithSanta = arrivalSvg.replace(
   '<g id="bigHead" transform="translate(30,8)"></g>',
   `<g id="bigHead" transform="translate(30,8)">${santaFace}</g>`,
@@ -86,6 +86,16 @@ function toReactNode(node: SvgNode, index: number): React.ReactNode {
   return React.createElement(node.tagName, props as React.Attributes, ...children);
 }
 
+function parseMarkup(markup: string): React.ReactElement<React.SVGProps<SVGSVGElement>> | null {
+  if (typeof window === "undefined" || typeof DOMParser === "undefined") return null;
+  const document = new DOMParser().parseFromString(markup, "image/svg+xml");
+  if (document.querySelector("parsererror")) return null;
+  const root = toReactNode(document.documentElement as SvgNode, 0);
+  return React.isValidElement(root)
+    ? (root as React.ReactElement<React.SVGProps<SVGSVGElement>>)
+    : null;
+}
+
 function SvgFromMarkup({
   markup,
   className,
@@ -95,18 +105,10 @@ function SvgFromMarkup({
   className?: string;
   style?: React.CSSProperties;
 }) {
-  const [tree, setTree] = useState<React.ReactElement<React.SVGProps<SVGSVGElement>> | null>(null);
-
-  useEffect(() => {
-    const document = new DOMParser().parseFromString(markup, "image/svg+xml");
-    if (document.querySelector("parsererror")) return;
-    const root = toReactNode(document.documentElement as SvgNode, 0);
-    if (!React.isValidElement(root)) return;
-    const frame = window.requestAnimationFrame(() => {
-      setTree(root as React.ReactElement<React.SVGProps<SVGSVGElement>>);
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [markup]);
+  // Parse synchronously on the client so imperative scene animations always
+  // find the SVG nodes on the first effect pass (the login experience is
+  // client-only, so there is no hydration mismatch).
+  const tree = useMemo(() => parseMarkup(markup), [markup]);
 
   if (!tree) return null;
   const rootClassName = className
@@ -151,16 +153,11 @@ export function ChristmasSanta({
 
 export function ChristmasArrivalIllustration({
   className,
-  direction,
 }: {
   className?: string;
-  direction: "rtl" | "ltr";
+  direction?: "rtl" | "ltr";
 }) {
-  return (
-    <SvgFromMarkup
-      markup={arrivalWithSanta}
-      className={className}
-      style={{ transform: direction === "rtl" ? "scaleX(-1)" : undefined }}
-    />
-  );
+  // The mirroring transform is applied imperatively by the login experience
+  // (same as the reference scene) so the farewell layout can override it.
+  return <SvgFromMarkup markup={arrivalWithSanta} className={className} />;
 }
