@@ -19,7 +19,6 @@ import { useI18n } from "../../lib/app-i18n";
 import { useChristmasFonts } from "../../lib/christmas-fonts";
 import { getChristmasAudio } from "../../lib/christmas-audio";
 import { withChurchParam } from "../../lib/church-context";
-import ChristmasModeToggle from "../ChristmasModeToggle";
 import { ChristmasSoundButton } from "../ChristmasSoundButton";
 import {
   ChooseChurchCard,
@@ -1102,7 +1101,6 @@ export function ChristmasLoginExperience({
             <span>{t("common.backHome")}</span>
           </Link>
           <div className={styles.topActions}>
-            <ChristmasModeToggle placement="login" />
             <span className={styles.brandBadge}>{t("common.appName")}</span>
           </div>
         </header>

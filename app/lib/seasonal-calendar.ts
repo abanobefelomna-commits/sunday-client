@@ -2,21 +2,26 @@
  * Centralized seasonal calendar controller using the Africa/Cairo timezone.
  *
  * Phases:
- * - Phase A ("christmas_wonderland"): Dec 1 – Jan 1
+ * - Temporary 24h test override: Dec 16, 2026 19:45 – Dec 17, 2026 19:45 (Africa/Cairo)
+ * - Phase A ("christmas_wonderland"): Dec 25 – Jan 1
  * - Phase B ("coptic_nativity"):      Jan 2 – Jan 7
  * - Phase C ("extended_winter"):      Jan 8 – Jan 28
- * - Phase D ("default"):              Jan 29 – Nov 30 (restores original theme)
+ * - Phase D ("default"):              Jan 29 – Dec 24 (restores original theme)
  *
- * Activation gate:
- * `SEASONAL_AUTO_ACTIVATION_ENABLED` defaults to false during preparation so
- * the production appearance stays unchanged until explicitly enabled.
+ * Automatic scheduling is enabled by default and can only be disabled via
+ * `NEXT_PUBLIC_SEASONAL_AUTO_ACTIVATE="false"`.
  */
 
 export const SEASONAL_TIMEZONE = "Africa/Cairo";
 
+export const CHRISTMAS_TEST_START_ISO = "2026-12-16T19:45:00+02:00";
+export const CHRISTMAS_TEST_END_ISO = "2026-12-17T19:45:00+02:00";
+export const CHRISTMAS_TEST_START_MS = Date.parse(CHRISTMAS_TEST_START_ISO);
+export const CHRISTMAS_TEST_END_MS = Date.parse(CHRISTMAS_TEST_END_ISO);
+
 export const SEASONAL_AUTO_ACTIVATION_ENABLED =
-  typeof process !== "undefined" &&
-  process.env.NEXT_PUBLIC_SEASONAL_AUTO_ACTIVATE === "true";
+  typeof process === "undefined" ||
+  process.env.NEXT_PUBLIC_SEASONAL_AUTO_ACTIVATE !== "false";
 
 export type WinterSeasonPhase =
   | "christmas_wonderland"
@@ -106,15 +111,29 @@ export function getLocalDateParts(
 }
 
 /**
+ * Returns true only during the 24-hour production test window in Africa/Cairo:
+ * Dec 16, 2026 19:45:00 (inclusive) through Dec 17, 2026 19:45:00 (exclusive).
+ */
+export function isTemporaryChristmasTestActive(date: Date): boolean {
+  const ms = date.getTime();
+  if (!Number.isFinite(ms)) return false;
+  return ms >= CHRISTMAS_TEST_START_MS && ms < CHRISTMAS_TEST_END_MS;
+}
+
+/**
  * Resolve the seasonal phase for a given instant in Africa/Cairo (or custom tz).
  */
 export function resolveWinterPhase(
   date: Date,
   timeZone: string = SEASONAL_TIMEZONE,
 ): WinterSeasonPhase {
+  if (isTemporaryChristmasTestActive(date)) {
+    return "christmas_wonderland";
+  }
+
   const { month, day } = getLocalDateParts(date, timeZone);
 
-  if (month === 12 || (month === 1 && day === 1)) {
+  if ((month === 12 && day >= 25) || (month === 1 && day === 1)) {
     return "christmas_wonderland";
   }
   if (month === 1 && day >= 2 && day <= 7) {
@@ -124,6 +143,24 @@ export function resolveWinterPhase(
     return "extended_winter";
   }
   return "default";
+}
+
+/**
+ * Compute delay (ms) until the next seasonal check so exact test boundaries
+ * and Cairo midnight transitions take effect promptly without a page reload.
+ */
+export function getNextSeasonalSyncDelayMs(now: Date): number {
+  const ms = now.getTime();
+  const maxIntervalMs = 60_000;
+  if (!Number.isFinite(ms)) return maxIntervalMs;
+
+  if (ms < CHRISTMAS_TEST_START_MS) {
+    return Math.max(50, Math.min(CHRISTMAS_TEST_START_MS - ms + 50, maxIntervalMs));
+  }
+  if (ms < CHRISTMAS_TEST_END_MS) {
+    return Math.max(50, Math.min(CHRISTMAS_TEST_END_MS - ms + 50, maxIntervalMs));
+  }
+  return maxIntervalMs;
 }
 
 export function getWinterSeasonFeatures(

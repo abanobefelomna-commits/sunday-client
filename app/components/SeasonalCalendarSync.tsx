@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import {
+  getNextSeasonalSyncDelayMs,
   resolveWinterSeasonState,
   SEASONAL_AUTO_ACTIVATION_ENABLED,
   SEASONAL_TIMEZONE,
@@ -26,19 +27,42 @@ export function SeasonalCalendarSync({
   useEffect(() => {
     if (!autoActivate) return;
 
+    let timerId: number | undefined;
+    let disposed = false;
+
     const sync = () => {
+      if (disposed) return;
+      const now = dateProvider ? dateProvider() : new Date();
       const state = resolveWinterSeasonState({
-        dateProvider,
+        dateProvider: () => now,
         timeZone: SEASONAL_TIMEZONE,
       });
       applyPhase(state.phase);
+
+      const delayMs = getNextSeasonalSyncDelayMs(now);
+      timerId = window.setTimeout(sync, delayMs);
+    };
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === "hidden") return;
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+      }
+      sync();
     };
 
     sync();
-    // Re-evaluate periodically so midnight transitions in Africa/Cairo take
-    // effect automatically without requiring a page reload.
-    const interval = window.setInterval(sync, 60_000 * 15);
-    return () => window.clearInterval(interval);
+    window.addEventListener("focus", handleVisibilityOrFocus);
+    document.addEventListener("visibilitychange", handleVisibilityOrFocus);
+
+    return () => {
+      disposed = true;
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+      }
+      window.removeEventListener("focus", handleVisibilityOrFocus);
+      document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
+    };
   }, [applyPhase, autoActivate, dateProvider]);
 
   return null;

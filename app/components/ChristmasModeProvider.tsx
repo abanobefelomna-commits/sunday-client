@@ -49,8 +49,8 @@ export function ChristmasModeProvider({
   const applyPhase = useCallback((nextPhase: WinterSeasonPhase) => {
     const active = nextPhase !== "default";
     applyChristmasMode(active, document.documentElement, nextPhase);
-    setEnabled(active);
-    setPhase(nextPhase);
+    setEnabled((prev) => (prev === active ? prev : active));
+    setPhase((prev) => (prev === nextPhase ? prev : nextPhase));
     if (!active) {
       void import("../lib/christmas-audio").then((m) => m.getChristmasAudio().stop());
     }

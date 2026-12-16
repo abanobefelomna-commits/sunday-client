@@ -22,7 +22,6 @@ import {
 } from "../components/auth/ChurchContextBar";
 import { withChurchParam } from "../lib/church-context";
 import { brandFor } from "../lib/branding";
-import ChristmasModeToggle from "../components/ChristmasModeToggle";
 import { useChristmasMode } from "../components/ChristmasModeProvider";
 const ChristmasLoginExperience = dynamic(
   () =>
@@ -123,7 +122,6 @@ function LoginForm() {
         </Link>
 
         <div className="auth-topbar-actions">
-          <ChristmasModeToggle placement="login" />
           <button
             type="button"
             onClick={() => setLocale(locale === "ar" ? "en" : "ar")}
