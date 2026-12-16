@@ -16,6 +16,7 @@ import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
 import { MotionGroup, MotionInView, MotionItem } from "../components/motion";
 import OfflineDataNotice from "../components/OfflineDataNotice";
+import ChristmasAnalyticsDashboard from "../components/ChristmasAnalyticsDashboard";
 import {
   Badge,
   EmptyState,
@@ -60,6 +61,7 @@ export default function AnalyticsPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [classId, setClassId] = useState("all");
+  const [view, setView] = useState<"standard" | "christmas">("standard");
 
   const overviewQuery = useCachedQuery<AnalyticsOverview>({
     type: "analytics",
@@ -107,7 +109,7 @@ export default function AnalyticsPage() {
   const load = useCallback(() => {
     overviewQuery.refetch();
     classesQuery.refetch();
-  }, [overviewQuery.refetch, classesQuery.refetch]);
+  }, [overviewQuery, classesQuery]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -184,6 +186,27 @@ export default function AnalyticsPage() {
           />
         </MotionInView>
 
+        <div className="tabs2 analytics-view-tabs" role="tablist" aria-label={t("analytics.tabsAria")}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "standard"}
+            className={view === "standard" ? "on" : ""}
+            onClick={() => setView("standard")}
+          >
+            <BarChart3 className="mr-1 inline h-4 w-4" aria-hidden="true" /> {t("analytics.tabStandard")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "christmas"}
+            className={view === "christmas" ? "on" : ""}
+            onClick={() => setView("christmas")}
+          >
+            🎄 {t("analytics.tabChristmas")}
+          </button>
+        </div>
+
         <OfflineDataNotice
           visible={overviewQuery.stale || classesQuery.stale}
           cached={overviewQuery.fromCache || classesQuery.fromCache}
@@ -259,7 +282,13 @@ export default function AnalyticsPage() {
           </>
         ) : null}
 
-        {overview && totals && distribution && followUps ? (
+        {overview && totals && distribution && followUps && view === "christmas" ? (
+          <MotionInView>
+            <ChristmasAnalyticsDashboard overview={overview} />
+          </MotionInView>
+        ) : null}
+
+        {overview && totals && distribution && followUps && view === "standard" ? (
           <>
             {!hasRecords ? (
               <Notice tone="warn">

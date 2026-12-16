@@ -6,9 +6,13 @@ import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Filter,
   HeartHandshake,
+  MessageCircle,
+  Phone,
   PlayCircle,
   Plus,
   RefreshCw,
@@ -29,6 +33,7 @@ import {
   StatCard,
 } from "../components/ui";
 import {
+  addFollowUpActivity,
   createFollowUp,
   evaluateFollowUps,
   getChildren,
@@ -36,6 +41,7 @@ import {
   getFollowUps,
   getFollowUpRules,
   getStoredUser,
+  updateFollowUp,
   updateFollowUpRule,
   type AuthUser,
   type ChildItem,
@@ -46,6 +52,18 @@ import {
   type FollowUpRule,
   type FollowUpStatus,
 } from "../lib/api";
+import {
+  BOARD_COLUMNS,
+  boardColumnToStatus,
+  splitFollowUpBoard,
+  type BoardColumn,
+} from "../lib/christmas-insights";
+import {
+  buildParentRecipients,
+  buildWhatsAppUrl,
+  canShareParentContacts,
+  normalizeEgyptianPhone,
+} from "../lib/christmas-activities";
 import {
   followUpTone,
   formatDateFor,
@@ -79,6 +97,11 @@ export default function FollowUpsPage() {
   const [debounced, setDebounced] = useState("");
   const [overdue, setOverdue] = useState(false);
   const [page, setPage] = useState(1);
+  const [view, setView] = useState<"list" | "board">("list");
+  const [boardBusyId, setBoardBusyId] = useState<string | null>(null);
+  const [boardChildren, setBoardChildren] = useState<ChildItem[]>([]);
+  const [visitIds, setVisitIds] = useState<string[]>([]);
+  const [visitStorageKey, setVisitStorageKey] = useState("ss_followups_board_visits:local");
 
   const [createOpen, setCreateOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -144,6 +167,29 @@ export default function FollowUpsPage() {
     enabled: !!user,
     fetcher: (signal) => getClasses(undefined, false, signal),
   });
+  const boardQuery = useCachedQuery<FollowUpListResponse>({
+    type: "followUps",
+    params: {
+      board: true,
+      classId: classId === "all" ? null : classId,
+      priority: priority === "all" ? null : priority,
+      search: debounced || null,
+      overdue,
+    },
+    tags: ["followUps"],
+    enabled: !!user && view === "board",
+    serializeForCache: toCachedFollowUpsResponse,
+    fetcher: (signal) =>
+      getFollowUps({
+        classId: classId === "all" ? undefined : classId,
+        priority: priority === "all" ? undefined : priority,
+        search: debounced || undefined,
+        overdue,
+        page: 1,
+        limit: 100,
+        signal,
+      }),
+  });
   const data = followUpsQuery.data ?? null;
   const classes = classesQuery.data ?? [];
   const loading = !user || followUpsQuery.loading || classesQuery.loading;
@@ -152,7 +198,127 @@ export default function FollowUpsPage() {
   const load = useCallback(() => {
     followUpsQuery.refetch();
     classesQuery.refetch();
-  }, [followUpsQuery, classesQuery]);
+    boardQuery.refetch();
+  }, [followUpsQuery, classesQuery, boardQuery]);
+
+  useEffect(() => {
+    if (!user) return;
+    let key = "ss_followups_board_visits:local";
+    try {
+      const raw = window.localStorage.getItem("ss_user");
+      const stored = raw ? (JSON.parse(raw) as AuthUser) : null;
+      if (stored?.church?.id) key = `ss_followups_board_visits:${stored.church.id}`;
+      const saved = window.localStorage.getItem(key);
+      const parsed = saved ? (JSON.parse(saved) as unknown) : [];
+      if (Array.isArray(parsed)) {
+        const list = parsed.filter((value): value is string => typeof value === "string");
+        queueMicrotask(() => setVisitIds(list));
+      }
+    } catch {
+      // ignore storage errors
+    }
+    queueMicrotask(() => setVisitStorageKey(key));
+  }, [user]);
+
+  useEffect(() => {
+    if (view !== "board" || !user || !canShareParentContacts(user)) return;
+    let active = true;
+    getChildren({ limit: 100 })
+      .then((res) => {
+        if (active) setBoardChildren(Array.isArray(res?.data) ? res.data : []);
+      })
+      .catch(() => {
+        if (active) setBoardChildren([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [view, user]);
+
+  const persistVisitIds = useCallback(
+    (next: string[]) => {
+      setVisitIds(next);
+      try {
+        window.localStorage.setItem(visitStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+    },
+    [visitStorageKey],
+  );
+
+  const visitSet = useMemo(() => new Set(visitIds), [visitIds]);
+  const boardCases = useMemo(() => boardQuery.data?.data ?? [], [boardQuery.data]);
+  const boardColumns = useMemo(
+    () => splitFollowUpBoard(boardCases, visitSet),
+    [boardCases, visitSet],
+  );
+  const canContactParents = useMemo(() => canShareParentContacts(user), [user]);
+  const parentPhoneByChild = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const recipient of buildParentRecipients(boardChildren)) {
+      const childId = recipient.id.replace(/^parent:/, "");
+      map.set(childId, recipient.phone);
+    }
+    return map;
+  }, [boardChildren]);
+
+  const moveCase = useCallback(
+    async (item: FollowUpCase, target: BoardColumn) => {
+      if (boardBusyId) return;
+      const current: BoardColumn =
+        item.status === "open"
+          ? "new"
+          : item.status === "resolved"
+            ? "done"
+            : visitSet.has(item.id)
+              ? "visit"
+              : "contacted";
+      if (current === target) return;
+      if (item.status === "dismissed") return;
+      setBoardBusyId(item.id);
+      try {
+        const nextStatus = boardColumnToStatus(target);
+        if (target === "done") {
+          await updateFollowUp(item.id, {
+            status: "resolved",
+            resolutionNotes: t("followUps.boardResolvedNote"),
+          });
+          if (visitIds.includes(item.id)) {
+            persistVisitIds(visitIds.filter((id) => id !== item.id));
+          }
+        } else {
+          await updateFollowUp(item.id, { status: nextStatus });
+          if (target === "visit") {
+            await addFollowUpActivity(item.id, {
+              type: "visit",
+              title: t("followUps.boardVisitTitle"),
+            });
+            if (!visitIds.includes(item.id)) persistVisitIds([...visitIds, item.id]);
+          } else if (visitIds.includes(item.id)) {
+            persistVisitIds(visitIds.filter((id) => id !== item.id));
+          }
+        }
+        boardQuery.refetch();
+        followUpsQuery.refetch();
+        showToast(t("followUps.boardUpdated"));
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : t("followUps.boardUpdateFailed"));
+      } finally {
+        setBoardBusyId(null);
+      }
+    },
+    [
+      boardBusyId,
+      boardQuery,
+      followUpsQuery,
+      persistVisitIds,
+      showToast,
+      t,
+      visitIds,
+      visitSet,
+    ],
+  );
 
   const summary = data?.meta.summary ?? { open: 0, inProgress: 0, overdue: 0, resolved: 0, total: 0 };
   const totalPages = data?.meta.totalPages ?? 1;
@@ -277,31 +443,54 @@ export default function FollowUpsPage() {
         ) : null}
 
         <section className="surface surface-pad stack">
-          <div className="tabs2" role="tablist" aria-label={t("followUps.filterAria")}>
-            {(
-              [
-                ["active", t("followUps.tabActive")],
-                ["all", t("followUps.tabAll")],
-                ["open", t("followUps.tabOpen")],
-                ["in_progress", t("followUps.tabInProgress")],
-                ["resolved", t("followUps.tabResolved")],
-                ["dismissed", t("followUps.tabDismissed")],
-              ] as Array<[StatusFilter, string]>
-            ).map(([value, label]) => (
-              <button
-                key={value}
-                type="button"
-                role="tab"
-                aria-selected={status === value}
-                onClick={() => {
-                  setStatus(value);
-                  setPage(1);
-                }}
-              >
-                {label}
-              </button>
-            ))}
+          <div className="tabs2 followups-view-tabs" role="tablist" aria-label={t("followUps.viewAria")}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "list"}
+              className={view === "list" ? "on" : ""}
+              onClick={() => setView("list")}
+            >
+              {t("followUps.viewList")}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={view === "board"}
+              className={view === "board" ? "on" : ""}
+              onClick={() => setView("board")}
+            >
+              {t("followUps.viewBoard")}
+            </button>
           </div>
+
+          {view === "list" ? (
+            <div className="tabs2" role="tablist" aria-label={t("followUps.filterAria")}>
+              {(
+                [
+                  ["active", t("followUps.tabActive")],
+                  ["all", t("followUps.tabAll")],
+                  ["open", t("followUps.tabOpen")],
+                  ["in_progress", t("followUps.tabInProgress")],
+                  ["resolved", t("followUps.tabResolved")],
+                  ["dismissed", t("followUps.tabDismissed")],
+                ] as Array<[StatusFilter, string]>
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={status === value}
+                  onClick={() => {
+                    setStatus(value);
+                    setPage(1);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : null}
 
           <div className="filters">
             <label className="sb" style={{ flex: 1, minWidth: 220 }}>
@@ -364,8 +553,74 @@ export default function FollowUpsPage() {
           </div>
 
           {error ? <Notice tone="danger">{error}</Notice> : null}
+          {view === "board" && boardQuery.error ? <Notice tone="danger">{boardQuery.error}</Notice> : null}
 
-          {loading ? (
+          {view === "board" ? (
+            boardQuery.loading && !boardQuery.data ? (
+              <SkeletonRows rows={4} height={130} />
+            ) : boardQuery.data ? (
+              <div className="xmas-board" role="region" aria-label={t("followUps.boardAria")}>
+                <p className="xmas-board-hint">{t("followUps.boardMoveHint")}</p>
+                <div className="xmas-board-grid">
+                  {BOARD_COLUMNS.map((column) => {
+                    const items = boardColumns[column];
+                    const labelKey =
+                      column === "new"
+                        ? "followUps.boardNew"
+                        : column === "contacted"
+                          ? "followUps.boardContacted"
+                          : column === "visit"
+                            ? "followUps.boardVisit"
+                            : "followUps.boardDone";
+                    return (
+                      <section
+                        key={column}
+                        className={`xmas-board-col xmas-board-col--${column}`}
+                        aria-label={t(labelKey)}
+                        onDragOver={(event) => event.preventDefault()}
+                        onDrop={(event) => {
+                          event.preventDefault();
+                          const id = event.dataTransfer.getData("text/plain");
+                          const item = boardCases.find((entry) => entry.id === id);
+                          if (item) void moveCase(item, column);
+                        }}
+                      >
+                        <header className="xmas-board-col-head">
+                          <h3>{t(labelKey)}</h3>
+                          <Badge tone={column === "done" ? "ok" : column === "visit" ? "violet" : column === "new" ? "danger" : "warn"}>
+                            {number(items.length)}
+                          </Badge>
+                        </header>
+                        <div className="xmas-board-cards">
+                          {items.length === 0 ? (
+                            <p className="xmas-board-empty">{t("followUps.boardEmpty")}</p>
+                          ) : (
+                            items.map((item) => (
+                              <BoardCard
+                                key={item.id}
+                                item={item}
+                                column={column}
+                                moveCase={moveCase}
+                                busy={boardBusyId === item.id}
+                                canContact={canContactParents}
+                                parentPhone={parentPhoneByChild.get(item.childId) ?? null}
+                                columnLabels={{
+                                  new: t("followUps.boardNew"),
+                                  contacted: t("followUps.boardContacted"),
+                                  visit: t("followUps.boardVisit"),
+                                  done: t("followUps.boardDone"),
+                                }}
+                              />
+                            ))
+                          )}
+                        </div>
+                      </section>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null
+          ) : loading ? (
             <SkeletonRows rows={6} height={90} />
           ) : !followUpsQuery.data ? null : cases.length === 0 ? (
             <EmptyState
@@ -386,7 +641,7 @@ export default function FollowUpsPage() {
             </div>
           )}
 
-          {totalPages > 1 ? (
+          {view === "list" && totalPages > 1 ? (
             <nav className="grow-wrap" style={{ justifyContent: "center" }} aria-label={t("common.paginationAria")}>
               <button type="button" className="btn ghost sm" onClick={() => setPage((value) => Math.max(1, value - 1))} disabled={page <= 1}>
                 {t("common.prev")}
@@ -419,6 +674,165 @@ export default function FollowUpsPage() {
 
       <BottomNav />
     </div>
+  );
+}
+
+function BoardCard({
+  item,
+  column,
+  moveCase,
+  busy,
+  canContact,
+  parentPhone,
+  columnLabels,
+}: {
+  item: FollowUpCase;
+  column: BoardColumn;
+  moveCase: (item: FollowUpCase, target: BoardColumn) => Promise<void>;
+  busy: boolean;
+  canContact: boolean;
+  parentPhone: string | null;
+  columnLabels: Record<BoardColumn, string>;
+}) {
+  const { t, locale, number } = useI18n();
+  const index = BOARD_COLUMNS.indexOf(column);
+  const prev = index > 0 ? BOARD_COLUMNS[index - 1] : null;
+  const next = index < BOARD_COLUMNS.length - 1 ? BOARD_COLUMNS[index + 1] : null;
+  const normalized = canContact && parentPhone ? normalizeEgyptianPhone(parentPhone) : null;
+  const whatsappUrl = canContact && parentPhone
+    ? buildWhatsAppUrl(parentPhone, t("followUps.boardWhatsAppMessage", { name: item.child.name }))
+    : null;
+  const telHref =
+    canContact && parentPhone
+      ? `tel:${normalized ? `+${normalized}` : parentPhone.replace(/[^\d+]/g, "")}`
+      : null;
+  return (
+    <article
+      className={`xmas-board-card${busy ? " is-busy" : ""}`}
+      draggable={!busy}
+      aria-busy={busy || undefined}
+      onDragStart={(event) => {
+        if (busy) {
+          event.preventDefault();
+          return;
+        }
+        event.dataTransfer.setData("text/plain", item.id);
+        event.dataTransfer.effectAllowed = "move";
+      }}
+    >
+      <div className="xmas-board-card-head">
+        <Link href={`/children/${item.childId}`} className="xmas-board-card-name">
+          <span className="avatar-md" aria-hidden="true">
+            {initials(item.child.name)}
+          </span>
+          <b>{item.child.name}</b>
+        </Link>
+        <Badge tone={priorityTone(item.priority)}>{t(`priority.${item.priority}`)}</Badge>
+      </div>
+
+      <div className="xmas-board-badges">
+        {item.isOverdue ? <Badge tone="danger">{t("common.overdue")}</Badge> : null}
+        {item.class?.name ? <Badge tone="muted">{item.class.name}</Badge> : null}
+      </div>
+
+      <p className="xmas-board-reason">{item.reason}</p>
+
+      <div className="xmas-board-meta">
+        <span>
+          <Clock className="h-3.5 w-3.5" aria-hidden="true" /> {formatDateFor(item.dueDate, locale)}
+        </span>
+        <span>{t("followUps.servant", { name: item.servant?.name || t("common.notAssigned") })}</span>
+        <span>{t("followUps.activities", { count: number(item.activityCount) })}</span>
+      </div>
+
+      <div className="xmas-board-quick">
+        {telHref ? (
+          <a className="xmas-board-quick-btn" href={telHref} aria-label={t("followUps.boardCall")}>
+            <Phone className="h-4 w-4" aria-hidden="true" /> {t("followUps.boardCall")}
+          </a>
+        ) : (
+          <button
+            type="button"
+            className="xmas-board-quick-btn"
+            disabled
+            title={t("followUps.boardNoPhone")}
+          >
+            <Phone className="h-4 w-4" aria-hidden="true" /> {t("followUps.boardNoPhone")}
+          </button>
+        )}
+        {whatsappUrl ? (
+          <a
+            className="xmas-board-quick-btn xmas-board-quick-btn--wa"
+            href={whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={t("followUps.boardWhatsApp")}
+          >
+            <MessageCircle className="h-4 w-4" aria-hidden="true" /> {t("followUps.boardWhatsApp")}
+          </a>
+        ) : (
+          <button
+            type="button"
+            className="xmas-board-quick-btn xmas-board-quick-btn--wa"
+            disabled
+            title={t("followUps.boardNoPhone")}
+          >
+            <MessageCircle className="h-4 w-4" aria-hidden="true" /> {t("followUps.boardWhatsApp")}
+          </button>
+        )}
+      </div>
+
+      <div className="xmas-board-actions">
+        <div className="xmas-board-move">
+          {prev ? (
+            <button
+              type="button"
+              className="xmas-board-move-btn"
+              disabled={busy}
+              onClick={() => void moveCase(item, prev)}
+              aria-label={t("followUps.boardMoveAria", {
+                name: item.child.name,
+                column: columnLabels[prev],
+              })}
+            >
+              <ChevronRight className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+              {t("followUps.boardMovePrev")}
+            </button>
+          ) : null}
+          {next ? (
+            <button
+              type="button"
+              className="xmas-board-move-btn"
+              disabled={busy}
+              onClick={() => void moveCase(item, next)}
+              aria-label={t("followUps.boardMoveAria", {
+                name: item.child.name,
+                column: columnLabels[next],
+              })}
+            >
+              {t("followUps.boardMoveNext")}
+              <ChevronLeft className="h-4 w-4 rtl:rotate-180" aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+
+        <div className="xmas-board-actions-end">
+          {column !== "done" ? (
+            <button
+              type="button"
+              className="xmas-board-done-btn"
+              disabled={busy || item.status === "dismissed"}
+              onClick={() => void moveCase(item, "done")}
+            >
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> {t("followUps.boardDone")}
+            </button>
+          ) : null}
+          <Link href={`/follow-ups/${item.id}`} className="xmas-board-details">
+            {t("common.details")} <ArrowLeft className="h-3.5 w-3.5 rtl:rotate-180" aria-hidden="true" />
+          </Link>
+        </div>
+      </div>
+    </article>
   );
 }
 
