@@ -3919,6 +3919,98 @@ html[data-christmas="true"] .xmas-stamp--excused { background: #c9b8ff; }
   100% { opacity: 0; transform: rotate(-8deg) scale(0.96); }
 }
 
+/* Festive badges, chips, empty states, tabs and modal surfaces (Christmas mode only) */
+html[data-christmas="true"] .badge {
+  border: 2.5px solid #1a0f2e;
+  border-radius: 99px;
+  font-weight: 800;
+  color: #1a0f2e;
+  box-shadow: 2px 2px 0 #1a0f2e;
+}
+
+html[data-christmas="true"] .badge.ok { background: #8ff0bd; }
+html[data-christmas="true"] .badge.warn { background: #ffd23f; }
+html[data-christmas="true"] .badge.danger { background: #ff8a96; }
+html[data-christmas="true"] .badge.violet { background: #c9b8ff; }
+html[data-christmas="true"] .badge.pri { background: #ff9ec4; }
+html[data-christmas="true"] .badge.muted { background: #ffffff; }
+
+html[data-christmas="true"] .chip {
+  border: 2.5px solid #1a0f2e;
+  border-radius: 99px;
+  background: #ffffff;
+  color: #1a0f2e;
+  font-weight: 800;
+  box-shadow: 2px 2px 0 #1a0f2e;
+}
+
+html[data-christmas="true"] .chip.on {
+  background: #ffd23f;
+}
+
+html[data-christmas="true"] .chip:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 #1a0f2e;
+}
+
+html[data-christmas="true"] .tabs2 {
+  border: var(--nb-bd);
+  border-radius: 14px;
+  background: #ffffff;
+  padding: 4px;
+  box-shadow: 3px 3px 0 #1a0f2e;
+}
+
+html[data-christmas="true"] .tabs2 button {
+  border: 2.5px solid transparent;
+  border-radius: 10px;
+  font-weight: 800;
+  min-height: 44px;
+}
+
+html[data-christmas="true"] .tabs2 button[aria-selected="true"],
+html[data-christmas="true"] .tabs2 button.on {
+  border-color: #1a0f2e;
+  background: #ffd23f;
+  color: #1a0f2e;
+  box-shadow: 2px 2px 0 #1a0f2e;
+}
+
+html[data-christmas="true"] .empty {
+  border: 3px dashed #1a0f2e;
+  border-radius: var(--nb-r);
+  background: #fffbe8;
+}
+
+html[data-christmas="true"] .empty-icon {
+  border: var(--nb-bd);
+  border-radius: 14px;
+  background: #ffd23f;
+  color: #1a0f2e;
+  box-shadow: 3px 3px 0 #1a0f2e;
+}
+
+html[data-christmas="true"] .surface-head {
+  padding-bottom: 10px;
+  border-bottom: 3px dashed rgba(26, 15, 46, 0.22);
+}
+
+html[data-christmas="true"] .skeleton,
+html[data-christmas="true"] .sk {
+  border: 2.5px solid #1a0f2e;
+  border-radius: 12px;
+  background: repeating-linear-gradient(-45deg, #fff4d9 0 12px, #ffffff 12px 24px);
+}
+
+html[data-christmas="true"] .toast {
+  border: var(--nb-bd);
+  border-radius: 14px;
+  background: #1a0f2e;
+  color: #ffd23f;
+  box-shadow: 4px 4px 0 #ffd23f;
+  font-weight: 800;
+}
+
 /* Touch targets: all Christmas-mode controls stay >= 44px */
 html[data-christmas="true"] .ib,
 html[data-christmas="true"] .av {

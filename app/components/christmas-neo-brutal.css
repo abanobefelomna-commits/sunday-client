@@ -1,5 +1,22 @@
 /* Lazy-loaded Neo-Brutalism Christmas Chrome (only when Christmas mode is active inside the app) */
 
+/* Single capped snow canvas, paused when the tab is hidden, hidden for reduced motion */
+.xmas-snow-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 45;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  opacity: 0.72;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xmas-snow-canvas {
+    display: none;
+  }
+}
+
 .xmas-garland {
   position: relative;
   width: 100%;

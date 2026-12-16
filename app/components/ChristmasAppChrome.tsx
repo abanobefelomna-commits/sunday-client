@@ -21,6 +21,112 @@ function daysUntilCopticChristmas(): number {
   return Math.max(0, Math.ceil((target.getTime() - today.getTime()) / 86_400_000));
 }
 
+/**
+ * Lightweight festive snow layer. One canvas only, capped particle count,
+ * paused while the tab is hidden, and completely disabled for reduced motion.
+ */
+function SnowLayer() {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)");
+    if (reduce.matches) return;
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext("2d");
+    if (!canvas || !ctx) return;
+
+    type Flake = { x: number; y: number; r: number; vy: number; drift: number; phase: number; color: string };
+    const colors = ["#ffffff", "#ffd23f", "#ff9ec4", "#7cd4ff", "#8ff0bd"];
+    let flakes: Flake[] = [];
+    let width = 0;
+    let height = 0;
+    let frame = 0;
+    let running = true;
+
+    const seed = () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const count = Math.min(54, Math.max(22, Math.floor(width / 26)));
+      flakes = Array.from({ length: count }, (_, i) => ({
+        x: Math.random() * width,
+        y: Math.random() * height,
+        r: 1.6 + Math.random() * 2.8,
+        vy: 0.35 + Math.random() * 0.75,
+        drift: 0.4 + Math.random() * 0.9,
+        phase: Math.random() * Math.PI * 2,
+        color: colors[i % colors.length],
+      }));
+    };
+
+    const draw = (time: number) => {
+      if (!running) return;
+      ctx.clearRect(0, 0, width, height);
+      for (const flake of flakes) {
+        flake.y += flake.vy;
+        flake.phase += 0.012;
+        if (flake.y > height + 6) {
+          flake.y = -6;
+          flake.x = Math.random() * width;
+        }
+        const x = flake.x + Math.sin(flake.phase) * flake.drift * 6;
+        ctx.globalAlpha = 0.65;
+        ctx.fillStyle = flake.color;
+        ctx.beginPath();
+        ctx.arc(x, flake.y, flake.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      frame = requestAnimationFrame(draw);
+    };
+
+    const start = () => {
+      if (running && !frame) frame = requestAnimationFrame(draw);
+    };
+    const stop = () => {
+      if (frame) cancelAnimationFrame(frame);
+      frame = 0;
+    };
+    const onVisibility = () => {
+      running = !document.hidden;
+      if (running) start();
+      else stop();
+    };
+    const onResize = () => seed();
+    const onMotionChange = () => {
+      if (reduce.matches) {
+        running = false;
+        stop();
+        ctx.clearRect(0, 0, width, height);
+      } else if (!running) {
+        running = !document.hidden;
+        if (running) start();
+      }
+    };
+
+    seed();
+    running = !document.hidden;
+    if (running) frame = requestAnimationFrame(draw);
+    window.addEventListener("resize", onResize);
+    document.addEventListener("visibilitychange", onVisibility);
+    reduce.addEventListener?.("change", onMotionChange);
+    return () => {
+      running = false;
+      stop();
+      window.removeEventListener("resize", onResize);
+      document.removeEventListener("visibilitychange", onVisibility);
+      reduce.removeEventListener?.("change", onMotionChange);
+    };
+  }, []);
+
+  return <canvas ref={canvasRef} className="xmas-snow-canvas" data-xmas-snow="true" aria-hidden="true" />;
+}
+
 export function ChristmasAppChrome() {
   const { locale, t } = useI18n();
   const pathname = usePathname();
@@ -121,6 +227,7 @@ export function ChristmasAppChrome() {
 
   return (
     <>
+      <SnowLayer />
       <div className="xmas-garland" aria-hidden="true" />
       <div className="xmas-ticker" aria-hidden="true">
         <div className="xmas-ticker-track">
