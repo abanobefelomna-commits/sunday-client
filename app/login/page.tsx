@@ -23,6 +23,7 @@ import {
 import { withChurchParam } from "../lib/church-context";
 import { brandFor } from "../lib/branding";
 import ChristmasModeToggle from "../components/ChristmasModeToggle";
+<<<<<<< HEAD
 import { useChristmasMode } from "../components/ChristmasModeProvider";
 const ChristmasLoginExperience = dynamic(
   () =>
@@ -31,6 +32,8 @@ const ChristmasLoginExperience = dynamic(
     ),
   { ssr: false },
 );
+=======
+>>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
 
 function nextDestination(value: string | null): string {
   const safe = safeNextPath(value, null);

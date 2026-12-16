@@ -12,7 +12,10 @@ import { applyChristmasMode } from "../lib/christmas-mode";
 interface ChristmasModeContextValue {
   enabled: boolean;
   toggle: () => void;
+<<<<<<< HEAD
   disable: () => void;
+=======
+>>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
 }
 
 const ChristmasModeContext = createContext<ChristmasModeContextValue | null>(null);
@@ -24,6 +27,7 @@ export function ChristmasModeProvider({ children }: { children: ReactNode }) {
     const next = !enabled;
     applyChristmasMode(next, document.documentElement);
     setEnabled(next);
+<<<<<<< HEAD
     if (!next) {
       void import("../lib/christmas-audio").then((m) => m.getChristmasAudio().stop());
     }
@@ -37,6 +41,12 @@ export function ChristmasModeProvider({ children }: { children: ReactNode }) {
 
   return (
     <ChristmasModeContext.Provider value={{ enabled, toggle, disable }}>
+=======
+  }, [enabled]);
+
+  return (
+    <ChristmasModeContext.Provider value={{ enabled, toggle }}>
+>>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
       {children}
     </ChristmasModeContext.Provider>
   );
@@ -49,6 +59,7 @@ export function useChristmasMode(): ChristmasModeContextValue {
   }
   return value;
 }
+<<<<<<< HEAD
 
 /**
  * Optional variant for shared UI primitives that may render outside the
@@ -58,3 +69,5 @@ export function useChristmasMode(): ChristmasModeContextValue {
 export function useChristmasModeOptional(): ChristmasModeContextValue | null {
   return useContext(ChristmasModeContext);
 }
+=======
+>>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)

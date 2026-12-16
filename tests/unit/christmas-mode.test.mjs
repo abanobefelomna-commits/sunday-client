@@ -57,6 +57,10 @@ test("the same accessible toggle is wired into sign-in and app navigation", asyn
   assert.match(nav, /placement="sidebar"/);
   assert.doesNotMatch(header, /ChristmasModeToggle/);
   assert.match(css, /html\[data-christmas="true"\]/);
+<<<<<<< HEAD
   assert.doesNotMatch(publicCss, /html\[data-christmas="true"\]/);
+=======
+  assert.match(publicCss, /html\[data-christmas="true"\]/);
+>>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
   assert.match(css, /\.christmas-mode-toggle--sidebar/);
 });

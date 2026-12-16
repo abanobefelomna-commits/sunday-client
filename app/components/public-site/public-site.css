@@ -463,3 +463,179 @@
   .pf-flowFooter { align-items: flex-start; flex-direction: column; gap: 8px; padding-inline: 15px; }
 }
 @media (prefers-reduced-motion: reduce) { .pf-flowSite *, .pf-flowSite *::before, .pf-flowSite *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
+
+/* Christmas mode recolors the existing public site without changing its layout or imagery. */
+html[data-christmas="true"] .ps-publicSite {
+  --sky-50: #f4f7f2;
+  --sky-100: #e9f0e8;
+  --sky-200: #d2dfd1;
+  --blue-500: #a03a4b;
+  --blue-600: #872a3b;
+  --navy-900: #19382b;
+  --navy-700: #385b49;
+  --ink: #20372b;
+  --muted: #5b6e60;
+  --gold: #c29a43;
+  --line: #d9e4d8;
+  --surface: #fffefa;
+  --shadow: 0 22px 65px rgba(31, 72, 54, 0.12);
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, 0.82) 0 1px, transparent 1.8px) 3px 8px / 112px 145px,
+    radial-gradient(circle, rgba(194, 154, 67, 0.18) 0 1px, transparent 1.8px) 51px 42px / 163px 191px,
+    #f7f8f3;
+}
+
+html[data-christmas="true"] .ps-header {
+  background: rgba(255, 254, 250, 0.91);
+  border-bottom-color: rgba(194, 154, 67, 0.27);
+}
+
+html[data-christmas="true"] .ps-brandMark {
+  color: #872a3b;
+  background: linear-gradient(145deg, #f6e8dd, #fffefa);
+  border-color: #dfc994;
+}
+
+html[data-christmas="true"] .ps-primaryButton {
+  background: linear-gradient(135deg, #9b2f42, #7e2737);
+  border-color: #8c2b3c;
+  box-shadow: 0 10px 24px rgba(117, 34, 51, 0.23);
+}
+
+html[data-christmas="true"] .ps-primaryButton:hover {
+  background: linear-gradient(135deg, #84283a, #692030);
+}
+
+html[data-christmas="true"] .ps-secondaryButton {
+  color: #236246;
+  border-color: #bfd3c4;
+  background: #fffefa;
+}
+
+html[data-christmas="true"] .ps-hero {
+  background:
+    radial-gradient(ellipse at 78% 18%, rgba(219, 194, 132, 0.32), transparent 30%),
+    radial-gradient(ellipse at 8% 92%, rgba(103, 159, 120, 0.18), transparent 40%),
+    linear-gradient(145deg, #f6f8f2, #e9f0e8 72%, #f9f5e9);
+}
+
+html[data-christmas="true"] .ps-heroGlow {
+  background:
+    radial-gradient(ellipse at 12% 18%, rgba(255, 255, 255, 0.9), transparent 43%),
+    radial-gradient(ellipse at 91% 90%, rgba(171, 204, 174, 0.46), transparent 35%);
+}
+
+html[data-christmas="true"] .ps-eyebrow {
+  color: #872a3b;
+  border-color: #e4d5b2;
+  background: rgba(255, 254, 250, 0.8);
+}
+
+html[data-christmas="true"] .ps-heroImageWrap {
+  border-color: rgba(255, 254, 250, 0.92);
+  background: linear-gradient(135deg, #e3ece3, #fffefa);
+  box-shadow: 0 28px 70px rgba(34, 78, 52, 0.16);
+}
+
+html[data-christmas="true"] .ps-heroImageCaption {
+  border-color: rgba(255, 254, 250, 0.9);
+}
+
+html[data-christmas="true"] .ps-heroImageCaption > span,
+html[data-christmas="true"] .ps-benefitIcon,
+html[data-christmas="true"] .ps-contactIcon {
+  color: #236246;
+  background: #e8f1e7;
+}
+
+html[data-christmas="true"] .ps-benefits,
+html[data-christmas="true"] .ps-featureCard,
+html[data-christmas="true"] .ps-stepCard,
+html[data-christmas="true"] .ps-faqItem,
+html[data-christmas="true"] .ps-contactCard {
+  border-color: #d9e4d8;
+}
+
+html[data-christmas="true"] .ps-featuresSection {
+  background: linear-gradient(180deg, #edf3eb, #f7f8f3);
+}
+
+html[data-christmas="true"] .ps-featureIconAvailable,
+html[data-christmas="true"] .ps-featureIconPlanned {
+  color: #236246;
+  background: #e7f0e5;
+}
+
+html[data-christmas="true"] .ps-previewBanner {
+  border-color: #2b6849;
+  background:
+    radial-gradient(ellipse at 8% 20%, rgba(194, 154, 67, 0.27), transparent 38%),
+    linear-gradient(110deg, #762638, #8e2c3c 53%, #17533b);
+  box-shadow: 0 23px 54px rgba(40, 58, 42, 0.2);
+}
+
+html[data-christmas="true"] .ps-footer {
+  background: #183d2e;
+}
+
+html[data-christmas="true"] .ps-footer .ps-brandMark {
+  color: #f1d58e;
+  border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+html[data-christmas="true"] .pf-flowSite {
+  --pf-blue: #872a3b;
+  --pf-blue-strong: #742332;
+  --pf-ink: #20372b;
+  --pf-muted: #5b6e60;
+  --pf-line: #d9e4d8;
+  --pf-surface: #fffefa;
+  color: #20372b;
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, 0.8) 0 1px, transparent 1.8px) 3px 8px / 112px 145px,
+    #f7f8f3;
+}
+
+html[data-christmas="true"] .pf-flowHeader {
+  background: rgba(255, 254, 250, 0.92);
+  border-bottom-color: rgba(194, 154, 67, 0.28);
+}
+
+html[data-christmas="true"] .pf-flowBrandMark {
+  color: #fffefa;
+  background: linear-gradient(135deg, #9b2f42, #256c4e);
+}
+
+html[data-christmas="true"] .pf-flowCard,
+html[data-christmas="true"] .pf-policyBody,
+html[data-christmas="true"] .pf-churchCard,
+html[data-christmas="true"] .pf-matchCard,
+html[data-christmas="true"] .pf-codeBlock {
+  color: #20372b;
+  border-color: #d9e4d8;
+  background-color: #fffefa;
+}
+
+html[data-christmas="true"] .pf-flowAction,
+html[data-christmas="true"] .pf-formButton {
+  color: #fffefa;
+  border-color: #872a3b;
+  background: linear-gradient(120deg, #9b2f42, #7e2737);
+}
+
+html[data-christmas="true"] .pf-flowAction:hover,
+html[data-christmas="true"] .pf-formButton:hover {
+  background: linear-gradient(120deg, #84283a, #692030);
+}
+
+html[data-christmas="true"] .pf-flowFooter {
+  color: #e6eee7;
+  border-top-color: rgba(255, 255, 255, 0.15);
+  background: #183d2e;
+}
+
+html[data-christmas="true"] .pf-flowFooter a,
+html[data-christmas="true"] .pf-joinLink {
+  color: #f0d48e;
+}

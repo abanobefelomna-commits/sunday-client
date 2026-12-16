@@ -3403,6 +3403,7 @@ table.data tbody tr:hover { background: color-mix(in srgb, var(--pri) 4%, transp
   }
 }
 
+<<<<<<< HEAD
 /* =====================================================================
    Christmas Mode: Neo-Brutalism In-App Theme (scoped to [data-christmas='true'] / [data-season='christmas'])
    Public landing page (.ps-publicSite) is strictly excluded.
@@ -3508,10 +3509,105 @@ html[data-christmas="true"] .tb2 {
   box-shadow: var(--nb-sh);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+=======
+/* Reversible Christmas palette. All rules stay scoped to the root attribute. */
+html[data-christmas="true"] {
+  color-scheme: light;
+  --bg: #f4f7f2;
+  --ink: #183329;
+  --mute: #617268;
+  --line: #dbe5db;
+  --card: #fffefa;
+  --pri: #9b2f42;
+  --pri-hover: #7f2435;
+  --accent: #bd9846;
+  --accent-soft: #f5edd9;
+  --on: #ffffff;
+  --ok: #256c4e;
+  --ok-soft: #e4f2e9;
+  --warn: #a77724;
+  --warn-soft: #faf0d9;
+  --shadow-sm: 0 1px 2px rgba(24, 51, 41, 0.05), 0 9px 22px -17px rgba(24, 51, 41, 0.38);
+  --shadow-md: 0 2px 5px rgba(24, 51, 41, 0.07), 0 20px 45px -30px rgba(24, 51, 41, 0.44);
+}
+
+html[data-christmas="true"][data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #101b18;
+  --ink: #edf4ee;
+  --mute: #a6b6aa;
+  --line: #33463b;
+  --card: #182620;
+  --pri: #dc7a86;
+  --pri-hover: #ee929a;
+  --accent: #d7bb72;
+  --accent-soft: #493f23;
+  --on: #101b18;
+  --ok: #70c49a;
+  --ok-soft: #18382a;
+  --warn: #e6c374;
+  --warn-soft: #3d321a;
+  --danger-soft: #482528;
+  --violet-soft: #332b44;
+}
+
+html[data-christmas="true"] body {
+  color: var(--ink);
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(circle, rgba(255, 255, 255, 0.68) 0 1px, transparent 1.8px),
+    radial-gradient(circle, rgba(189, 152, 70, 0.14) 0 1px, transparent 1.8px);
+  background-position: 3px 7px, 47px 39px;
+  background-size: 118px 151px, 171px 197px;
+  transition: background-color 220ms ease, color 220ms ease;
+}
+
+html[data-christmas="true"] body.in-app {
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, 0.76) 0 1px, transparent 1.8px) 3px 7px / 104px 136px,
+    radial-gradient(circle, rgba(189, 152, 70, 0.22) 0 1px, transparent 1.9px) 47px 39px / 157px 183px,
+    radial-gradient(60% 45% at 92% -8%, color-mix(in srgb, var(--pri) 12%, transparent), transparent),
+    radial-gradient(45% 35% at 5% 30%, color-mix(in srgb, var(--ok) 8%, transparent), transparent),
+    var(--bg);
+}
+
+html[data-christmas="true"] .ab {
+  background: color-mix(in srgb, var(--card) 91%, transparent);
+  border-bottom-color: color-mix(in srgb, var(--accent) 32%, var(--line));
+}
+
+html[data-christmas="true"] .lg2,
+html[data-christmas="true"] .av {
+  background: linear-gradient(135deg, var(--pri), var(--ok));
+}
+
+html[data-christmas="true"] .ib:hover {
+  border-color: var(--accent);
+  color: var(--pri);
+}
+
+html[data-christmas="true"] .tb2 {
+  color: #fff8e8;
+  background: linear-gradient(160deg, #922d40 0%, #752536 57%, #174a37 100%);
+  border-color: rgba(226, 195, 125, 0.55);
+  box-shadow: 0 18px 40px -18px rgba(46, 31, 27, 0.55);
+}
+
+html[data-christmas="true"] .sidebar-brand {
+  color: #fff8e8;
+  border-color: rgba(244, 224, 178, 0.28);
+}
+
+html[data-christmas="true"] .sidebar-brand-mark {
+  color: #fff8e8;
+  background: linear-gradient(135deg, #b3444e, #26734f);
+  border: 1px solid rgba(238, 208, 133, 0.6);
+>>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
 }
 
 html[data-christmas="true"] .tb2 a,
 html[data-christmas="true"] .nav-more {
+<<<<<<< HEAD
   border: 3px solid transparent;
   border-radius: 14px;
   color: var(--ink);
@@ -3537,6 +3633,153 @@ html[data-christmas="true"] .tb2 a.on {
   border-color: #1a0f2e;
   box-shadow: var(--nb-sh-s);
   transform: rotate(-1deg);
+=======
+  color: rgba(255, 248, 232, 0.82);
+}
+
+html[data-christmas="true"] .tb2 a.on,
+html[data-christmas="true"] .tb2 a:hover,
+html[data-christmas="true"] .nav-more:hover {
+  color: #ffe4a1;
+}
+
+html[data-christmas="true"] .nav-active-indicator,
+html[data-christmas="true"] .tb2 a.on {
+  background: linear-gradient(100deg, rgba(255, 230, 170, 0.2), rgba(129, 198, 151, 0.13));
+}
+
+html[data-christmas="true"] .surface,
+html[data-christmas="true"] .sheet,
+html[data-christmas="true"] .auth-card,
+html[data-christmas="true"] .cp {
+  background-color: var(--card);
+  border-color: color-mix(in srgb, var(--accent) 24%, var(--line));
+  box-shadow: var(--shadow-sm);
+}
+
+html[data-christmas="true"] .btn:not(.ghost) {
+  background: linear-gradient(120deg, var(--pri), color-mix(in srgb, var(--pri) 74%, #6f2333));
+  box-shadow: 0 8px 22px -10px color-mix(in srgb, var(--pri) 60%, transparent);
+}
+
+html[data-christmas="true"] .btn:not(.ghost):hover {
+  background: linear-gradient(120deg, var(--pri-hover), var(--pri));
+}
+
+html[data-christmas="true"] .btn.ghost {
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+}
+
+html[data-christmas="true"] .hero-inner-card {
+  background:
+    radial-gradient(ellipse at 90% 0%, rgba(228, 195, 122, 0.24), transparent 40%),
+    linear-gradient(120deg, #712536 0%, #8e2c3c 48%, #17533b 112%);
+  box-shadow: 0 24px 54px -30px rgba(47, 37, 31, 0.7);
+}
+
+html[data-christmas="true"] .kpi-grid-item .surface {
+  border-top: 2px solid color-mix(in srgb, var(--accent) 56%, var(--line));
+}
+
+html[data-christmas="true"] .auth-page {
+  background:
+    radial-gradient(circle, rgba(255, 255, 255, 0.78) 0 1px, transparent 1.8px) 2px 8px / 96px 132px,
+    radial-gradient(circle, rgba(238, 205, 126, 0.5) 0 1px, transparent 2px) 46px 37px / 161px 177px,
+    radial-gradient(ellipse at 86% 10%, rgba(213, 177, 100, 0.2), transparent 32%),
+    radial-gradient(ellipse at 12% 90%, rgba(36, 112, 76, 0.3), transparent 38%),
+    linear-gradient(145deg, #102738, #173b47 55%, #173b30);
+}
+
+html[data-christmas="true"] .auth-card {
+  border-color: rgba(221, 191, 119, 0.62);
+  box-shadow: 0 28px 75px rgba(5, 19, 24, 0.36);
+}
+
+html[data-christmas="true"] .auth-mark {
+  background: linear-gradient(135deg, #9b2f42, #256c4e);
+  border: 1px solid rgba(238, 211, 145, 0.75);
+}
+
+html[data-christmas="true"] .auth-accent-link {
+  color: var(--pri);
+}
+
+html[data-christmas="true"] input,
+html[data-christmas="true"] select,
+html[data-christmas="true"] textarea {
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+html[data-christmas="true"] table th {
+  background-color: color-mix(in srgb, var(--ok) 8%, var(--card));
+  color: var(--ink);
+}
+
+html[data-christmas="true"] table td {
+  border-color: var(--line);
+}
+
+html[data-christmas="true"] .bg-white {
+  background-color: var(--card);
+}
+
+html[data-christmas="true"] .bg-slate-50,
+html[data-christmas="true"] .bg-slate-100 {
+  background-color: color-mix(in srgb, var(--ok) 5%, var(--card));
+}
+
+html[data-christmas="true"] .text-slate-900,
+html[data-christmas="true"] .text-slate-800 {
+  color: var(--ink);
+}
+
+html[data-christmas="true"] .text-slate-700,
+html[data-christmas="true"] .text-slate-600,
+html[data-christmas="true"] .text-slate-500 {
+  color: var(--mute);
+}
+
+html[data-christmas="true"] .border-slate-100,
+html[data-christmas="true"] .border-slate-200 {
+  border-color: var(--line);
+}
+
+html[data-christmas="true"] .text-indigo-700,
+html[data-christmas="true"] .text-indigo-600 {
+  color: var(--pri);
+}
+
+html[data-christmas="true"] .bg-indigo-50,
+html[data-christmas="true"] .bg-indigo-100 {
+  background-color: color-mix(in srgb, var(--pri) 8%, var(--card));
+}
+
+html[data-christmas="true"] .border-indigo-100,
+html[data-christmas="true"] .border-indigo-200 {
+  border-color: color-mix(in srgb, var(--pri) 24%, var(--line));
+}
+
+.surface,
+.auth-card,
+.tb2,
+.ab,
+.hero-inner-card,
+.ps-header,
+.ps-hero,
+.ps-featureCard,
+.ps-stepCard,
+.ps-faqItem,
+.ps-contactCard,
+.ps-previewBanner,
+.ps-footer {
+  transition:
+    background-color 220ms ease,
+    background 220ms ease,
+    color 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+>>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
 }
 
 .christmas-mode-toggle {
@@ -3616,7 +3859,10 @@ html[data-christmas="true"] .tb2 a.on {
   gap: 3px;
   padding: 4px 2px;
   border-radius: 16px;
+<<<<<<< HEAD
   font-weight: 800;
+=======
+>>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
 }
 
 .christmas-mode-toggle--sidebar .christmas-mode-book {
@@ -3643,6 +3889,31 @@ html[data-christmas="true"] .tb2 a.on {
   overflow-wrap: anywhere;
 }
 
+<<<<<<< HEAD
+=======
+.auth-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.christmas-mode-toggle--login {
+  min-height: 38px;
+  padding-inline: 9px;
+  color: #fff8e8;
+}
+
+.christmas-mode-toggle--login .christmas-mode-book {
+  width: 24px;
+  height: 24px;
+}
+
+.christmas-mode-toggle--login .christmas-mode-book-icon {
+  width: 19px;
+  height: 19px;
+}
+
+>>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
 @media (min-width: 1024px) {
   .christmas-mode-toggle--sidebar {
     width: 100%;
@@ -3652,7 +3923,11 @@ html[data-christmas="true"] .tb2 a.on {
     justify-content: flex-start;
     margin-block-start: 8px;
     padding: 6px 10px;
+<<<<<<< HEAD
     border-radius: 14px;
+=======
+    border-radius: 14px 5px 5px 14px;
+>>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
   }
 
   .christmas-mode-toggle--sidebar .christmas-mode-book {
@@ -3675,6 +3950,7 @@ html[data-christmas="true"] .tb2 a.on {
   }
 }
 
+<<<<<<< HEAD
 html[data-christmas="true"] .christmas-mode-toggle--sidebar {
   min-height: 48px;
   border: var(--nb-bd);
@@ -4055,10 +4331,32 @@ html[data-christmas="true"] .nav-more {
   html[data-christmas="true"] .surface,
   html[data-christmas="true"] .kpi {
     min-width: 0;
+=======
+@media (max-width: 420px) {
+  .auth-topbar-actions {
+    gap: 5px;
+  }
+
+  .christmas-mode-toggle--login {
+    width: 40px;
+    min-height: 38px;
+    padding: 4px;
+  }
+
+  .christmas-mode-toggle--login .christmas-mode-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    clip-path: inset(50%);
+>>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
+<<<<<<< HEAD
   html[data-christmas="true"] .lg2.xmas-beat-bump,
   html[data-christmas="true"] .kpi,
   html[data-christmas="true"] .btn,
@@ -6046,3 +6344,27 @@ html[data-christmas="true"] .activities-games {
     transition: none;
   }
 }
+=======
+  html[data-christmas="true"] body,
+  .surface,
+  .auth-card,
+  .tb2,
+  .ab,
+  .hero-inner-card,
+  .ps-header,
+  .ps-hero,
+  .ps-featureCard,
+  .ps-stepCard,
+  .ps-faqItem,
+  .ps-contactCard,
+  .ps-previewBanner,
+  .ps-footer,
+  .christmas-mode-toggle {
+    transition: none;
+  }
+
+  .christmas-mode-toggle:hover {
+    transform: none;
+  }
+}
+>>>>>>> 6b59bb1 (feat: complete Christmas mode UI and functionality)
