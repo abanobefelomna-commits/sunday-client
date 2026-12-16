@@ -146,6 +146,17 @@ export function buildServantRecipients(
   return recipients;
 }
 
+/** Partially masks a phone number for display in recipient lists. */
+export function maskPhone(raw: string | null | undefined): string {
+  if (!raw) return "";
+  const value = normalizeDigits(String(raw)).trim();
+  if (!value) return "";
+  if (value.length <= 4) return "•".repeat(value.length);
+  const visibleStart = value.length >= 9 ? 4 : 2;
+  const hidden = Math.max(0, value.length - visibleStart - 2);
+  return `${value.slice(0, visibleStart)}${"•".repeat(hidden)}${value.slice(-2)}`;
+}
+
 export function buildManualRecipient(name: string, rawPhone: string): Recipient | null {
   const normalized = normalizeEgyptianPhone(rawPhone);
   if (!normalized) return null;

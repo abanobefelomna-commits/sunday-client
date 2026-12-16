@@ -12,6 +12,7 @@ export type NavIconName =
   | "classProblems"
   | "fridayPrep"
   | "assistant"
+  | "activities"
   | "news"
   | "promotion"
   | "profile";
@@ -78,6 +79,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/friday-prep", key: "nav.fridayPrep", icon: "fridayPrep", permission: "friday_prep.read" },
   { href: "/promotion", key: "nav.promotion", icon: "promotion", requiresClassWrite: true },
   { href: "/assistant", key: "nav.assistant", icon: "assistant" },
+  { href: "/activities", key: "nav.activities", icon: "activities" },
   { href: "/news", key: "nav.news", icon: "news" },
 ];
 

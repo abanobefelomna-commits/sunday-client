@@ -27,6 +27,7 @@ const PROTECTED_PREFIXES = [
   "/servants",
   "/app",
   "/assistant",
+  "/activities",
 ];
 
 function isProtectedPath(pathname: string): boolean {
