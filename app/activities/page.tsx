@@ -3,6 +3,7 @@
 import { PartyPopper } from "lucide-react";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
+import ChristmasGames from "../components/ChristmasGames";
 import GreetingCardMaker from "../components/GreetingCardMaker";
 import { PageHeader } from "../components/ui";
 import { useI18n } from "../lib/app-i18n";
@@ -27,6 +28,7 @@ export default function ActivitiesPage() {
 
         <div className="activities-stack">
           <GreetingCardMaker />
+          <ChristmasGames />
         </div>
       </main>
 
