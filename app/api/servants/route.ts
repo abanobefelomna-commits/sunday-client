@@ -2,6 +2,7 @@ import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne } from '@/src/server/db';
 import { ensureDefaultClasses } from '@/src/server/classes';
 import { requireTenantContext } from '@/src/server/tenant/context';
+import { escapeLikePattern } from '@/src/server/sql';
 import {
   getAuthUser,
   getAccessContext,
@@ -60,12 +61,14 @@ async function GETHandler(req: Request) {
     await ensureDefaultClasses();
 
     const { searchParams } = new URL(req.url);
-    const search = searchParams.get('search') || searchParams.get('name') || null;
+    const rawSearch = searchParams.get('search') || searchParams.get('name') || null;
+    const search = rawSearch ? escapeLikePattern(rawSearch) : null;
     const role = searchParams.get('role') || null;
     const canViewContact = canViewServantContact(access);
     // Phone search reveals whether a contact belongs to someone in the church.
     // It is only honoured for accounts allowed to see contact details.
-    const phone = canViewContact ? searchParams.get('phone') || null : null;
+    const rawPhone = canViewContact ? searchParams.get('phone') || null : null;
+    const phone = rawPhone ? escapeLikePattern(rawPhone) : null;
     const rawClassId = searchParams.get('classId');
     if (rawClassId && !isUuid(rawClassId)) return badRequest('معرّف الفصل غير صالح');
     const classId = rawClassId || null;
@@ -112,9 +115,9 @@ async function GETHandler(req: Request) {
          s."updatedAt"
        FROM "servants" s
        LEFT JOIN "servants_classes" sc ON sc."servantsId" = s."id"
-       WHERE ($1::text IS NULL OR s."name" ILIKE '%' || $1 || '%')
+       WHERE ($1::text IS NULL OR s."name" ILIKE '%' || $1 || '%' ESCAPE '\\')
          AND ($2::text IS NULL OR s."role"::text = $2)
-         AND ($3::text IS NULL OR s."phone" ILIKE '%' || $3 || '%')
+         AND ($3::text IS NULL OR s."phone" ILIKE '%' || $3 || '%' ESCAPE '\\')
          AND ($4::uuid IS NULL OR sc."classesId" = $4)
          ${serviceFilterClause}
        ORDER BY s."createdAt" DESC
@@ -126,9 +129,9 @@ async function GETHandler(req: Request) {
       `SELECT COUNT(DISTINCT s."id")::int AS total
        FROM "servants" s
        LEFT JOIN "servants_classes" sc ON sc."servantsId" = s."id"
-       WHERE ($1::text IS NULL OR s."name" ILIKE '%' || $1 || '%')
+       WHERE ($1::text IS NULL OR s."name" ILIKE '%' || $1 || '%' ESCAPE '\\')
          AND ($2::text IS NULL OR s."role"::text = $2)
-         AND ($3::text IS NULL OR s."phone" ILIKE '%' || $3 || '%')
+         AND ($3::text IS NULL OR s."phone" ILIKE '%' || $3 || '%' ESCAPE '\\')
          AND ($4::uuid IS NULL OR sc."classesId" = $4)
          ${serviceFilterClause}`,
       [search, role, phone, classId, serviceFilterIds],

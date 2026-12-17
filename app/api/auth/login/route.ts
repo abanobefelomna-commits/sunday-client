@@ -16,10 +16,10 @@ import { findActiveMembershipsByIdentifier } from '@/src/server/platform/members
 import { resolveJoinCode } from '@/src/server/church-join-code';
 import {
   getRequestIp,
-  rateLimit,
   rateLimitedResponse,
   requireSameOrigin,
 } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 import { emailVerificationAllowsSignIn } from '@/src/server/email-verification';
 import { userLocaleColumnAvailable } from '@/src/server/user-locale';
 
@@ -65,7 +65,7 @@ export async function POST(req: Request) {
   }
 
   const ip = getRequestIp(req);
-  const limit = rateLimit(`login:${ip}:${identifier}`, 10, 15 * 60);
+  const limit = await rateLimitDurable(`login:${ip}:${identifier}`, 10, 15 * 60);
   if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
   let hostBound = false;

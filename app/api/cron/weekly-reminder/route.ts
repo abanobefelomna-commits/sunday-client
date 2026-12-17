@@ -8,11 +8,13 @@ import { sendWeeklyReminder } from '@/src/server/push/service';
 /**
  * GET /api/cron/weekly-reminder
  *
- * Triggered hourly by Vercel Cron (`Authorization: Bearer $CRON_SECRET`).
- * Every tenant is evaluated in its own AsyncLocalStorage context and in its
- * own timezone; `push_delivery_logs` dedupe (`weekly:<churchId>:<local date>`)
- * makes overlapping or repeated invocations a no-op, so running the job every
- * hour is safe and produces exactly one reminder per church per local day.
+ * Triggered daily at 16:00 UTC by Vercel Cron
+ * (`vercel.json`: `"schedule": "0 16 * * *"`) with
+ * `Authorization: Bearer $CRON_SECRET`. Every tenant is evaluated in its own
+ * AsyncLocalStorage context and in its own timezone; `push_delivery_logs`
+ * dedupe (`weekly:<churchId>:<local date>`) makes repeated invocations a
+ * no-op, so a retry still produces exactly one reminder per church per local
+ * day.
  */
 export async function GET(req: Request) {
   const secret = (process.env.CRON_SECRET || '').trim();

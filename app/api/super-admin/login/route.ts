@@ -15,17 +15,17 @@ import {
 } from '@/src/server/super-admin/auth';
 import {
   getRequestIp,
-  rateLimit,
   rateLimitedResponse,
   requireSameOrigin,
 } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 
 export async function POST(req: Request) {
   const originError = requireSameOrigin(req);
   if (originError) return originError;
 
   const ip = getRequestIp(req);
-  const limit = rateLimit(`super-admin-login:${ip}`, 5, 15 * 60); // 5 attempts per 15 mins
+  const limit = await rateLimitDurable(`super-admin-login:${ip}`, 5, 15 * 60); // 5 attempts per 15 mins
   if (!limit.allowed) {
     return rateLimitedResponse(limit.retryAfterSeconds);
   }

@@ -49,9 +49,10 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
   const apiOrigin = (process.env.NEST_API_URL || process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
   if (!apiOrigin) {
     if (request.method === "POST" && path === "church-code/lookup") {
-      const { getRequestIp, rateLimit } = await import("@/src/server/security");
+      const { getRequestIp } = await import("@/src/server/security");
+      const { rateLimitDurable } = await import("@/src/server/rate-limit");
       const ip = getRequestIp(request);
-      const limit = rateLimit(`public-church-code-lookup:${ip}`, 20, 60 * 60);
+      const limit = await rateLimitDurable(`public-church-code-lookup:${ip}`, 20, 60 * 60);
       if (!limit.allowed) {
         return NextResponse.json(
           { message: "محاولات كثيرة. حاول مرة أخرى بعد قليل." },
@@ -148,10 +149,11 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
     }
 
     if (request.method === "POST" && path === "church-registrations") {
-      const { getRequestIp, rateLimit, rateLimitedResponse } = await import("@/src/server/security");
+      const { getRequestIp, rateLimitedResponse } = await import("@/src/server/security");
+      const { rateLimitDurable } = await import("@/src/server/rate-limit");
       const { registerChurch } = await import("@/src/server/platform/churches");
       const ip = getRequestIp(request);
-      const limit = rateLimit(`church-registrations:${ip}`, 5, 15 * 60);
+      const limit = await rateLimitDurable(`church-registrations:${ip}`, 5, 15 * 60);
       if (!limit.allowed) {
         return rateLimitedResponse(limit.retryAfterSeconds);
       }

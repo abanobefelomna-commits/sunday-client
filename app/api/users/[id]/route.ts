@@ -1,5 +1,5 @@
 import { withTenant } from '@/src/server/tenant/route';
-import { query, queryOne } from '@/src/server/db';
+import { queryOne } from '@/src/server/db';
 import {
   getAuthUser,
   getAccessContext,

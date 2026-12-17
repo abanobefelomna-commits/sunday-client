@@ -11,8 +11,9 @@ export default function ChristmasModeToggle({
 }: {
   placement: ChristmasModeTogglePlacement;
 }) {
-  const { enabled, toggle } = useChristmasMode();
+  const { enabled, toggle, toggleAvailable, suggested } = useChristmasMode();
   const { t } = useI18n();
+  if (!toggleAvailable) return null;
   const label = t(enabled ? "theme.christmasModeDisable" : "theme.christmasModeEnable");
 
   return (
@@ -21,11 +22,12 @@ export default function ChristmasModeToggle({
       className={
         "christmas-mode-toggle christmas-mode-toggle--" +
         placement +
-        (enabled ? " is-active" : "")
+        (enabled ? " is-active" : "") +
+        (suggested && !enabled ? " is-suggested" : "")
       }
       onClick={toggle}
       aria-label={label}
-      title={label}
+      title={suggested && !enabled ? `${label} — ${t("theme.christmasModeSuggested")}` : label}
       aria-pressed={enabled}
     >
       <span className="christmas-mode-book" aria-hidden="true">

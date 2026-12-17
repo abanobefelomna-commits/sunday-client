@@ -12,10 +12,10 @@ import {
 } from '@/src/server/super-admin/auth';
 import {
   getRequestIp,
-  rateLimit,
   rateLimitedResponse,
   requireSameOrigin,
 } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 
 const INVALID_RECOVERY_MESSAGE =
   'The recovery link is invalid, expired, or has already been used.';
@@ -25,7 +25,7 @@ export async function POST(req: Request) {
   if (originError) return originError;
 
   const ip = getRequestIp(req);
-  const limit = rateLimit(`super-admin-recovery:${ip}`, 5, 15 * 60);
+  const limit = await rateLimitDurable(`super-admin-recovery:${ip}`, 5, 15 * 60);
   if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
   const durableLimit = await checkSuperAdminAttemptLimit('recovery', ip);

@@ -3,6 +3,7 @@ import type { AccessContext } from './middleware';
 import { canReadClass, canWriteClass, readScopeClassIds } from './middleware';
 import { recordAudit } from './audit';
 import { notifyFollowUpStakeholders } from './notifications';
+import { escapeLikePattern } from './sql';
 import {
   evaluateStudentRules,
   type AttendanceEvent,
@@ -132,7 +133,7 @@ export async function listFollowUps(
     filters.classId ?? null,
     filters.servantId ?? null,
     filters.priority ?? null,
-    filters.search ?? null,
+    filters.search ? escapeLikePattern(filters.search) : null,
     scopeIds,
     filters.overdue ? true : null,
     filters.activeOnly ? true : null,
@@ -153,7 +154,7 @@ export async function listFollowUps(
        AND ($2::uuid IS NULL OR f."classId" = $2)
        AND ($3::uuid IS NULL OR f."servantId" = $3)
        AND ($4::text IS NULL OR f."priority" = $4)
-       AND ($5::text IS NULL OR c."name" ILIKE '%' || $5 || '%' OR f."reason" ILIKE '%' || $5 || '%')
+       AND ($5::text IS NULL OR c."name" ILIKE '%' || $5 || '%' ESCAPE '\\' OR f."reason" ILIKE '%' || $5 || '%' ESCAPE '\\')
        AND ($6::uuid[] IS NULL OR f."classId" = ANY($6::uuid[]))
        AND ($7::boolean IS NULL OR ($7::boolean = true AND f."status" IN ('open', 'in_progress') AND f."dueDate" < CURRENT_DATE))
        AND ($8::boolean IS NULL OR ($8::boolean = true AND f."status" IN ('open', 'in_progress')))
@@ -174,7 +175,7 @@ export async function listFollowUps(
        AND ($2::uuid IS NULL OR f."classId" = $2)
        AND ($3::uuid IS NULL OR f."servantId" = $3)
        AND ($4::text IS NULL OR f."priority" = $4)
-       AND ($5::text IS NULL OR c."name" ILIKE '%' || $5 || '%' OR f."reason" ILIKE '%' || $5 || '%')
+       AND ($5::text IS NULL OR c."name" ILIKE '%' || $5 || '%' ESCAPE '\\' OR f."reason" ILIKE '%' || $5 || '%' ESCAPE '\\')
        AND ($6::uuid[] IS NULL OR f."classId" = ANY($6::uuid[]))
        AND ($7::boolean IS NULL OR ($7::boolean = true AND f."status" IN ('open', 'in_progress') AND f."dueDate" < CURRENT_DATE))
        AND ($8::boolean IS NULL OR ($8::boolean = true AND f."status" IN ('open', 'in_progress')))`,

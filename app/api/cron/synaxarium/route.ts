@@ -17,7 +17,7 @@ import { formatCopticDate } from '@/app/lib/coptic-date';
  * or falls back to generated content.
  *
  * Delivery is deduped by `synaxarium:<churchId>:<coptic key>` in
- * `push_delivery_logs`, so an hourly schedule still yields one push per day.
+ * `push_delivery_logs`, so repeated or retried daily runs still yield one push per day.
  */
 export async function GET(req: Request) {
   const secret = (process.env.CRON_SECRET || '').trim();

@@ -8,6 +8,7 @@ import {
 import { runWithTenant, type TenantContext } from './context';
 import { isPlatformConfigurationError } from '../platform/config';
 import { serviceKeyFromRequest } from '../service-selection';
+import { enforceSameOriginForMutation } from '../csrf';
 
 function withServiceSelection(req: Request, tenant: TenantContext): TenantContext {
   return { ...tenant, requestedServiceKey: serviceKeyFromRequest(req) };
@@ -94,6 +95,9 @@ export function withTenant<Args extends unknown[]>(
   handler: (req: Request, ...rest: Args) => Promise<Response>,
 ): (req: Request, ...rest: Args) => Promise<Response> {
   return async (req: Request, ...rest: Args) => {
+    const originError = enforceSameOriginForMutation(req);
+    if (originError) return originError;
+
     let resolution: TenantResolution;
     try {
       resolution = await resolveTenantRequest(req);

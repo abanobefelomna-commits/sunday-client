@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, UserCheck, PhoneCall, Calendar, BarChart2, BookOpen, Layers, Users } from "lucide-react";
+import { Check, UserCheck, PhoneCall, BarChart2, Layers } from "lucide-react";
 
 interface Student {
   id: string;

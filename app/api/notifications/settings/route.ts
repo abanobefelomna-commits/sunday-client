@@ -10,7 +10,8 @@ import {
   serverError,
   unauthorized,
 } from '@/src/server/middleware';
-import { getRequestIp, rateLimit, rateLimitedResponse } from '@/src/server/security';
+import { getRequestIp, rateLimitedResponse } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 import {
   clampReminderDay,
   clampReminderHour,
@@ -49,7 +50,7 @@ async function PATCHHandler(req: Request) {
       return forbidden('تعديل موعد التذكير الأسبوعي متاح لمسؤولي الكنيسة فقط');
     }
 
-    const limit = rateLimit(`push-settings:${auth.sub}:${getRequestIp(req)}`, 20, 60 * 60);
+    const limit = await rateLimitDurable(`push-settings:${auth.sub}:${getRequestIp(req)}`, 20, 60 * 60);
     if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
     let body: Record<string, unknown>;

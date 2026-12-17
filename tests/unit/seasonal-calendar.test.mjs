@@ -2,13 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
-  CHRISTMAS_TEST_END_ISO,
-  CHRISTMAS_TEST_START_ISO,
-  getNextSeasonalSyncDelayMs,
-  isTemporaryChristmasTestActive,
+  isChristmasSuggestionDate,
   resolveWinterPhase,
   resolveWinterSeasonState,
-  SEASONAL_AUTO_ACTIVATION_ENABLED,
   SEASONAL_TIMEZONE,
 } from "../../app/lib/seasonal-calendar.ts";
 import { applyChristmasMode } from "../../app/lib/christmas-mode.ts";
@@ -23,54 +19,40 @@ function cairoInstant(isoLocal) {
   return new Date(`${isoLocal}+02:00`);
 }
 
-test("seasonal auto-activation is enabled by default with Africa/Cairo timezone", () => {
+test("seasonal calendar uses Africa/Cairo and has no temporary test activation window", async () => {
   assert.equal(SEASONAL_TIMEZONE, "Africa/Cairo");
-  assert.equal(SEASONAL_AUTO_ACTIVATION_ENABLED, true);
-  assert.equal(CHRISTMAS_TEST_START_ISO, "2026-12-16T19:45:00+02:00");
-  assert.equal(CHRISTMAS_TEST_END_ISO, "2026-12-17T19:45:00+02:00");
+  const source = await readFile(
+    new URL("../../app/lib/seasonal-calendar.ts", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(
+    source,
+    /CHRISTMAS_TEST_|isTemporaryChristmasTestActive|getNextSeasonalSyncDelayMs|SEASONAL_AUTO_ACTIVATION_ENABLED/,
+  );
+  assert.match(source, /export function isChristmasSuggestionDate/);
 });
 
-test("24-hour test window activates at Dec 16 19:45 and deactivates at Dec 17 19:45 Cairo time", () => {
-  // Just before test start: Dec 16, 19:44:59 Cairo -> default
-  const beforeStart = cairoInstant("2026-12-16T19:44:59");
-  assert.equal(isTemporaryChristmasTestActive(beforeStart), false);
-  assert.equal(
-    resolveWinterSeasonState({ dateProvider: () => beforeStart }).phase,
-    "default",
-  );
+test("suggestion window covers Dec 25 through Jan 7 in Cairo time without auto-activating the theme", () => {
+  assert.equal(isChristmasSuggestionDate(cairoInstant("2026-12-16T19:45:00")), false);
+  assert.equal(isChristmasSuggestionDate(cairoInstant("2026-12-17T19:45:00")), false);
+  assert.equal(isChristmasSuggestionDate(cairoInstant("2026-12-24T23:59:59")), false);
+  assert.equal(isChristmasSuggestionDate(cairoInstant("2026-12-25T00:00:00")), true);
+  assert.equal(isChristmasSuggestionDate(cairoInstant("2027-01-01T12:00:00")), true);
+  assert.equal(isChristmasSuggestionDate(cairoInstant("2027-01-07T23:59:59")), true);
+  assert.equal(isChristmasSuggestionDate(cairoInstant("2027-01-08T00:00:00")), false);
 
-  // Exact test start: Dec 16, 19:45:00 Cairo -> christmas_wonderland
-  const atStart = cairoInstant("2026-12-16T19:45:00");
-  assert.equal(isTemporaryChristmasTestActive(atStart), true);
-  const startState = resolveWinterSeasonState({ dateProvider: () => atStart });
-  assert.equal(startState.phase, "christmas_wonderland");
-  assert.equal(startState.isActive, true);
-  assert.equal(startState.showSanta, true);
-  assert.equal(startState.showSnow, true);
-  assert.equal(startState.snowIntensity, "normal");
-  assert.equal(startState.showWinterTrees, true);
-  assert.equal(startState.showFestiveDecor, true);
-
-  // 1 minute before test end: Dec 17, 19:44:00 Cairo -> still active
-  const beforeEnd = cairoInstant("2026-12-17T19:44:00");
-  assert.equal(isTemporaryChristmasTestActive(beforeEnd), true);
-  assert.equal(
-    resolveWinterSeasonState({ dateProvider: () => beforeEnd }).phase,
-    "christmas_wonderland",
-  );
-  assert.ok(getNextSeasonalSyncDelayMs(beforeEnd) <= 60_000);
-
-  // Exact test end: Dec 17, 19:45:00 Cairo -> automatically deactivates
-  const atEnd = cairoInstant("2026-12-17T19:45:00");
-  assert.equal(isTemporaryChristmasTestActive(atEnd), false);
-  const endState = resolveWinterSeasonState({ dateProvider: () => atEnd });
-  assert.equal(endState.phase, "default");
-  assert.equal(endState.isActive, false);
-  assert.equal(endState.showSanta, false);
-  assert.equal(endState.showSnow, false);
-  assert.equal(endState.snowIntensity, "none");
-  assert.equal(endState.showWinterTrees, false);
-  assert.equal(endState.showFestiveDecor, false);
+  // The calendar only describes the phase; Christmas mode itself stays OFF
+  // unless the user opts in (or a church policy forces it).
+  const beforeFeast = resolveWinterSeasonState({
+    dateProvider: () => cairoInstant("2026-12-16T19:45:00"),
+  });
+  assert.equal(beforeFeast.phase, "default");
+  assert.equal(beforeFeast.isActive, false);
+  const onFeast = resolveWinterSeasonState({
+    dateProvider: () => cairoInstant("2026-12-25T00:00:00"),
+  });
+  assert.equal(onFeast.phase, "christmas_wonderland");
+  assert.equal(onFeast.isActive, true);
 });
 
 test("Dec 18 through Dec 24 remain in normal default theme", () => {
@@ -171,7 +153,7 @@ test("Africa/Cairo midnight boundary transitions and annual recurrence", () => {
     resolveWinterPhase(new Date("2027-01-28T22:00:00Z"), "Africa/Cairo"),
     "default",
   );
-  // Next year: 2027-12-16 19:45 Cairo does NOT re-trigger the 2026 test
+  // Next year: 2027-12-16 19:45 Cairo stays in the normal default theme
   assert.equal(
     resolveWinterPhase(cairoInstant("2027-12-16T19:45:00"), "Africa/Cairo"),
     "default",

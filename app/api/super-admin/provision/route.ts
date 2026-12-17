@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { processPendingProvisioningJobs } from '@/src/server/platform/provisioning';
-import { getRequestIp, rateLimit } from '@/src/server/security';
+import { getRequestIp } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 import { safeEqual } from '@/src/server/platform/crypto';
 import { getSuperAdminAuth } from '@/src/server/super-admin/guard';
 
@@ -22,7 +23,7 @@ import { getSuperAdminAuth } from '@/src/server/super-admin/guard';
  */
 export async function POST(req: Request) {
   const ip = getRequestIp(req);
-  const limit = rateLimit(`provision-trigger:${ip}`, 5, 60);
+  const limit = await rateLimitDurable(`provision-trigger:${ip}`, 5, 60);
   if (!limit.allowed) {
     return NextResponse.json(
       { message: 'Too many requests', code: 'RATE_LIMITED' },

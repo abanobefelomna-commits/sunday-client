@@ -166,7 +166,7 @@ test('church registration consumes the code atomically and records the creator',
 
   assert.match(registrationRoute, /registerChurch\(\{\s*\.\.\./);
   assert.match(registrationRoute, /ChurchRegistrationInput/);
-  assert.match(registrationRoute, /rateLimit\(`church-registrations:\$\{ip\}`/);
+  assert.match(registrationRoute, /rateLimitDurable\(`church-registrations:\$\{ip\}`/);
 });
 
 test('provisioning status requires the opaque provisioning token', () => {

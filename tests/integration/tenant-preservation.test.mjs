@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { neon } from '@neondatabase/serverless';
-import * as argon2 from 'argon2';
-import * as bcrypt from 'bcryptjs';
 import { SignJWT, jwtVerify } from 'jose';
 
 import { databaseUrl, platformDatabaseUrl, loadEnv } from '../helpers/env.mjs';

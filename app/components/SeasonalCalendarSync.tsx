@@ -1,69 +1,40 @@
 "use client";
 
 import { useEffect } from "react";
-import {
-  getNextSeasonalSyncDelayMs,
-  resolveWinterSeasonState,
-  SEASONAL_AUTO_ACTIVATION_ENABLED,
-  SEASONAL_TIMEZONE,
-  type DateProvider,
-  type WinterSeasonPhase,
-} from "../lib/seasonal-calendar";
+import type { DateProvider } from "../lib/seasonal-calendar";
+
+const SEASONAL_SYNC_INTERVAL_MS = 60_000;
 
 /**
- * Synchronizes the seasonal theme with the Africa/Cairo calendar when
- * automatic activation is enabled. Runs client-side after hydration so SSR and
- * initial client HTML always match.
+ * Notifies the provider when the wall clock may have crossed a seasonal
+ * boundary. It never enables or disables Christmas mode by itself: the mode is
+ * always opt-in through the manual toggle (or a church-wide policy).
  */
 export function SeasonalCalendarSync({
-  applyPhase,
+  onTick,
   dateProvider,
-  autoActivate = SEASONAL_AUTO_ACTIVATION_ENABLED,
 }: {
-  applyPhase: (phase: WinterSeasonPhase) => void;
+  onTick: (date: Date) => void;
   dateProvider?: DateProvider;
-  autoActivate?: boolean;
 }) {
   useEffect(() => {
-    if (!autoActivate) return;
+    const tick = () => onTick(dateProvider ? dateProvider() : new Date());
+    tick();
 
-    let timerId: number | undefined;
-    let disposed = false;
-
-    const sync = () => {
-      if (disposed) return;
-      const now = dateProvider ? dateProvider() : new Date();
-      const state = resolveWinterSeasonState({
-        dateProvider: () => now,
-        timeZone: SEASONAL_TIMEZONE,
-      });
-      applyPhase(state.phase);
-
-      const delayMs = getNextSeasonalSyncDelayMs(now);
-      timerId = window.setTimeout(sync, delayMs);
-    };
-
+    const timerId = window.setInterval(tick, SEASONAL_SYNC_INTERVAL_MS);
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === "hidden") return;
-      if (timerId !== undefined) {
-        window.clearTimeout(timerId);
-      }
-      sync();
+      tick();
     };
-
-    sync();
     window.addEventListener("focus", handleVisibilityOrFocus);
     document.addEventListener("visibilitychange", handleVisibilityOrFocus);
 
     return () => {
-      disposed = true;
-      if (timerId !== undefined) {
-        window.clearTimeout(timerId);
-      }
+      window.clearInterval(timerId);
       window.removeEventListener("focus", handleVisibilityOrFocus);
       document.removeEventListener("visibilitychange", handleVisibilityOrFocus);
     };
-  }, [applyPhase, autoActivate, dateProvider]);
+  }, [dateProvider, onTick]);
 
   return null;
 }

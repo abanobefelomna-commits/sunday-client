@@ -107,7 +107,7 @@ async function POSTHandler(req: Request) {
     }
     if (!isUuid(body.membershipId)) return badRequest('معرّف الطلب غير صالح');
 
-    const { churchId } = requireTenantContext();
+    requireTenantContext();
     const candidate = await queryOne<{
       id: string;
       userId: string;

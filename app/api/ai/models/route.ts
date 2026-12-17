@@ -22,8 +22,8 @@ async function handler(req: Request) {
       providers,
     });
   } catch (error) {
-    const msg = error instanceof Error ? error.message : 'تعذر تحميل قائمة النماذج';
-    return serverError(msg);
+    console.error('[ai-models] load failed:', error instanceof Error ? error.name : 'UnknownError');
+    return serverError('تعذر تحميل قائمة النماذج حاليًا، حاول مرة أخرى لاحقًا');
   }
 }
 

@@ -1,11 +1,12 @@
 import { NextResponse } from 'next/server';
 import { isSuperAdminSetupCompleted } from '@/src/server/super-admin/auth';
 import { getSuperAdminAuth, applySuperAdminRefreshCookies } from '@/src/server/super-admin/guard';
-import { getRequestIp, rateLimit, rateLimitedResponse } from '@/src/server/security';
+import { getRequestIp, rateLimitedResponse } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 
 export async function GET(req: Request) {
   const ip = getRequestIp(req);
-  const limit = rateLimit(`super-admin-status:${ip}`, 60, 60);
+  const limit = await rateLimitDurable(`super-admin-status:${ip}`, 60, 60);
   if (!limit.allowed) {
     return rateLimitedResponse(limit.retryAfterSeconds);
   }

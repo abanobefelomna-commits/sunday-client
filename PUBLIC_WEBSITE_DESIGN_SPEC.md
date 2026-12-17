@@ -72,7 +72,8 @@ Preview copy states the requested global two-year period, no card and no payment
 - The production build was smoke-tested at 1440px desktop, 768px tablet, and 390px mobile widths. `/`, `/register/church`, `/churches`, and `/join` had no horizontal overflow at the tested sizes.
 - The landing and church registration screens were smoke-tested in Arabic and all seven LTR dictionaries at 390px. Browser `lang` and `dir` followed the selected locale.
 - The first keyboard Tab reaches the skip link with a visible focus outline. `prefers-reduced-motion` reduces transitions and animations.
-- Playwright screenshots are listed in `UI_UX_DISCOVERY_REPORT.md` and stored under `.playwright-mcp/`.
+- Playwright screenshots are listed in `docs/internal/UI_UX_DISCOVERY_REPORT.md` and stored locally under
+  `.playwright-mcp/` (ignored by git).
 - The locally rendered Vercel Analytics script requested `/_vercel/insights/script.js` and received 404; this did not affect page rendering.
 
 ## Known limitations

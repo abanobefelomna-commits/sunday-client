@@ -55,7 +55,14 @@ export async function GET(req: Request) {
     ? (cookieLocale === "en" || (!cookieLocale && detectLocaleFromAcceptLanguage(req.headers.get("accept-language")) === "en") ? "en" : "ar")
     : settings.language;
   return NextResponse.json(
-    { theme, timeZone: settings.timeZone || timeZone, language, preview: preview !== null },
+    {
+      theme,
+      timeZone: settings.timeZone || timeZone,
+      language,
+      preview: preview !== null,
+      // Single source of truth for the church-wide Christmas mode policy.
+      christmasMode: settings.christmasMode ?? "optional",
+    },
     { headers },
   );
 }
@@ -91,6 +98,10 @@ function normalizeSettings(value: unknown): SeasonalThemeSettings {
     timeZone,
     language,
     rules,
+    christmasMode:
+      raw.christmasMode === "off" || raw.christmasMode === "on" || raw.christmasMode === "optional"
+        ? raw.christmasMode
+        : "optional",
   };
 }
 

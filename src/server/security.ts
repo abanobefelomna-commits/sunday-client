@@ -1,9 +1,10 @@
 /**
  * Small, dependency-free security helpers for server route handlers.
  *
- * The in-memory rate limiter is intentionally simple. On multi-instance
- * deployments it protects each instance only; use a shared store (Redis/Neon
- * advisory locks) when platform-wide throttling is required.
+ * `rateLimit` below is the in-memory fallback (per instance). Production
+ * routes use `rateLimitDurable` from `rate-limit.ts`, which shares counters
+ * through the platform DB and falls back to this limiter when the migration
+ * has not been applied yet. See docs/internal/rate-limiting.md.
  */
 
 interface Bucket {

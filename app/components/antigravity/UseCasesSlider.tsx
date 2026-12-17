@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { UserCheck, Shield, HeartHandshake, ArrowLeft, ChevronLeft, ChevronRight, CheckCircle2 } from "lucide-react";
+import { UserCheck, Shield, HeartHandshake, ChevronLeft, ChevronRight, CheckCircle2 } from "lucide-react";
 
 export default function UseCasesSlider() {
   const [activeSlide, setActiveSlide] = useState(0);

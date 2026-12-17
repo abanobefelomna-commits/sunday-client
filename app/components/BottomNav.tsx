@@ -14,6 +14,7 @@ import {
   type NavItem,
 } from "../lib/navigation";
 import { LayoutGrid, X } from "lucide-react";
+import ChristmasModeToggle from "./ChristmasModeToggle";
 
 export default function BottomNav() {
   const pathname = usePathname();
@@ -93,6 +94,7 @@ export default function BottomNav() {
           </span>
           <span>{t("nav.more")}</span>
         </button>
+        <ChristmasModeToggle placement="sidebar" />
       </nav>
 
       {moreOpen ? (

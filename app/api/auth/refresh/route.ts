@@ -14,14 +14,15 @@ import {
 } from '@/src/server/auth';
 import { unauthorized, serverError, getAccessContext } from '@/src/server/middleware';
 import { requireTenantContext } from '@/src/server/tenant/context';
-import { getRequestIp, rateLimit, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
+import { getRequestIp, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 import { emailVerificationAllowsSignIn } from '@/src/server/email-verification';
 
 async function POSTHandler(req: Request) {
   const originError = requireSameOrigin(req);
   if (originError) return originError;
 
-  const limit = rateLimit(`refresh:${getRequestIp(req)}`, 60, 15 * 60);
+  const limit = await rateLimitDurable(`refresh:${getRequestIp(req)}`, 60, 15 * 60);
   if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
   try {

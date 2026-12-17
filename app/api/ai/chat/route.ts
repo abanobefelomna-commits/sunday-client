@@ -17,7 +17,8 @@ import {
 } from '@/src/server/ai/attachments';
 import type { ChatMessage } from '@/src/server/ai/types';
 import { buildSystemPrompt } from '@/src/server/ai/system-prompt';
-import { getRequestIp, rateLimit, rateLimitedResponse } from '@/src/server/security';
+import { getRequestIp, rateLimitedResponse } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 
 const MAX_HISTORY_MESSAGES = 40;
 
@@ -42,11 +43,11 @@ async function handler(req: Request) {
     if (!auth) return unauthorized();
 
     // Protect the paid upstream gateway: per-user burst and hourly caps.
-    const burst = rateLimit(`ai:burst:${auth.sub}`, 6, 60);
+    const burst = await rateLimitDurable(`ai:burst:${auth.sub}`, 6, 60);
     if (!burst.allowed) return rateLimitedResponse(burst.retryAfterSeconds);
-    const hourly = rateLimit(`ai:hour:${auth.sub}`, 60, 60 * 60);
+    const hourly = await rateLimitDurable(`ai:hour:${auth.sub}`, 60, 60 * 60);
     if (!hourly.allowed) return rateLimitedResponse(hourly.retryAfterSeconds);
-    const ipLimit = rateLimit(`ai:ip:${getRequestIp(req)}`, 120, 60 * 60);
+    const ipLimit = await rateLimitDurable(`ai:ip:${getRequestIp(req)}`, 120, 60 * 60);
     if (!ipLimit.allowed) return rateLimitedResponse(ipLimit.retryAfterSeconds);
 
     const body = await req.json();

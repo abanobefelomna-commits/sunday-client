@@ -4,13 +4,30 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { applyChristmasMode } from "../lib/christmas-mode";
+import { usePathname } from "next/navigation";
+import {
+  applyChristmasMode,
+  CHRISTMAS_MODE_DISABLED_VALUE,
+  CHRISTMAS_MODE_ENABLED_VALUE,
+  CHRISTMAS_MODE_STORAGE_KEY,
+  DEFAULT_CHRISTMAS_MODE_POLICY,
+  isChristmasModeChurchPolicy,
+  isChristmasModeExcludedPath,
+  isChristmasModeToggleAvailable,
+  parseChristmasModePreference,
+  resolveChristmasModeEnabled,
+  type ChristmasModeChurchPolicy,
+  type ChristmasModePreference,
+} from "../lib/christmas-mode";
 import {
   getWinterSeasonFeatures,
+  isChristmasSuggestionDate,
   resolveWinterPhase,
   SEASONAL_TIMEZONE,
   type DateProvider,
@@ -23,12 +40,26 @@ interface ChristmasModeContextValue {
   enabled: boolean;
   phase: WinterSeasonPhase;
   features: WinterSeasonFeatures;
+  policy: ChristmasModeChurchPolicy;
+  toggleAvailable: boolean;
+  /** True during Dec 25 – Jan 7 when the month suggests Christmas mode. */
+  suggested: boolean;
   toggle: () => void;
   disable: () => void;
-  applyPhase: (phase: WinterSeasonPhase) => void;
 }
 
 const ChristmasModeContext = createContext<ChristmasModeContextValue | null>(null);
+
+const subscribeHydration = () => () => {};
+const getClientHydrated = () => true;
+const getServerHydrated = () => false;
+
+function activePhaseFor(date: Date): WinterSeasonPhase {
+  const calendarPhase = resolveWinterPhase(date, SEASONAL_TIMEZONE);
+  // Manual Christmas mode works year-round; outside the winter calendar it
+  // falls back to the classic Christmas Wonderland palette.
+  return calendarPhase === "default" ? "christmas_wonderland" : calendarPhase;
+}
 
 export function ChristmasModeProvider({
   children,
@@ -37,41 +68,109 @@ export function ChristmasModeProvider({
   children: ReactNode;
   dateProvider?: DateProvider;
 }) {
-  const [enabled, setEnabled] = useState(false);
-  const [phase, setPhase] = useState<WinterSeasonPhase>("default");
+  const pathname = usePathname();
+  const excluded = isChristmasModeExcludedPath(pathname);
 
-  const resolveActivePhase = useCallback((): WinterSeasonPhase => {
-    const now = dateProvider ? dateProvider() : new Date();
-    const calendarPhase = resolveWinterPhase(now, SEASONAL_TIMEZONE);
-    return calendarPhase === "default" ? "christmas_wonderland" : calendarPhase;
-  }, [dateProvider]);
+  const [preference, setPreference] = useState<ChristmasModePreference>(null);
+  // Flips from false (SSR/hydration snapshot) to true after hydration without
+  // a synchronous setState inside an effect.
+  const hydrated = useSyncExternalStore(
+    subscribeHydration,
+    getClientHydrated,
+    getServerHydrated,
+  );
+  const [policy, setPolicy] = useState<ChristmasModeChurchPolicy>(
+    DEFAULT_CHRISTMAS_MODE_POLICY,
+  );
+  const [now, setNow] = useState<Date>(() => new Date());
 
-  const applyPhase = useCallback((nextPhase: WinterSeasonPhase) => {
-    const active = nextPhase !== "default";
-    applyChristmasMode(active, document.documentElement, nextPhase);
-    setEnabled((prev) => (prev === active ? prev : active));
-    setPhase((prev) => (prev === nextPhase ? prev : nextPhase));
-    if (!active) {
-      void import("../lib/christmas-audio").then((m) => m.getChristmasAudio().stop());
-    }
+  // Restore the local preference after mount. The inline bootstrap script
+  // already applied `data-christmas` before paint, so there is no flash.
+  useEffect(() => {
+    const readStored = (raw?: string | null) => {
+      let value = raw;
+      if (value === undefined) {
+        try {
+          value = window.localStorage.getItem(CHRISTMAS_MODE_STORAGE_KEY);
+        } catch {
+          value = null;
+        }
+      }
+      setPreference(parseChristmasModePreference(value));
+    };
+
+    readStored();
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === CHRISTMAS_MODE_STORAGE_KEY) readStored(event.newValue);
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  const toggle = useCallback(() => {
-    const next = !enabled;
-    const nextPhase = next ? resolveActivePhase() : "default";
-    applyChristmasMode(next, document.documentElement, nextPhase);
-    setEnabled(next);
-    setPhase(nextPhase);
-    if (!next) {
+  // Church-wide policy from the unified seasonal settings endpoint. Public
+  // landing/demo routes skip this entirely.
+  useEffect(() => {
+    if (excluded) return;
+    let cancelled = false;
+    fetch("/api/public/seasonal-theme", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((payload: { christmasMode?: unknown } | null) => {
+        if (cancelled) return;
+        if (isChristmasModeChurchPolicy(payload?.christmasMode)) {
+          setPolicy(payload.christmasMode);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [excluded]);
+
+  const enabled = excluded
+    ? false
+    : resolveChristmasModeEnabled({ preference, policy });
+  const phase: WinterSeasonPhase = enabled ? activePhaseFor(now) : "default";
+  const suggested =
+    !excluded && policy === "optional" && isChristmasSuggestionDate(now, SEASONAL_TIMEZONE);
+
+  // Apply the root attributes (and restore the default) on every change. Wait
+  // for hydration so the bootstrap-applied attribute is not cleared first.
+  useEffect(() => {
+    if (!hydrated && !excluded) return;
+    applyChristmasMode(enabled, document.documentElement, phase);
+    if (!enabled) {
       void import("../lib/christmas-audio").then((m) => m.getChristmasAudio().stop());
     }
-  }, [enabled, resolveActivePhase]);
+  }, [enabled, excluded, hydrated, phase]);
+
+  const toggle = useCallback(() => {
+    if (!isChristmasModeToggleAvailable(policy)) return;
+    const next = preference !== "enabled";
+    const storedValue = next
+      ? CHRISTMAS_MODE_ENABLED_VALUE
+      : CHRISTMAS_MODE_DISABLED_VALUE;
+    try {
+      window.localStorage.setItem(CHRISTMAS_MODE_STORAGE_KEY, storedValue);
+    } catch {
+      // Storage can be blocked; the preference still applies to this page.
+    }
+    setPreference(next ? "enabled" : "disabled");
+  }, [policy, preference]);
 
   const disable = useCallback(() => {
-    applyChristmasMode(false, document.documentElement, "default");
-    setEnabled(false);
-    setPhase("default");
-    void import("../lib/christmas-audio").then((m) => m.getChristmasAudio().stop());
+    try {
+      window.localStorage.setItem(
+        CHRISTMAS_MODE_STORAGE_KEY,
+        CHRISTMAS_MODE_DISABLED_VALUE,
+      );
+    } catch {
+      // ignore blocked storage
+    }
+    setPreference("disabled");
+  }, []);
+
+  const handleTick = useCallback((date: Date) => {
+    setNow((prev) => (prev.getTime() === date.getTime() ? prev : date));
   }, []);
 
   const features = useMemo(
@@ -79,11 +178,24 @@ export function ChristmasModeProvider({
     [enabled, phase],
   );
 
+  const toggleAvailable = !excluded && isChristmasModeToggleAvailable(policy);
+
   return (
     <ChristmasModeContext.Provider
-      value={{ enabled, phase, features, toggle, disable, applyPhase }}
+      value={{
+        enabled,
+        phase,
+        features,
+        policy,
+        toggleAvailable,
+        suggested,
+        toggle,
+        disable,
+      }}
     >
-      <SeasonalCalendarSync applyPhase={applyPhase} dateProvider={dateProvider} />
+      {excluded ? null : (
+        <SeasonalCalendarSync onTick={handleTick} dateProvider={dateProvider} />
+      )}
       {children}
     </ChristmasModeContext.Provider>
   );

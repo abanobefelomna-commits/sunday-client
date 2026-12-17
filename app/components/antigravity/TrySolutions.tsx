@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Sparkles, Building2, UserPlus } from "lucide-react";
+import { ArrowLeft, Sparkles, Building2 } from "lucide-react";
 
 export default function TrySolutions() {
   return (

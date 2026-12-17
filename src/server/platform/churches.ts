@@ -7,6 +7,7 @@ import { attachTenantDatabase } from './provisioning.ts';
 import { recordPlatformAudit } from './audit.ts';
 import { hashIp, randomToken, sha256Hex } from './crypto.ts';
 import { notifySuperAdminMembershipCodeGenerated } from './super-admin-notifications.ts';
+import { escapeLikePattern } from '../sql.ts';
 
 export interface ChurchRegistrationInput {
   churchName: string;
@@ -416,7 +417,8 @@ export async function listChurches(filters: ChurchListFilters): Promise<{
   data: Array<Record<string, unknown>>;
   meta: { total: number; page: number; limit: number; totalPages: number };
 }> {
-  const search = filters.search?.trim() || null;
+  const rawSearch = filters.search?.trim() || null;
+  const search = rawSearch ? escapeLikePattern(rawSearch) : null;
   const status = filters.status?.trim() || null;
   const offset = (filters.page - 1) * filters.limit;
   const rows = await platformQuery(
@@ -434,8 +436,8 @@ export async function listChurches(filters: ChurchListFilters): Promise<{
              ORDER BY j."createdAt" DESC LIMIT 1) AS "provisioningErrorCode"
      FROM "churches" c
      LEFT JOIN "church_creation_codes" ccc ON ccc."id" = c."creationCodeId"
-     WHERE ($1::text IS NULL OR c."name" ILIKE '%' || $1 || '%' OR c."slug" ILIKE '%' || $1 || '%'
-            OR c."contactEmail" ILIKE '%' || $1 || '%')
+     WHERE ($1::text IS NULL OR c."name" ILIKE '%' || $1 || '%' ESCAPE '\\' OR c."slug" ILIKE '%' || $1 || '%' ESCAPE '\\'
+            OR c."contactEmail" ILIKE '%' || $1 || '%' ESCAPE '\\')
        AND ($2::text IS NULL OR c."status" = $2)
        AND c."status" <> 'archived'
      ORDER BY c."createdAt" DESC
@@ -444,8 +446,8 @@ export async function listChurches(filters: ChurchListFilters): Promise<{
   );
   const count = await platformQueryOne<{ total: number }>(
     `SELECT COUNT(*)::int AS "total" FROM "churches" c
-     WHERE ($1::text IS NULL OR c."name" ILIKE '%' || $1 || '%' OR c."slug" ILIKE '%' || $1 || '%'
-            OR c."contactEmail" ILIKE '%' || $1 || '%')
+     WHERE ($1::text IS NULL OR c."name" ILIKE '%' || $1 || '%' ESCAPE '\\' OR c."slug" ILIKE '%' || $1 || '%' ESCAPE '\\'
+            OR c."contactEmail" ILIKE '%' || $1 || '%' ESCAPE '\\')
        AND ($2::text IS NULL OR c."status" = $2)
        AND c."status" <> 'archived'`,
     [search, status],

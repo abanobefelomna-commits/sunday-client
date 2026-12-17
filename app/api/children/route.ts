@@ -14,6 +14,7 @@ import {
   serverError,
 } from '@/src/server/middleware';
 import { isUuid, isIsoDate, oneOf, optionalText } from '@/src/server/validation';
+import { escapeLikePattern } from '@/src/server/sql';
 
 const GENDERS = ['male', 'female'] as const;
 
@@ -26,7 +27,8 @@ async function GETHandler(req: Request) {
     if (serviceDenied) return serviceDenied;
 
     const { searchParams } = new URL(req.url);
-    const search = searchParams.get('search') || searchParams.get('name') || null;
+    const rawSearch = searchParams.get('search') || searchParams.get('name') || null;
+    const search = rawSearch ? escapeLikePattern(rawSearch) : null;
     const gender = oneOf(searchParams.get('gender'), GENDERS);
     const classId = isUuid(searchParams.get('classId')) ? searchParams.get('classId') : null;
     const grade = searchParams.get('grade') || null;
@@ -91,9 +93,9 @@ async function GETHandler(req: Request) {
        LEFT JOIN "classes" cls ON cls."id" = c."classId"
        LEFT JOIN "servants" asg ON asg."id" = c."assignedServantId"
        WHERE c."deletedAt" IS NULL
-         AND ($1::text IS NULL OR c."name" ILIKE '%' || $1 || '%'
-              OR c."parentPhone" ILIKE '%' || $1 || '%'
-              OR c."phone" ILIKE '%' || $1 || '%')
+         AND ($1::text IS NULL OR c."name" ILIKE '%' || $1 || '%' ESCAPE '\\'
+              OR c."parentPhone" ILIKE '%' || $1 || '%' ESCAPE '\\'
+              OR c."phone" ILIKE '%' || $1 || '%' ESCAPE '\\')
          AND ($2::text IS NULL OR c."gender"::text = $2)
          AND ($3::uuid IS NULL OR c."classId" = $3)
          AND ($4::text IS NULL OR cls."grade"::text = $4)
@@ -110,9 +112,9 @@ async function GETHandler(req: Request) {
        FROM "children" c
        LEFT JOIN "classes" cls ON cls."id" = c."classId"
        WHERE c."deletedAt" IS NULL
-         AND ($1::text IS NULL OR c."name" ILIKE '%' || $1 || '%'
-              OR c."parentPhone" ILIKE '%' || $1 || '%'
-              OR c."phone" ILIKE '%' || $1 || '%')
+         AND ($1::text IS NULL OR c."name" ILIKE '%' || $1 || '%' ESCAPE '\\'
+              OR c."parentPhone" ILIKE '%' || $1 || '%' ESCAPE '\\'
+              OR c."phone" ILIKE '%' || $1 || '%' ESCAPE '\\')
          AND ($2::text IS NULL OR c."gender"::text = $2)
          AND ($3::uuid IS NULL OR c."classId" = $3)
          AND ($4::text IS NULL OR cls."grade"::text = $4)

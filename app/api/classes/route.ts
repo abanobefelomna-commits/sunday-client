@@ -17,6 +17,7 @@ import {
   conflict,
 } from '@/src/server/middleware';
 import { isUuid, requiredText } from '@/src/server/validation';
+import { escapeLikePattern } from '@/src/server/sql';
 
 type ClassRecord = {
   id: string;
@@ -45,7 +46,8 @@ async function GETHandler(req: Request) {
     const canManage = canManageClassStructure(access);
     await ensureDefaultClasses();
     const { searchParams } = new URL(req.url);
-    const search = searchParams.get('search') || searchParams.get('name') || null;
+    const rawSearch = searchParams.get('search') || searchParams.get('name') || null;
+    const search = rawSearch ? escapeLikePattern(rawSearch) : null;
     const grade = searchParams.get('grade') || null;
     const pageValue = Number.parseInt(searchParams.get('page') || '1', 10);
     const limitValue = Number.parseInt(searchParams.get('limit') || '50', 10);
@@ -85,7 +87,7 @@ async function GETHandler(req: Request) {
        LEFT JOIN "servants_classes" sc ON sc."classesId" = c."id"
        WHERE c."churchId" = $1
          AND c."deletedAt" IS NULL
-         AND ($2::text IS NULL OR c."name" ILIKE '%' || $2 || '%')
+         AND ($2::text IS NULL OR c."name" ILIKE '%' || $2 || '%' ESCAPE '\\')
          AND ($3::text IS NULL OR c."grade"::text = $3)
          AND ($4::boolean OR c."isActive" = true)
          AND ($7::uuid[] IS NULL OR c."id" = ANY($7::uuid[]))
@@ -109,7 +111,7 @@ async function GETHandler(req: Request) {
       `SELECT COUNT(*)::int AS total
        FROM "classes" c
        WHERE c."churchId" = $1 AND c."deletedAt" IS NULL
-         AND ($2::text IS NULL OR c."name" ILIKE '%' || $2 || '%')
+         AND ($2::text IS NULL OR c."name" ILIKE '%' || $2 || '%' ESCAPE '\\')
          AND ($3::text IS NULL OR c."grade"::text = $3)
          AND ($4::boolean OR c."isActive" = true)
          AND ($5::uuid[] IS NULL OR c."id" = ANY($5::uuid[]))`,

@@ -1,5 +1,6 @@
 import { query, queryOne } from './db';
 import { optionalText, requiredText, oneOf } from './validation';
+import { escapeLikePattern } from './sql';
 
 export const LIBRARY_CATEGORIES = [
   'lesson',
@@ -34,16 +35,17 @@ export async function listClassLibrary(
   classId: string,
   filters: { search?: string | null; category?: string | null },
 ): Promise<LibraryFile[]> {
-  const search = filters.search?.trim().slice(0, 100) || null;
+  const rawSearch = filters.search?.trim().slice(0, 100) || null;
+  const search = rawSearch ? escapeLikePattern(rawSearch) : null;
   const category = oneOf(filters.category, LIBRARY_CATEGORIES);
   return query<LibraryFile>(
     `SELECT ${METADATA}
      FROM "class_library_files" f
      LEFT JOIN "users" u ON u."id" = f."uploadedById"
      WHERE f."churchId" = $1 AND f."classId" = $2 AND f."deletedAt" IS NULL
-       AND ($3::text IS NULL OR f."title" ILIKE '%' || $3 || '%'
-            OR f."description" ILIKE '%' || $3 || '%'
-            OR f."fileName" ILIKE '%' || $3 || '%')
+       AND ($3::text IS NULL OR f."title" ILIKE '%' || $3 || '%' ESCAPE '\\'
+            OR f."description" ILIKE '%' || $3 || '%' ESCAPE '\\'
+            OR f."fileName" ILIKE '%' || $3 || '%' ESCAPE '\\')
        AND ($4::text IS NULL OR f."category" = $4)
      ORDER BY f."createdAt" DESC
      LIMIT 300`,

@@ -12,7 +12,8 @@ import {
 } from '@/src/server/middleware';
 import { listClassProblems, createClassProblem, PROBLEM_CATEGORIES, PROBLEM_PRIORITIES, PROBLEM_STATUSES } from '@/src/server/class-problems';
 import { isUuid, oneOf, parsePagination, ValidationError } from '@/src/server/validation';
-import { getRequestIp, rateLimit, rateLimitedResponse } from '@/src/server/security';
+import { getRequestIp, rateLimitedResponse } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 
 async function GETHandler(req: Request) {
   try {
@@ -61,7 +62,7 @@ async function POSTHandler(req: Request) {
     if (serviceDenied) return serviceDenied;
 
     const ip = getRequestIp(req);
-    const limit = rateLimit(`class-problem:${auth.sub}:${ip}`, 20, 60 * 60);
+    const limit = await rateLimitDurable(`class-problem:${auth.sub}:${ip}`, 20, 60 * 60);
     if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
     const body = await req.json();

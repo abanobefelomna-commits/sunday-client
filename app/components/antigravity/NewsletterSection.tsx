@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Mail, Send, CheckCircle2 } from "lucide-react";
+import { Mail, CheckCircle2 } from "lucide-react";
 
 export default function NewsletterSection() {
   const [selectedTopics, setSelectedTopics] = useState<string[]>(["الكل"]);

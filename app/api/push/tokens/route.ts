@@ -9,7 +9,8 @@ import {
   serverError,
   unauthorized,
 } from '@/src/server/middleware';
-import { getRequestIp, rateLimit, rateLimitedResponse } from '@/src/server/security';
+import { getRequestIp, rateLimitedResponse } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 import { verifyAppCheckRequest } from '@/src/server/push/app-check';
 import { isValidFcmTokenFormat, normalizePlatform } from '@/src/server/push/core';
 import { createPushStore } from '@/src/server/push/service';
@@ -35,7 +36,7 @@ async function POSTHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized('لازم تسجّل الدخول أولاً');
 
-    const limit = rateLimit(`push-register:${auth.sub}:${getRequestIp(req)}`, 30, 60 * 60);
+    const limit = await rateLimitDurable(`push-register:${auth.sub}:${getRequestIp(req)}`, 30, 60 * 60);
     if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
     let body: { token?: unknown; platform?: unknown; deviceId?: unknown };
@@ -91,7 +92,7 @@ async function DELETEHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized('لازم تسجّل الدخول أولاً');
 
-    const limit = rateLimit(`push-unregister:${auth.sub}:${getRequestIp(req)}`, 30, 60 * 60);
+    const limit = await rateLimitDurable(`push-unregister:${auth.sub}:${getRequestIp(req)}`, 30, 60 * 60);
     if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
     let body: { token?: unknown };

@@ -10,7 +10,8 @@ import {
 import { verifyOtp } from '@/src/server/otp';
 import { isEmailDeliveryActive } from '@/src/server/email';
 import { badRequest, jsonResponse, serverError } from '@/src/server/middleware';
-import { getRequestIp, rateLimit, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
+import { getRequestIp, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 
 const INVALID_RESET_CODE_MESSAGE = 'الكود غير صحيح أو انتهت صلاحيته';
 
@@ -40,7 +41,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const limit = rateLimit(`reset:${getRequestIp(req)}`, 10, 15 * 60);
+  const limit = await rateLimitDurable(`reset:${getRequestIp(req)}`, 10, 15 * 60);
   if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
   let body: {

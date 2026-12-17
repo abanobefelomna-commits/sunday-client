@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Play, X, Sparkles, Check, Users, CalendarCheck, ShieldCheck } from "lucide-react";
+import { Play, X, Sparkles, Users, CalendarCheck, ShieldCheck } from "lucide-react";
 
 export default function VideoShowcase() {
   const [modalOpen, setModalOpen] = useState(false);

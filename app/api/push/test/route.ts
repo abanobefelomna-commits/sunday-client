@@ -7,7 +7,8 @@ import {
   serverError,
   unauthorized,
 } from '@/src/server/middleware';
-import { getRequestIp, rateLimit, rateLimitedResponse } from '@/src/server/security';
+import { getRequestIp, rateLimitedResponse } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 import { verifyAppCheckRequest } from '@/src/server/push/app-check';
 import { isPushDeliveryConfigured, pushDeps } from '@/src/server/push/runtime';
 import { sendTestPush } from '@/src/server/push/service';
@@ -30,7 +31,7 @@ async function POSTHandler(req: Request) {
     const auth = await getAuthUser(req);
     if (!auth) return unauthorized('لازم تسجّل الدخول أولاً');
 
-    const limit = rateLimit(`push-test:${auth.sub}:${getRequestIp(req)}`, 3, 60 * 60);
+    const limit = await rateLimitDurable(`push-test:${auth.sub}:${getRequestIp(req)}`, 3, 60 * 60);
     if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
     if (!isPushDeliveryConfigured()) {

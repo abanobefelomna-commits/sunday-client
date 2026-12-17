@@ -1,4 +1,13 @@
 /**
+ * Escape `%`, `_`, and backslash for use inside a SQL LIKE / ILIKE pattern
+ * built from user input. Always pass the result as a parameter, e.g.
+ * `ILIKE '%' || $1 || '%' ESCAPE '\'`.
+ */
+export function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
+/**
  * Split a SQL file into top-level statements without breaking quoted strings,
  * dollar-quoted blocks, or line comments. Used by the tenant migration runner.
  */

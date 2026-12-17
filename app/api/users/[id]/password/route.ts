@@ -15,7 +15,8 @@ import {
   badRequest,
   serverError,
 } from '@/src/server/middleware';
-import { getRequestIp, rateLimit, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
+import { getRequestIp, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 import { isUuid } from '@/src/server/validation';
 
 async function PATCHHandler(
@@ -35,7 +36,7 @@ async function PATCHHandler(
       return forbidden('يمكنك تغيير كلمة مرور حسابك فقط');
     }
 
-    const limit = rateLimit(`password:${getRequestIp(req)}:${id}`, 5, 15 * 60);
+    const limit = await rateLimitDurable(`password:${getRequestIp(req)}:${id}`, 5, 15 * 60);
     if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
     const body = await req.json();

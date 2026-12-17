@@ -13,6 +13,7 @@ import { optionalText, requiredText, oneOf } from './validation';
 import { requireTenantContext } from './tenant/context';
 import { priestUserIdsForClass } from './class-priests';
 import { createNotification } from './notifications';
+import { escapeLikePattern } from './sql';
 
 export const PROBLEM_STATUSES = ['new', 'in_progress', 'resolved', 'closed'] as const;
 export const PROBLEM_PRIORITIES = ['low', 'medium', 'high', 'urgent'] as const;
@@ -85,7 +86,7 @@ const WHERE_FILTERS = `
    AND ($1::text IS NULL OR p."status" = $1)
    AND ($2::uuid IS NULL OR p."classId" = $2)
    AND ($3::text IS NULL OR p."priority" = $3)
-   AND ($4::text IS NULL OR p."title" ILIKE '%' || $4 || '%' OR p."description" ILIKE '%' || $4 || '%')
+   AND ($4::text IS NULL OR p."title" ILIKE '%' || $4 || '%' ESCAPE '\\' OR p."description" ILIKE '%' || $4 || '%' ESCAPE '\\')
    AND ($5::uuid[] IS NULL OR p."classId" = ANY($5::uuid[]))
    AND ($6::uuid IS NULL OR p."reporterId" = $6)
    AND ($7::uuid IS NULL OR EXISTS (
@@ -140,7 +141,7 @@ export async function listClassProblems(
     filters.status ?? null,
     filters.classId ?? null,
     filters.priority ?? null,
-    filters.search ?? null,
+    filters.search ? escapeLikePattern(filters.search) : null,
     scopeIds,
     reporterId,
     assignedUserId,

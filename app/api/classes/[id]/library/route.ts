@@ -17,7 +17,8 @@ import {
 import { isUuid, ValidationError } from '@/src/server/validation';
 import { LIBRARY_CATEGORIES, createClassLibraryFile, listClassLibrary } from '@/src/server/class-library';
 import { processUploadedDocument, UploadValidationError } from '@/src/server/upload';
-import { getRequestIp, rateLimit, rateLimitedResponse } from '@/src/server/security';
+import { getRequestIp, rateLimitedResponse } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 
 async function classExists(classId: string, churchId: string): Promise<boolean> {
   const row = await queryOne<{ id: string }>(
@@ -66,7 +67,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
     const access = await getAccessContext(auth);
     if (!canWriteClass(access, id)) return forbidden('رفع الملفات متاح لخادم الفصل المسؤول فقط');
 
-    const limit = rateLimit(`class-library:${auth.sub}:${id}:${getRequestIp(req)}`, 20, 60 * 60);
+    const limit = await rateLimitDurable(`class-library:${auth.sub}:${id}:${getRequestIp(req)}`, 20, 60 * 60);
     if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
     const { churchId } = requireTenantContext();

@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Heart, BookOpen, Bell, BarChart3, Cross } from "lucide-react";
+import { Check, Heart, BookOpen, BarChart3 } from "lucide-react";
 
 export default function AgentFirstSection() {
   return (

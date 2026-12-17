@@ -10,9 +10,11 @@ const experience = read('app/components/auth/ChristmasLoginExperience.tsx');
 const registration = read('app/components/auth/RegistrationExperience.tsx');
 const styles = read('app/components/auth/ChristmasLogin.css');
 
-test('Christmas Mode starts off in memory and the real login is rendered by default', () => {
-  assert.match(provider, /useState\(false\)/);
-  assert.doesNotMatch(provider, /localStorage|sessionStorage|document\.cookie/);
+test('Christmas Mode starts off by default and the real login is rendered by default', () => {
+  assert.match(provider, /useState<ChristmasModePreference>\(null\)/);
+  assert.match(provider, /useSyncExternalStore\(/);
+  assert.match(provider, /CHRISTMAS_MODE_STORAGE_KEY/);
+  assert.match(login, /<ChristmasModeToggle placement="login" \/>/);
   assert.match(login, /if \(christmasMode\.enabled\)/);
   assert.match(login, /<ChristmasLoginExperience[\s\S]*onSubmit=\{handleSubmit\}/);
   assert.match(login, /loginUser\(identifier\.trim\(\), password\)/);

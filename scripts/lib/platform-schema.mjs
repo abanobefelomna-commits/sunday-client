@@ -20,6 +20,7 @@ export const REQUIRED_PLATFORM_TABLES = [
   'platform_refresh_tokens',
   'platform_settings',
   'provisioning_jobs',
+  'rate_limit_buckets',
   'subscription_events',
   'subscription_plans',
   'subscriptions',

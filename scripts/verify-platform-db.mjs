@@ -220,7 +220,6 @@ if (problems.length === 0) {
 
       if (deep && decryptedUrl) {
         try {
-          const target = parsePostgresUrl(decryptedUrl);
           const tenantSql = neon(decryptedUrl);
           const identity = await tenantSql.query(
             `SELECT "churchId", "slug" FROM "tenant_identity" LIMIT 1`,

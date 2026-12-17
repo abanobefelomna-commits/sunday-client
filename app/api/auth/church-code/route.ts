@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { resolveRegistrationCode } from '@/src/server/platform/registration-codes';
-import { getRequestIp, rateLimit } from '@/src/server/security';
+import { getRequestIp } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 
 const NO_STORE = { 'Cache-Control': 'no-store, private, max-age=0', Pragma: 'no-cache' };
 
@@ -13,7 +14,7 @@ const NO_STORE = { 'Cache-Control': 'no-store, private, max-age=0', Pragma: 'no-
  */
 export async function POST(req: Request) {
   const ip = getRequestIp(req);
-  const limit = rateLimit(`church-code-lookup:${ip}`, 20, 60 * 60);
+  const limit = await rateLimitDurable(`church-code-lookup:${ip}`, 20, 60 * 60);
   if (!limit.allowed) {
     return NextResponse.json(
       { message: 'محاولات كثيرة. حاول مرة أخرى بعد قليل.' },

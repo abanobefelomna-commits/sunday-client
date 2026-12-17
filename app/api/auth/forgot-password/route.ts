@@ -4,7 +4,8 @@ import { queryOne } from '@/src/server/db';
 import { createOtp } from '@/src/server/otp';
 import { isEmailDeliveryActive, sendOtpEmail } from '@/src/server/email';
 import { jsonResponse } from '@/src/server/middleware';
-import { getRequestIp, rateLimit, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
+import { getRequestIp, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 import { normalizeEmail } from '@/src/server/auth';
 
 /**
@@ -29,7 +30,7 @@ export async function POST(req: Request) {
     );
   }
 
-  const limit = rateLimit(`forgot:${getRequestIp(req)}`, 5, 15 * 60);
+  const limit = await rateLimitDurable(`forgot:${getRequestIp(req)}`, 5, 15 * 60);
   if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
   let body: {

@@ -34,10 +34,10 @@ import {
 } from '@/src/server/platform/registration-codes';
 import {
   getRequestIp,
-  rateLimit,
   rateLimitedResponse,
   requireSameOrigin,
 } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
 import { isUuid } from '@/src/server/validation';
 import { CLASS_MEMBERSHIP_REQUEST_NOTE } from '@/src/server/class-requests';
 import {
@@ -97,7 +97,7 @@ export async function POST(req: Request) {
   }
 
   const ip = getRequestIp(req);
-  const limit = rateLimit(`register:${ip}`, 5, 60 * 60);
+  const limit = await rateLimitDurable(`register:${ip}`, 5, 60 * 60);
   if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
   const requestedSlug = typeof body.church === 'string'

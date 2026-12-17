@@ -10,6 +10,7 @@ import {
   unauthorized,
 } from '@/src/server/middleware';
 import { processUploadedImage, UploadValidationError } from '@/src/server/upload';
+import { escapeLikePattern } from '@/src/server/sql';
 import {
   NewsMediaError,
   NEWS_MAX_IMAGE_BYTES,
@@ -52,7 +53,8 @@ async function GETHandler(req: Request) {
     if (!auth) return unauthorized('لازم تسجّل الدخول أولاً');
 
     const { searchParams } = new URL(req.url);
-    const search = searchParams.get('search') || null;
+    const rawSearch = searchParams.get('search') || null;
+    const search = rawSearch ? escapeLikePattern(rawSearch) : null;
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const limit = Math.max(1, Math.min(100, parseInt(searchParams.get('limit') || '20', 10)));
     const offset = (page - 1) * limit;
@@ -83,7 +85,7 @@ async function GETHandler(req: Request) {
          u."avatar" AS "authorUserAvatar"
        FROM "news" n
        LEFT JOIN "users" u ON u."id" = n."authorId"
-       WHERE ($1::text IS NULL OR n."content" ILIKE '%' || $1 || '%' OR n."title" ILIKE '%' || $1 || '%')
+       WHERE ($1::text IS NULL OR n."content" ILIKE '%' || $1 || '%' ESCAPE '\\' OR n."title" ILIKE '%' || $1 || '%' ESCAPE '\\')
        ORDER BY n."createdAt" DESC, n."id" DESC
        LIMIT $2 OFFSET $3`,
       [search, limit, offset],
@@ -92,7 +94,7 @@ async function GETHandler(req: Request) {
     const countRow = await queryOne<{ total: number }>(
       `SELECT COUNT(*)::int AS total
        FROM "news" n
-       WHERE ($1::text IS NULL OR n."content" ILIKE '%' || $1 || '%' OR n."title" ILIKE '%' || $1 || '%')`,
+       WHERE ($1::text IS NULL OR n."content" ILIKE '%' || $1 || '%' ESCAPE '\\' OR n."title" ILIKE '%' || $1 || '%' ESCAPE '\\')`,
       [search],
     );
 
