@@ -3,6 +3,7 @@ import { queryOne } from '@/src/server/db';
 import {
   getAuthUser,
   getAccessContext,
+  invalidateAccessContextCache,
   jsonResponse,
   notFound,
   conflict,
@@ -187,6 +188,8 @@ async function PATCHHandler(
       phone: updatedUser.phone,
       isActive: updatedUser.isActive !== false,
     }).catch((err) => console.warn('[users/PATCH] membership sync skipped:', err));
+
+    invalidateAccessContextCache(updatedUser.id);
 
     return jsonResponse(updatedUser);
   } catch (error) {

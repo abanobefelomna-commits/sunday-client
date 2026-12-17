@@ -9,7 +9,7 @@ import {
 } from '@/src/server/auth';
 import { verifyOtp } from '@/src/server/otp';
 import { isEmailDeliveryActive } from '@/src/server/email';
-import { badRequest, jsonResponse, serverError } from '@/src/server/middleware';
+import { badRequest, invalidateAccessContextCache, jsonResponse, serverError } from '@/src/server/middleware';
 import { getRequestIp, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
 import { rateLimitDurable } from '@/src/server/rate-limit';
 
@@ -121,7 +121,7 @@ export async function POST(req: Request) {
         },
       ]);
 
-      return jsonResponse({
+      invalidateAccessContextCache(user.id); return jsonResponse({
         message: 'تم تغيير كلمة المرور بنجاح. سجّل الدخول مرة أخرى.',
       });
     } catch (error) {

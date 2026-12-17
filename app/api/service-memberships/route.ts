@@ -4,6 +4,7 @@ import { query, queryOne } from '@/src/server/db';
 import {
   getAuthUser,
   getAccessContext,
+  invalidateAccessContextCache,
   jsonResponse,
   badRequest,
   forbidden,
@@ -142,6 +143,7 @@ async function POSTHandler(req: Request) {
       [candidate.id, status, access.userId],
     );
     if (!updated) return notFound('الطلب غير موجود أو تمت مراجعته مسبقًا');
+    invalidateAccessContextCache(updated.userId);
 
     try {
       const title = action === 'approve'

@@ -7,7 +7,7 @@ import {
   verifyPassword,
 } from '@/src/server/auth';
 import {
-  getAuthUser,
+  getAuthUser, invalidateAccessContextCache,
   jsonResponse,
   notFound,
   unauthorized,
@@ -69,7 +69,7 @@ async function PATCHHandler(
     );
 
     // Invalidate every other session after a password change.
-    await revokeAllUserRefreshTokens(id);
+    await revokeAllUserRefreshTokens(id); invalidateAccessContextCache(id);
 
     return jsonResponse({ message: 'تم تغيير كلمة المرور بنجاح' });
   } catch (error) {

@@ -12,6 +12,7 @@ import {
 } from '@/src/server/services';
 import { ensureServiceDefaultClasses } from '@/src/server/classes';
 import { getRequestIp, requireSameOrigin } from '@/src/server/security';
+import { invalidateAccessContextCache } from '@/src/server/middleware';
 
 type RouteContext = { params: Promise<{ churchId: string }> };
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -119,6 +120,7 @@ export async function POST(req: Request, context: RouteContext) {
     });
 
     invalidateServicesSchemaCache(churchId);
+    invalidateAccessContextCache();
 
     if (outcome.kind === 'migration_required') {
       return json(

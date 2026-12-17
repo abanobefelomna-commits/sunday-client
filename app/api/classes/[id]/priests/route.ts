@@ -5,6 +5,7 @@ import { recordAudit, requestIp } from '@/src/server/audit';
 import {
   getAuthUser,
   getAccessContext,
+  invalidateAccessContextCache,
   canReadClass,
   jsonResponse,
   badRequest,
@@ -65,10 +66,14 @@ async function PUTHandler(req: Request, { params }: { params: Promise<{ id: stri
     if (userIds.length > 50) return badRequest('لا يمكن تعيين أكثر من 50 كاهنًا للفصل');
 
     const { churchId } = requireTenantContext();
+    const previousPriests = await assignedClassPriests(id, churchId);
     const result = await replaceClassPriests({ classId: id, churchId, actorId: auth.sub, userIds });
     if ('error' in result) {
       if (result.error === 'class_not_found') return notFound('الفصل غير موجود');
       return badRequest('اختر حسابات كهنة مفعّلة في نفس الكنيسة');
+    }
+    for (const affectedId of new Set([...previousPriests.map((p) => p.id), ...userIds])) {
+      invalidateAccessContextCache(affectedId);
     }
 
     await recordAudit({

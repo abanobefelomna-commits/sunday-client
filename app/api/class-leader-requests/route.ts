@@ -4,6 +4,7 @@ import { query, queryOne } from '@/src/server/db';
 import {
   getAuthUser,
   getAccessContext,
+  invalidateAccessContextCache,
   jsonResponse,
   badRequest,
   forbidden,
@@ -176,6 +177,7 @@ async function POSTHandler(req: Request) {
           [body.requestId, churchId, access.userId, CLASS_MEMBERSHIP_REQUEST_NOTE],
         );
         if (!request) return notFound('الطلب غير موجود أو تعذر اعتماد الفصل');
+        invalidateAccessContextCache(request.userId);
         await notifyApplicant(request.userId, request.id, request.id, true, kind);
         await recordAudit({
           actorId: access.userId,
@@ -239,6 +241,7 @@ async function POSTHandler(req: Request) {
         [body.requestId, churchId, access.userId, CLASS_MEMBERSHIP_REQUEST_NOTE],
       );
       if (!request) return notFound('الطلب غير موجود أو تعذر اعتماد الفصل');
+      invalidateAccessContextCache(request.userId);
       await notifyApplicant(request.userId, request.id, request.id, true, kind);
       await recordAudit({
         actorId: access.userId,
@@ -341,6 +344,7 @@ async function POSTHandler(req: Request) {
       }
 
       const isLeader = action === 'promote';
+      if (target.userId) invalidateAccessContextCache(target.userId);
       await recordAudit({
         actorId: access.userId,
         action: isLeader ? 'class_leader.promoted' : 'class_leader.demoted',
@@ -404,6 +408,7 @@ async function POSTHandler(req: Request) {
       if (!removed) {
         return notFound('The assignment was not found. Demote a Class Leader before removing an assignment.');
       }
+      if (removed.userId) invalidateAccessContextCache(removed.userId);
 
       await recordAudit({
         actorId: access.userId,
@@ -491,6 +496,7 @@ async function POSTHandler(req: Request) {
         [target.servantId, target.fromClassId, target.toClassId],
       );
       if (!moved) return notFound('تعذر نقل العضو إلى الفصل المطلوب');
+      if (target.userId) invalidateAccessContextCache(target.userId);
 
       await recordAudit({
         actorId: access.userId,

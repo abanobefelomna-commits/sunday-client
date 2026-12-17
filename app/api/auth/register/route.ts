@@ -13,7 +13,7 @@ import {
 import {
   badRequest,
   conflict,
-  getAccessContext,
+  getAccessContext, invalidateAccessContextCache,
   serverError,
 } from '@/src/server/middleware';
 import { syncServantFromUser } from '@/src/server/servants';
@@ -521,7 +521,7 @@ export async function POST(req: Request) {
         // The account and platform membership now exist, so this use is
         // committed and a later failure must not release it.
         consumedRolePurpose = null;
-        roleCodeId = null;
+        roleCodeId = null; invalidateAccessContextCache(user.id);
 
         const payload = {
           sub: user.id,

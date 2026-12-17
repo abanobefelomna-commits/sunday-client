@@ -5,6 +5,7 @@ import { requireTenantContext } from '@/src/server/tenant/context';
 import {
   getAuthUser,
   getAccessContext,
+  invalidateAccessContextCache,
   canAssignServantRole,
   canManageServantRecord,
   isClassLeaderAccess,
@@ -191,6 +192,7 @@ async function handleMembershipAction(
       `UPDATE "servants" SET "role" = 'قائد فصل', "updatedAt" = now() WHERE "id" = $1`,
       [servantId],
     );
+    if (record.userId) invalidateAccessContextCache(record.userId);
     await recordAudit({
       actorId: access.userId,
       action: 'servant.promoted',
@@ -240,6 +242,7 @@ async function handleMembershipAction(
       );
       nextRole = 'خادم';
     }
+    if (record.userId) invalidateAccessContextCache(record.userId);
 
     await recordAudit({
       actorId: access.userId,
@@ -281,6 +284,7 @@ async function handleMembershipAction(
         params: [servantId, toClassId],
       },
     ]);
+    if (record.userId) invalidateAccessContextCache(record.userId);
 
     await recordAudit({
       actorId: access.userId,
@@ -337,6 +341,7 @@ async function handleMembershipAction(
       params: [servantId, toClassId],
     },
   ]);
+  if (record.userId) invalidateAccessContextCache(record.userId);
 
   await recordAudit({
     actorId: access.userId,
@@ -651,6 +656,8 @@ async function PATCHHandler(
       }
     }
 
+    if (record.userId) invalidateAccessContextCache(record.userId);
+
     const updatedClasses = await query<{ id: string; name: string; grade: string }>(
       `SELECT c."id", c."name", c."grade"
        FROM "classes" c
@@ -763,6 +770,9 @@ async function DELETEHandler(
 
     if (record.userId && !deleteLinkedUser) {
       await revokeAllUserRefreshTokens(record.userId);
+    }
+    if (record.userId) {
+      invalidateAccessContextCache(record.userId);
     }
 
     await recordAudit({

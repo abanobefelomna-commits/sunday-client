@@ -14,6 +14,13 @@ import { requireTenantContext, getTenantContext } from './tenant/context';
 import { findServantForUser } from './servants';
 import { emailVerificationAllowsSignIn } from './email-verification';
 import {
+  ACCESS_CONTEXT_TTL_MS,
+  getCachedAccessContext,
+  invalidateAccessContextCache,
+  setCachedAccessContext,
+  type CachedTenantAccessContext,
+} from './access-cache';
+import {
   loadServiceAccess,
   loadServiceClassIds,
   readExplicitServiceKey,
@@ -46,55 +53,16 @@ export type { AccessContext } from './access';
  * Every other user is restricted to the classes explicitly assigned to their
  * servant record or matching their grade list.
  */
-export type TenantAccessContext = AccessContext & { permissions: string[] };
-
-const ACCESS_CONTEXT_TTL_MS = 15_000;
-const ACCESS_CONTEXT_MAX_ENTRIES = 500;
-
-interface CachedAccessContext {
-  userId: string;
-  expiresAt: number;
-  value: TenantAccessContext;
-}
-
-const accessContextCache = new Map<string, CachedAccessContext>();
-
-function cloneAccessContext(access: TenantAccessContext): TenantAccessContext {
-  return {
-    ...access,
-    classIds: [...access.classIds],
-    ledClassIds: [...(access.ledClassIds ?? [])],
-    permissions: [...access.permissions],
-    serviceIds: [...(access.serviceIds ?? [])],
-    adminServiceIds: [...(access.adminServiceIds ?? [])],
-    serviceKeyById: access.serviceKeyById ? { ...access.serviceKeyById } : undefined,
-    availableServices: access.availableServices?.map((service) => ({ ...service })),
-  };
-}
-
-/**
- * Drop cached authorization snapshots after user, role, or servant mutations.
- * Pass a user id to invalidate only that account, or omit it to clear all.
- */
-export function invalidateAccessContextCache(userId?: string): void {
-  if (!userId) {
-    accessContextCache.clear();
-    return;
-  }
-  for (const [key, entry] of accessContextCache) {
-    if (entry.userId === userId) accessContextCache.delete(key);
-  }
-}
+export { ACCESS_CONTEXT_TTL_MS, invalidateAccessContextCache } from './access-cache';
+export type TenantAccessContext = CachedTenantAccessContext;
 
 export async function getAccessContext(user: JwtUserPayload): Promise<TenantAccessContext> {
   const tenantId = getTenantContext()?.churchId ?? 'unknown';
-  const cacheKey = `${tenantId}:${user.sub}`;
   const now = Date.now();
-  const cached = accessContextCache.get(cacheKey);
-  if (cached && cached.expiresAt > now) {
-    return cloneAccessContext(cached.value);
+  const cached = getCachedAccessContext(tenantId, user.sub, now);
+  if (cached) {
+    return cached;
   }
-  if (cached) accessContextCache.delete(cacheKey);
 
   const permissionsPromise = query<{ code: string }>(
     `SELECT DISTINCT p."code"
@@ -251,20 +219,7 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
       : null,
   };
 
-  if (accessContextCache.size >= ACCESS_CONTEXT_MAX_ENTRIES) {
-    for (const [key, entry] of accessContextCache) {
-      if (entry.expiresAt <= now) accessContextCache.delete(key);
-    }
-    if (accessContextCache.size >= ACCESS_CONTEXT_MAX_ENTRIES) {
-      const oldestKey = accessContextCache.keys().next().value;
-      if (oldestKey) accessContextCache.delete(oldestKey);
-    }
-  }
-  accessContextCache.set(cacheKey, {
-    userId: user.sub,
-    expiresAt: now + ACCESS_CONTEXT_TTL_MS,
-    value: cloneAccessContext(access),
-  });
+  setCachedAccessContext(tenantId, user.sub, access, now);
 
   return access;
 }

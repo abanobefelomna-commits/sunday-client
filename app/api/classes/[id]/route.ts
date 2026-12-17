@@ -11,6 +11,7 @@ import { requireTenantContext } from '@/src/server/tenant/context';
 import {
   getAuthUser,
   getAccessContext,
+  invalidateAccessContextCache,
   canReadClass,
   effectiveClassIds,
   hasBroadClassRead,
@@ -318,6 +319,21 @@ async function PATCHHandler(
           [id, leadServantId, user.sub],
         );
       }
+      const affectedServantIds = [before.leadServantId, leadServantId].filter(
+        (value): value is string => typeof value === 'string' && value.length > 0,
+      );
+      if (affectedServantIds.length > 0) {
+        const affectedUsers = await query<{ userId: string | null }>(
+          `SELECT "userId" FROM "servants" WHERE "id" = ANY($1::uuid[]) AND "userId" IS NOT NULL`,
+          [affectedServantIds],
+        );
+        for (const row of affectedUsers) {
+          if (row.userId) invalidateAccessContextCache(row.userId);
+        }
+      }
+    }
+    if (hasIsActive) {
+      invalidateAccessContextCache();
     }
     await recordAudit({
       actorId: user.sub,
