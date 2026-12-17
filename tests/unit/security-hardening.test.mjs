@@ -142,8 +142,8 @@ test("every API route uses rateLimitDurable instead of the per-instance limiter"
   assert.ok(withDurable.length >= 15, "expected rate-limited API routes");
 });
 
-test("rateLimitDurable falls back to the in-memory limiter when the platform DB is unavailable", async () => {
-  const { rateLimitDurable, resetRateLimitFallbackWarning } = await import(
+test("rateLimitDurable falls back to the in-memory limiter and logs a warning on every fallback", async () => {
+  const { rateLimitDurable, setRateLimitQueryForTests } = await import(
     "../../src/server/rate-limit.ts"
   );
   const { resetRateLimits } = await import("../../src/server/security.ts");
@@ -151,13 +151,14 @@ test("rateLimitDurable falls back to the in-memory limiter when the platform DB 
   const previousPlatformUrl = process.env.PLATFORM_DATABASE_URL;
   const previousShared = process.env.ALLOW_SHARED_PLATFORM_DATABASE;
   const originalWarn = console.warn;
+  const warnings = [];
 
   try {
+    setRateLimitQueryForTests(null);
     delete process.env.PLATFORM_DATABASE_URL;
     delete process.env.ALLOW_SHARED_PLATFORM_DATABASE;
     resetRateLimits();
-    resetRateLimitFallbackWarning();
-    console.warn = () => {};
+    console.warn = (...args) => warnings.push(args.join(" "));
 
     const key = `durable-fallback-test:${process.hrtime.bigint()}`;
     const first = await rateLimitDurable(key, 2, 60);
@@ -173,6 +174,12 @@ test("rateLimitDurable falls back to the in-memory limiter when the platform DB 
     const third = await rateLimitDurable(key, 2, 60);
     assert.equal(third.backend, "memory");
     assert.equal(third.allowed, false);
+
+    assert.equal(warnings.length, 3, "every fallback to memory must emit a warning");
+    for (const msg of warnings) {
+      assert.match(msg, /\[rate-limit\] Durable limiter unavailable/);
+      assert.doesNotMatch(msg, /durable-fallback-test/);
+    }
   } finally {
     console.warn = originalWarn;
     resetRateLimits();
@@ -180,5 +187,58 @@ test("rateLimitDurable falls back to the in-memory limiter when the platform DB 
     else process.env.PLATFORM_DATABASE_URL = previousPlatformUrl;
     if (previousShared === undefined) delete process.env.ALLOW_SHARED_PLATFORM_DATABASE;
     else process.env.ALLOW_SHARED_PLATFORM_DATABASE = previousShared;
+  }
+});
+
+test("rateLimitDurable uses the platform DB backend and SHA-256 key hashes when available", async () => {
+  const { rateLimitDurable, setRateLimitQueryForTests } = await import(
+    "../../src/server/rate-limit.ts"
+  );
+  const { sha256Hex } = await import("../../src/server/platform/crypto.ts");
+
+  const store = new Map();
+  const originalWarn = console.warn;
+  const warnings = [];
+  console.warn = (...args) => warnings.push(args.join(" "));
+
+  try {
+    setRateLimitQueryForTests(async (sqlText, params = []) => {
+      if (sqlText.includes("DELETE FROM \"rate_limit_buckets\"")) return [];
+      const keyHash = String(params[0]);
+      const windowSecs = Number(params[1]);
+      const now = Date.now();
+      const existing = store.get(keyHash);
+      if (!existing || existing.resetAt.getTime() <= now) {
+        const entry = { count: 1, resetAt: new Date(now + windowSecs * 1000) };
+        store.set(keyHash, entry);
+        return [entry];
+      }
+      existing.count += 1;
+      return [existing];
+    });
+
+    const rawKey = "login:198.51.100.10:user@example.com";
+    const r1 = await rateLimitDurable(rawKey, 2, 60);
+    const r2 = await rateLimitDurable(rawKey, 2, 60);
+    const r3 = await rateLimitDurable(rawKey, 2, 60);
+
+    assert.equal(r1.backend, "platform");
+    assert.equal(r1.allowed, true);
+    assert.equal(r1.remaining, 1);
+
+    assert.equal(r2.backend, "platform");
+    assert.equal(r2.allowed, true);
+    assert.equal(r2.remaining, 0);
+
+    assert.equal(r3.backend, "platform");
+    assert.equal(r3.allowed, false);
+    assert.ok(r3.retryAfterSeconds >= 1);
+
+    assert.ok(store.has(sha256Hex(rawKey)));
+    assert.equal(store.has(rawKey), false);
+    assert.equal(warnings.length, 0);
+  } finally {
+    setRateLimitQueryForTests(null);
+    console.warn = originalWarn;
   }
 });

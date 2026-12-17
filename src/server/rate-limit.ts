@@ -21,10 +21,17 @@ export interface DurableRateLimitResult extends RateLimitResult {
   backend: RateLimitBackend;
 }
 
-let warnedFallback = false;
+export type RateLimitQueryFn = <T = Record<string, unknown>>(
+  sqlText: string,
+  params?: unknown[],
+) => Promise<T[]>;
+
+let queryOverride: RateLimitQueryFn | null = null;
 
 /**
- * Consume one unit from `key`. Never throws: falls back to memory on failure.
+ * Consume one unit from `key`. Never throws: falls back to memory on failure,
+ * logging a warning every time it falls back so DB outages or missing
+ * migrations are always visible in logs.
  */
 export async function rateLimitDurable(
   key: string,
@@ -33,7 +40,8 @@ export async function rateLimitDurable(
 ): Promise<DurableRateLimitResult> {
   try {
     const keyHash = sha256Hex(key);
-    const rows = await platformQuery<{ count: number; resetAt: string | Date }>(
+    const runQuery = queryOverride ?? platformQuery;
+    const rows = await runQuery<{ count: number; resetAt: string | Date }>(
       `INSERT INTO "rate_limit_buckets" ("keyHash", "count", "resetAt", "updatedAt")
        VALUES ($1, 1, now() + make_interval(secs => $2), now())
        ON CONFLICT ("keyHash") DO UPDATE SET
@@ -60,7 +68,7 @@ export async function rateLimitDurable(
 
     if (Math.random() < 0.01) {
       // Opportunistic cleanup; failures are ignored.
-      void platformQuery(
+      void runQuery(
         `DELETE FROM "rate_limit_buckets" WHERE "resetAt" < now() - interval '1 day'`,
       ).catch(() => undefined);
     }
@@ -75,21 +83,25 @@ export async function rateLimitDurable(
       backend: 'platform',
     };
   } catch (error) {
-    if (!warnedFallback) {
-      warnedFallback = true;
-      const code =
-        typeof error === 'object' && error !== null && 'code' in error
-          ? String((error as { code?: unknown }).code ?? '')
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code ?? '')
+        : error instanceof Error
+          ? error.name
           : '';
-      console.warn(
-        `[rate-limit] Durable limiter unavailable (${code || 'UNKNOWN'}); falling back to per-instance memory.`,
-      );
-    }
+    console.warn(
+      `[rate-limit] Durable limiter unavailable (${code || 'UNKNOWN'}); falling back to per-instance memory.`,
+    );
     return { ...rateLimit(key, limit, windowSeconds), backend: 'memory' };
   }
 }
 
-/** Test helper: resets the one-time fallback warning. */
+/** Test helper: kept for compatibility; fallback warnings now log on every fallback. */
 export function resetRateLimitFallbackWarning(): void {
-  warnedFallback = false;
+  // No-op: every fallback emits a warning so missing migrations cannot go silent.
+}
+
+/** Test helper: override the platform DB query runner in unit tests. */
+export function setRateLimitQueryForTests(fn: RateLimitQueryFn | null): void {
+  queryOverride = fn;
 }

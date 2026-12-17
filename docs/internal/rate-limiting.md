@@ -19,7 +19,7 @@ password reset/change endpoints.
 - Every route above uses `rateLimitDurable(...)`.
 - The migration is owned by the repository owner and is **not** applied
   automatically. Until it is applied, or if the platform DB is unavailable,
-  `rateLimitDurable` logs one warning and falls back to the existing in-memory
+  `rateLimitDurable` logs a warning on every fallback and falls back to the existing in-memory
   limiter (`rateLimit`). This preserves single-instance protection and guarantees
   that shipping the code before the migration cannot break login.
 
