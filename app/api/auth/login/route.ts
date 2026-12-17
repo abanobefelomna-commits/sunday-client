@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { queryOne } from '@/src/server/db';
 import {
+  verifyDummyPassword,
   verifyPassword,
   accessCookie,
   issueRefreshToken,
@@ -11,21 +12,29 @@ import {
 } from '@/src/server/auth';
 import { badRequest, unauthorized, serverError, getAccessContext } from '@/src/server/middleware';
 import { applyTenantCookie, withResolvedTenant } from '@/src/server/tenant/route';
-import { hostIdentifiesTenant } from '@/src/server/tenant/resolve';
+import { getTenantBySlug, hostIdentifiesTenant } from '@/src/server/tenant/resolve';
+import { runWithTenant } from '@/src/server/tenant/context';
 import { findActiveMembershipsByIdentifier } from '@/src/server/platform/memberships';
 import { resolveJoinCode } from '@/src/server/church-join-code';
 import {
   getRequestIp,
-  rateLimitedResponse,
   requireSameOrigin,
 } from '@/src/server/security';
-import { rateLimitDurable } from '@/src/server/rate-limit';
+import {
+  applyProgressiveLoginDelay,
+  checkLoginIdentityLimits,
+  checkLoginIpLimit,
+} from '@/src/server/login-hardening';
 import { emailVerificationAllowsSignIn } from '@/src/server/email-verification';
 import { userLocaleColumnAvailable } from '@/src/server/user-locale';
 
 export async function POST(req: Request) {
   const originError = requireSameOrigin(req);
   if (originError) return originError;
+
+  const ip = getRequestIp(req);
+  const ipThrottle = await checkLoginIpLimit(ip);
+  if (!ipThrottle.allowed) return ipThrottle.response;
 
   let body: {
     email?: string;
@@ -51,22 +60,32 @@ export async function POST(req: Request) {
     return badRequest('البريد الإلكتروني أو رقم الهاتف وكلمة المرور مطلوبة');
   }
 
+  // Enforce IP+account, per-account (across IPs), and church-code limits
+  // BEFORE resolveJoinCode so failed church codes are counted and throttled.
+  const identityThrottle = await checkLoginIdentityLimits({
+    ip,
+    identifier,
+    hasChurchCode: Boolean(rawChurchCode),
+    priorAttempts: ipThrottle.maxFailuresObserved,
+  });
+  if (!identityThrottle.allowed) return identityThrottle.response;
+  const attemptsObserved = identityThrottle.maxFailuresObserved;
+
   if (rawChurchCode) {
     const resolved = await resolveJoinCode(rawChurchCode);
     if (!resolved.ok) {
-      return resolved.reason === 'unavailable'
-        ? serverError('تعذر التحقق من رمز الكنيسة الآن. حاول مرة أخرى لاحقًا.')
-        : badRequest('رمز الكنيسة غير صالح أو منتهي الصلاحية');
+      if (resolved.reason === 'unavailable') {
+        return serverError('تعذر التحقق من رمز الكنيسة الآن. حاول مرة أخرى لاحقًا.');
+      }
+      await applyProgressiveLoginDelay(attemptsObserved);
+      return badRequest('رمز الكنيسة غير صالح أو منتهي الصلاحية');
     }
     if (explicitSlug && explicitSlug !== resolved.slug) {
+      await applyProgressiveLoginDelay(attemptsObserved);
       return badRequest('رمز الكنيسة لا يخص الكنيسة المحددة');
     }
     explicitSlug = resolved.slug;
   }
-
-  const ip = getRequestIp(req);
-  const limit = await rateLimitDurable(`login:${ip}:${identifier}`, 10, 15 * 60);
-  if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
 
   let hostBound = false;
   try {
@@ -82,9 +101,53 @@ export async function POST(req: Request) {
     try {
       const memberships = await findActiveMembershipsByIdentifier(identifier);
       if (memberships.length === 0) {
+        await verifyDummyPassword(password);
+        await applyProgressiveLoginDelay(attemptsObserved);
         return unauthorized('بيانات الدخول غير صحيحة');
       }
       if (memberships.length > 1) {
+        // Verify the password before revealing multi-church membership so
+        // unauthenticated attackers cannot enumerate accounts across churches.
+        const isEmail = identifier.includes('@');
+        let checkedRealHash = false;
+        let verifiedAnyChurch = false;
+
+        for (const membership of memberships.slice(0, 10)) {
+          const candidateTenant = await getTenantBySlug(membership.slug);
+          if (!candidateTenant || candidateTenant.status !== 'active') continue;
+          const matched = await runWithTenant(candidateTenant, async () => {
+            const candidateUser = await queryOne<{
+              password: string;
+              isActive: boolean;
+              emailVerified: boolean;
+            }>(
+              isEmail
+                ? `SELECT "password", "isActive", "emailVerified" FROM "users" WHERE lower("email") = $1 LIMIT 1`
+                : `SELECT "password", "isActive", "emailVerified" FROM "users" WHERE "phone" = $1 LIMIT 1`,
+              [identifier],
+            );
+            if (!candidateUser) return { checked: false, valid: false };
+            const ok = await verifyPassword(candidateUser.password, password);
+            return {
+              checked: true,
+              valid:
+                ok &&
+                candidateUser.isActive &&
+                emailVerificationAllowsSignIn({ emailVerified: candidateUser.emailVerified }),
+            };
+          });
+          if (matched.checked) checkedRealHash = true;
+          if (matched.valid) verifiedAnyChurch = true;
+        }
+
+        if (!verifiedAnyChurch) {
+          if (!checkedRealHash) {
+            await verifyDummyPassword(password);
+          }
+          await applyProgressiveLoginDelay(attemptsObserved);
+          return unauthorized('بيانات الدخول غير صحيحة');
+        }
+
         return NextResponse.json(
           {
             code: 'AMBIGUOUS_CHURCH_MEMBERSHIP',
@@ -127,15 +190,19 @@ export async function POST(req: Request) {
       );
 
       if (!user) {
+        await verifyDummyPassword(password);
+        await applyProgressiveLoginDelay(attemptsObserved);
         return unauthorized('بيانات الدخول غير صحيحة');
       }
 
       const isValid = await verifyPassword(user.password, password);
       if (!isValid) {
+        await applyProgressiveLoginDelay(attemptsObserved);
         return unauthorized('بيانات الدخول غير صحيحة');
       }
 
       if (!user.isActive) {
+        await applyProgressiveLoginDelay(attemptsObserved);
         return unauthorized('بيانات الدخول غير صحيحة');
       }
 
@@ -144,6 +211,7 @@ export async function POST(req: Request) {
           emailVerified: user.emailVerified,
         })
       ) {
+        await applyProgressiveLoginDelay(attemptsObserved);
         return unauthorized('بيانات الدخول غير صحيحة');
       }
 

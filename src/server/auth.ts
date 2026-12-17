@@ -60,6 +60,32 @@ export async function hashPassword(plain: string): Promise<string> {
   return argon2.hash(plain, { type: argon2.argon2id });
 }
 
+let dummyPasswordHashPromise: Promise<string> | null = null;
+
+function getDummyPasswordHash(): Promise<string> {
+  if (!dummyPasswordHashPromise) {
+    dummyPasswordHashPromise = argon2.hash(randomBytes(32).toString('hex'), {
+      type: argon2.argon2id,
+    });
+  }
+  return dummyPasswordHashPromise;
+}
+
+/**
+ * Verify a candidate password against a real Argon2id dummy hash using the
+ * same algorithm and default cost as `hashPassword`, equalizing response timing
+ * when an account does not exist.
+ */
+export async function verifyDummyPassword(candidate: string): Promise<false> {
+  try {
+    const dummyHash = await getDummyPasswordHash();
+    await argon2.verify(dummyHash, candidate);
+  } catch {
+    // Always false.
+  }
+  return false;
+}
+
 export async function verifyPassword(storedHash: string, candidate: string): Promise<boolean> {
   if (storedHash.startsWith('$argon2')) {
     try {
