@@ -17,6 +17,10 @@ import {
 } from '@/src/server/ai/attachments';
 import type { ChatMessage } from '@/src/server/ai/types';
 import { buildSystemPrompt } from '@/src/server/ai/system-prompt';
+import {
+  enforceChatLimits,
+  readLimitedJsonBody,
+} from '@/src/server/ai/chat-limits';
 import { getRequestIp, rateLimitedResponse } from '@/src/server/security';
 import { rateLimitDurable } from '@/src/server/rate-limit';
 
@@ -50,7 +54,23 @@ async function handler(req: Request) {
     const ipLimit = await rateLimitDurable(`ai:ip:${getRequestIp(req)}`, 120, 60 * 60);
     if (!ipLimit.allowed) return rateLimitedResponse(ipLimit.retryAfterSeconds);
 
-    const body = await req.json();
+    const parsedBody = await readLimitedJsonBody(req);
+    if (!parsedBody.ok) {
+      return jsonResponse(
+        {
+          message: parsedBody.message,
+          code: parsedBody.code,
+          statusCode: parsedBody.status,
+        },
+        parsedBody.status,
+      );
+    }
+    const body = parsedBody.body as {
+      modelId?: unknown;
+      messages?: unknown;
+      stream?: unknown;
+      attachments?: unknown;
+    };
     const { modelId, messages, stream = true } = body;
 
     if (!modelId || typeof modelId !== 'string') {
@@ -71,12 +91,12 @@ async function handler(req: Request) {
 
     // Client-supplied system messages are discarded: the server owns the
     // instructions and the scoped data snapshot.
-    const sanitizedMessages: ChatMessage[] = [];
+    let sanitizedMessages: ChatMessage[] = [];
     for (const m of messages) {
       if (!m || typeof m !== 'object') continue;
-      const role = m.role;
+      const role = (m as { role?: unknown }).role;
       if (role !== 'user' && role !== 'assistant') continue;
-      const content = textContent(m.content);
+      const content = textContent((m as { content?: unknown }).content);
       if (!content.trim()) continue;
       sanitizedMessages.push({ role, content });
     }
@@ -84,6 +104,8 @@ async function handler(req: Request) {
     if (sanitizedMessages.length === 0) {
       return badRequest('الرسائل غير صالحة.', 'MESSAGES_INVALID');
     }
+
+    sanitizedMessages = enforceChatLimits(sanitizedMessages).messages;
 
     const validation = validateAttachments(body.attachments);
     if (!validation.ok) {

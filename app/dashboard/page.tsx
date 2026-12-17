@@ -240,10 +240,10 @@ export default function DashboardPage() {
   ) : null;
 
   return (
-    <div className="min-h-screen pb-32">
+    <div className="min-h-screen pb-32 dashboard-home">
       <AppHeader />
 
-      <main className="pg">
+      <main className="pg dashboard-page">
         {/* 1. Clean Welcome / Header & Role-Scoped Quick Actions */}
         <PageHeader
           eyebrow={

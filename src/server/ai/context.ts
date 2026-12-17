@@ -42,20 +42,27 @@ function ageFromBirthDate(value: ChildRow['birthDate']): number | null {
   return age >= 0 ? age : null;
 }
 
-/** Churches can switch child names off for the assistant (ai.shareChildNames = false). */
+/**
+ * Churches can opt in to sharing first names with the assistant by setting
+ * `ai.shareChildNames = true`. Missing rows, unreadable settings, and database
+ * errors fail closed so names are never shared by default.
+ */
 async function shareChildNames(): Promise<boolean> {
   try {
     const row = await queryOne<{ value: unknown }>(
       `SELECT "value" FROM "church_settings" WHERE "key" = 'ai.shareChildNames' LIMIT 1`,
     );
-    const v = row?.value;
-    if (v === false) return false;
-    if (typeof v === 'string' && v.trim().toLowerCase() === 'false') return false;
-    if (v && typeof v === 'object' && (v as { enabled?: unknown }).enabled === false) return false;
+    if (!row) return false;
+    const v = row.value;
+    if (v === true) return true;
+    if (typeof v === 'string') return v.trim().toLowerCase() === 'true';
+    if (v && typeof v === 'object' && !Array.isArray(v)) {
+      return (v as { enabled?: unknown }).enabled === true;
+    }
+    return false;
   } catch {
-    // Setting is optional; default is to share first names only.
+    return false;
   }
-  return true;
 }
 
 function firstName(full: string): string {

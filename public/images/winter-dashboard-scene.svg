@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 540" fill="none">
+  <defs>
+    <linearGradient id="sky" x1="150" y1="35" x2="1640" y2="480" gradientUnits="userSpaceOnUse"><stop stop-color="#071a3b"/><stop offset=".48" stop-color="#123e70"/><stop offset=".78" stop-color="#f0ad76"/><stop offset="1" stop-color="#ffe7ba"/></linearGradient>
+    <radialGradient id="glow" cx="0" cy="0" r="1" gradientTransform="matrix(0 330 -500 0 1330 260)" gradientUnits="userSpaceOnUse"><stop stop-color="#ffe2a3" stop-opacity=".95"/><stop offset="1" stop-color="#ffdba1" stop-opacity="0"/></radialGradient>
+    <linearGradient id="snow" x1="0" y1="380" x2="0" y2="540" gradientUnits="userSpaceOnUse"><stop stop-color="#fff8e9"/><stop offset="1" stop-color="#d8e7f6"/></linearGradient>
+    <linearGradient id="stone" x1="1305" y1="150" x2="1435" y2="400" gradientUnits="userSpaceOnUse"><stop stop-color="#fff0d2"/><stop offset="1" stop-color="#bf7445"/></linearGradient>
+    <linearGradient id="stable" x1="1440" y1="255" x2="1730" y2="510" gradientUnits="userSpaceOnUse"><stop stop-color="#9b5728"/><stop offset="1" stop-color="#482b27"/></linearGradient>
+    <filter id="soft"><feGaussianBlur stdDeviation="25"/></filter>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h1800v540H0z"/>
+  <path fill="url(#glow)" d="M0 0h1800v540H0z"/>
+  <g fill="#fff8dc">
+    <circle cx="100" cy="70" r="2"/><circle cx="205" cy="145" r="1.8"/><circle cx="326" cy="54" r="2.4"/><circle cx="450" cy="120" r="1.6"/><circle cx="570" cy="42" r="2"/><circle cx="692" cy="166" r="1.5"/><circle cx="825" cy="78" r="2"/><circle cx="932" cy="145" r="1.7"/><circle cx="1050" cy="57" r="2.2"/><circle cx="1157" cy="135" r="1.6"/><circle cx="1480" cy="92" r="2"/><circle cx="1708" cy="75" r="2.4"/>
+  </g>
+  <g stroke="#ffe9ad" stroke-linecap="round" opacity=".9"><path d="M1025 74v72M989 110h72M1000 85l51 51m0-51-51 51" stroke-width="3"/><path d="M1002 48v124M964 110h78M980 60l46 100m0-100-46 100" stroke-width="1.2" opacity=".68"/></g>
+  <ellipse cx="1360" cy="300" rx="250" ry="95" fill="#ffda91" opacity=".2" filter="url(#soft)"/>
+  <path fill="#193c61" d="m0 372 170-96 132 72 167-128 149 130 164-100 154 130 173-108 146 91 149-124 196 138v163H0z" opacity=".62"/>
+  <path fill="#d8e7f3" d="m0 398 170-96 132 72 167-128 149 130 164-100 154 130 173-108 146 91 149-124 196 138 200-105v242H0z" opacity=".88"/>
+  <path fill="url(#snow)" d="M0 435c180-40 270 8 412-9 148-18 245 19 392 2 150-17 272-32 415 4 150 37 293-10 581-41v149H0z"/>
+  <g fill="#123657" opacity=".9">
+    <path d="m52 438 46-72 17 23-20 2 30 38h-22l36 49H22l36-49H36l30-38-20-2z"/><path d="m166 433 35-55 13 18-15 2 23 29h-17l27 38h-89l27-38h-17l22-29-14-2z"/><path d="m1150 442 54-86 19 28-23 2 35 43h-26l40 56h-129l40-56h-25l34-43-22-2z"/><path d="m1240 450 40-65 15 20-17 2 26 34h-19l31 44h-96l31-44h-19l25-34-16-2z"/>
+  </g>
+  <g fill="#fff" opacity=".92"><path d="m98 366 17 23-20 2 20 12-30-8zM201 378l13 18-15 2 18 10-26-6zM1204 356l19 28-23 2 22 14-35-10zM1280 385l15 20-17 2 17 10-26-7z"/></g>
+  <!-- Coptic church with domes, cross and warm arched windows -->
+  <g>
+    <path d="M1195 386v-111c0-55 45-100 101-100s101 45 101 100v111h-202Z" fill="url(#stone)" stroke="#fff1d7" stroke-width="5"/>
+    <path d="M1165 285h263v101h-263z" fill="#efc18a" stroke="#fff1d7" stroke-width="5"/>
+    <path d="M1210 278c0-55 37-98 86-98s86 43 86 98h-172Z" fill="#f8d8a5" stroke="#fff1d7" stroke-width="5"/>
+    <path d="M1207 273h178" stroke="#b66c40" stroke-width="7"/>
+    <path d="M1280 181v-38c0-37 19-62 41-62s41 25 41 62v38" fill="#e8b977" stroke="#fff0d3" stroke-width="5"/>
+    <path d="M1295 140c0-27 12-44 26-44s26 17 26 44v40h-52z" fill="#456b87"/>
+    <path d="M1321 82V48m-13 15h26" stroke="#d6a64d" stroke-width="6" stroke-linecap="round"/>
+    <path d="M1227 331c0-34 15-54 35-54s35 20 35 54v55h-70zM1329 331c0-34 15-54 35-54s35 20 35 54v55h-70z" fill="#224d70"/>
+    <path d="M1245 304v68m101-68v68" stroke="#f9dda2" stroke-width="5" opacity=".8"/>
+    <path d="M1280 386v-63c0-31 18-52 41-52s41 21 41 52v63" fill="#214b70"/>
+    <path d="M1301 337h41m-21-22v47" stroke="#e7c579" stroke-width="4"/>
+    <path d="M1165 285h263" stroke="#fff2d9" stroke-width="7"/>
+    <path d="m1150 285 145-64 142 64z" fill="#8e4934" stroke="#fff0d7" stroke-width="5"/>
+    <path d="m1171 276 124-54 120 54" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
+  </g>
+  <!-- Nativity stable and figures -->
+  <g>
+    <path d="m1430 414 145-143 181 143v126h-326z" fill="url(#stable)" stroke="#eacb8e" stroke-width="5"/>
+    <path d="m1410 420 165-162 197 162" stroke="#fff7e8" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M1515 529V406c0-36 26-65 59-65s59 29 59 65v123" fill="#2b282e"/>
+    <path d="M1569 366c-47 0-83 44-85 98l39-10 46 14z" fill="#1d658b"/>
+    <path d="M1505 464c6-35 28-55 49-61m-54 93c21-7 42-6 63 4" stroke="#d6c1a0" stroke-width="13" stroke-linecap="round"/>
+    <circle cx="1558" cy="389" r="20" fill="#eac49a"/><path d="M1537 381c4-26 38-32 48-7" fill="#33252b"/>
+    <path d="M1615 529V407c0-31 19-52 47-56 25 10 36 31 39 65l-36 4-15 109z" fill="#eee3cb"/>
+    <path d="M1637 363c-21-16-18-42 2-49 20 8 26 28 19 48" fill="#4a342c"/>
+    <circle cx="1646" cy="385" r="18" fill="#d8ad83"/>
+    <path d="m1574 495 58-15 55 16-56 20z" fill="#d3a466" stroke="#f3d395" stroke-width="4"/>
+    <path d="M1588 495c18-18 41-24 62-17l25 16-27 12c-23 8-43 4-60-11z" fill="#f4dc9a"/>
+    <circle cx="1625" cy="486" r="8" fill="#fff1b7"/>
+    <path d="M1554 351c40-43 84-43 126 0" stroke="#f5ce72" stroke-width="4" opacity=".7"/>
+    <path d="M1664 287v-24m-12 12h24" stroke="#f5d478" stroke-width="5" stroke-linecap="round"/>
+  </g>
+  <g fill="#fff" opacity=".85"><circle cx="1462" cy="218" r="4"/><circle cx="1534" cy="180" r="3"/><circle cx="1740" cy="225" r="4"/><circle cx="1380" cy="156" r="3"/></g>
+</svg>

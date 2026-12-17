@@ -1,12 +1,13 @@
-import { NextResponse } from 'next/server';
+﻿import { NextResponse } from 'next/server';
 import { ACCESS_COOKIE, verifyAccessToken, type JwtUserPayload } from './auth';
 import { query, queryOne } from './db';
 import {
   canReadClass,
   isClassLeaderAccess,
-  isPrivilegedRole,
+  isMissingRelationError,
   isPriestAccess,
-  readAllClassesEnabled,
+  resolvePrivilegedAccess,
+  resolveReadAllClasses,
   type AccessContext,
 } from './access';
 import { requireTenantContext, getTenantContext } from './tenant/context';
@@ -41,13 +42,84 @@ export type { AccessContext } from './access';
 
 /**
  * Resolve the current user's role, linked servant and class scope.
- * Privileged roles (admin / priest / مسؤول / أب كاهن) can access all classes.
+ * Privileged roles (admin / priest / Ù…Ø³Ø¤ÙˆÙ„ / Ø£Ø¨ ÙƒØ§Ù‡Ù†) can access all classes.
  * Every other user is restricted to the classes explicitly assigned to their
  * servant record or matching their grade list.
  */
 export type TenantAccessContext = AccessContext & { permissions: string[] };
 
+const ACCESS_CONTEXT_TTL_MS = 15_000;
+const ACCESS_CONTEXT_MAX_ENTRIES = 500;
+
+interface CachedAccessContext {
+  userId: string;
+  expiresAt: number;
+  value: TenantAccessContext;
+}
+
+const accessContextCache = new Map<string, CachedAccessContext>();
+
+function cloneAccessContext(access: TenantAccessContext): TenantAccessContext {
+  return {
+    ...access,
+    classIds: [...access.classIds],
+    ledClassIds: [...(access.ledClassIds ?? [])],
+    permissions: [...access.permissions],
+    serviceIds: [...(access.serviceIds ?? [])],
+    adminServiceIds: [...(access.adminServiceIds ?? [])],
+    serviceKeyById: access.serviceKeyById ? { ...access.serviceKeyById } : undefined,
+    availableServices: access.availableServices?.map((service) => ({ ...service })),
+  };
+}
+
+/**
+ * Drop cached authorization snapshots after user, role, or servant mutations.
+ * Pass a user id to invalidate only that account, or omit it to clear all.
+ */
+export function invalidateAccessContextCache(userId?: string): void {
+  if (!userId) {
+    accessContextCache.clear();
+    return;
+  }
+  for (const [key, entry] of accessContextCache) {
+    if (entry.userId === userId) accessContextCache.delete(key);
+  }
+}
+
 export async function getAccessContext(user: JwtUserPayload): Promise<TenantAccessContext> {
+  const tenantId = getTenantContext()?.churchId ?? 'unknown';
+  const cacheKey = `${tenantId}:${user.sub}`;
+  const now = Date.now();
+  const cached = accessContextCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return cloneAccessContext(cached.value);
+  }
+  if (cached) accessContextCache.delete(cacheKey);
+
+  const permissionsPromise = query<{ code: string }>(
+    `SELECT DISTINCT p."code"
+     FROM "user_roles" ur
+     JOIN "role_permissions" rp ON rp."roleId" = ur."roleId"
+     JOIN "permissions" p ON p."code" = rp."permissionCode"
+     WHERE ur."userId" = $1`,
+    [user.sub],
+  ).then(
+    (rows) => rows.map((row) => row.code),
+    (error: unknown) => {
+      // A tenant that has not run the RBAC migration yet keeps legacy access,
+      // but a real database error must not be mistaken for a missing table.
+      if (isMissingRelationError(error)) return [];
+      throw error;
+    },
+  );
+
+  const readAllClassesPromise = queryOne<{ value: unknown }>(
+    `SELECT "value" FROM "church_settings" WHERE "key" = 'access.readAllClasses' LIMIT 1`,
+  ).then(
+    (setting) => resolveReadAllClasses({ found: Boolean(setting), value: setting?.value }),
+    (error: unknown) => resolveReadAllClasses({ error }),
+  );
+
   const account = await queryOne<{
     role: string;
     phone: string;
@@ -68,27 +140,10 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
       })
     : null;
 
-  let permissions: string[] = [];
-  try {
-    const rows = await query<{ code: string }>(
-      `SELECT DISTINCT p."code"
-       FROM "user_roles" ur
-       JOIN "role_permissions" rp ON rp."roleId" = ur."roleId"
-       JOIN "permissions" p ON p."code" = rp."permissionCode"
-       WHERE ur."userId" = $1`,
-      [user.sub],
-    );
-    permissions = rows.map((row) => row.code);
-  } catch {
-    // A tenant that has not run the RBAC migration yet keeps legacy access.
-  }
+  const accountRole: string = account?.role ?? '';
+  const servantRole = servant?.role ?? null;
 
-  const privileged =
-    isPrivilegedRole(user.role, null) ||
-    isPrivilegedRole(account?.role, servant?.role) ||
-    permissions.includes('settings.write');
-
-  const scoped = await query<{ id: string }>(
+  const scopedPromise = query<{ id: string }>(
     `SELECT DISTINCT "id" FROM (
        SELECT sc."classesId" AS "id"
        FROM "servants_classes" sc
@@ -102,29 +157,31 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
     [servant?.id ?? null, account?.grades ?? []],
   );
 
-  const led = servant
-    ? await query<{ id: string }>(
+  const ledPromise = servant
+    ? query<{ id: string }>(
         `SELECT "id" FROM "classes" WHERE "leadServantId" = $1`,
         [servant.id],
       )
-    : [];
+    : Promise.resolve([] as Array<{ id: string }>);
 
-  // Missing setting means this is a legacy tenant that kept broad reads.
-  // Provisioning writes an explicit `false` for every new church.
-  let readAllClasses = true;
-  try {
-    const setting = await queryOne<{ value: unknown }>(
-      `SELECT "value" FROM "church_settings" WHERE "key" = 'access.readAllClasses' LIMIT 1`,
-    );
-    if (setting) readAllClasses = readAllClassesEnabled(setting.value);
-  } catch {
-    // Pre-settings tenants keep the previous behaviour.
-  }
-
-  const accountRole = account?.role || user.role;
-  const servantRole = servant?.role ?? null;
   const priest = isPriestAccess({ role: accountRole, servantRole });
-  const serviceAccess = await loadServiceAccess(user.sub, { priest });
+  const serviceAccessPromise = loadServiceAccess(user.sub, { priest });
+
+  const [permissions, readAllClasses, scoped, led, serviceAccess] = await Promise.all([
+    permissionsPromise,
+    readAllClassesPromise,
+    scopedPromise,
+    ledPromise,
+    serviceAccessPromise,
+  ]);
+
+  // Privilege is derived only from live database rows and explicit RBAC
+  // permissions; a stale JWT role can never elevate an account.
+  const privileged = resolvePrivilegedAccess({
+    accountRole,
+    servantRole,
+    permissions,
+  });
 
   let classIds = [...new Set(scoped.map((row) => row.id))];
   let ledClassIds = [...new Set(led.map((row) => row.id))];
@@ -172,7 +229,7 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
     .filter((service) => allowedServiceIds.has(service.id))
     .map((service) => ({ id: service.id, key: service.key, name: service.name }));
 
-  return {
+  const access: TenantAccessContext = {
     privileged,
     classIds,
     ledClassIds,
@@ -193,6 +250,23 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
       ? serviceAccess.serviceKeyById[selectedServiceId] ?? null
       : null,
   };
+
+  if (accessContextCache.size >= ACCESS_CONTEXT_MAX_ENTRIES) {
+    for (const [key, entry] of accessContextCache) {
+      if (entry.expiresAt <= now) accessContextCache.delete(key);
+    }
+    if (accessContextCache.size >= ACCESS_CONTEXT_MAX_ENTRIES) {
+      const oldestKey = accessContextCache.keys().next().value;
+      if (oldestKey) accessContextCache.delete(oldestKey);
+    }
+  }
+  accessContextCache.set(cacheKey, {
+    userId: user.sub,
+    expiresAt: now + ACCESS_CONTEXT_TTL_MS,
+    value: cloneAccessContext(access),
+  });
+
+  return access;
 }
 
 /**
@@ -276,11 +350,11 @@ export function badRequest(message: string, code = 'BAD_REQUEST') {
   return NextResponse.json({ message, code, statusCode: 400 }, { status: 400 });
 }
 
-export function unauthorized(message = 'لازم تسجّل الدخول الأول') {
+export function unauthorized(message = 'Ù„Ø§Ø²Ù… ØªØ³Ø¬Ù‘Ù„ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ø£ÙˆÙ„') {
   return NextResponse.json({ message, code: 'UNAUTHORIZED', statusCode: 401 }, { status: 401 });
 }
 
-export function forbidden(message = 'مش مسموح لك بالوصول', code = 'FORBIDDEN') {
+export function forbidden(message = 'Ù…Ø´ Ù…Ø³Ù…ÙˆØ­ Ù„Ùƒ Ø¨Ø§Ù„ÙˆØµÙˆÙ„', code = 'FORBIDDEN') {
   return NextResponse.json({ message, code, statusCode: 403 }, { status: 403 });
 }
 
@@ -296,11 +370,11 @@ export function forbiddenServiceSelection(
   const resolution = resolveRequestedServiceId(access, readExplicitServiceKey(req));
   if (resolution.ok) return null;
   return resolution.code === 'SERVICE_UNKNOWN'
-    ? forbidden('الخدمة المطلوبة غير موجودة', 'SERVICE_UNKNOWN')
-    : forbidden('غير مسموح لك بالوصول إلى هذه الخدمة', 'SERVICE_NOT_ALLOWED');
+    ? forbidden('Ø§Ù„Ø®Ø¯Ù…Ø© Ø§Ù„Ù…Ø·Ù„ÙˆØ¨Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©', 'SERVICE_UNKNOWN')
+    : forbidden('ØºÙŠØ± Ù…Ø³Ù…ÙˆØ­ Ù„Ùƒ Ø¨Ø§Ù„ÙˆØµÙˆÙ„ Ø¥Ù„Ù‰ Ù‡Ø°Ù‡ Ø§Ù„Ø®Ø¯Ù…Ø©', 'SERVICE_NOT_ALLOWED');
 }
 
-export function notFound(message = 'العنصر غير موجود') {
+export function notFound(message = 'Ø§Ù„Ø¹Ù†ØµØ± ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯') {
   return NextResponse.json({ message, code: 'NOT_FOUND', statusCode: 404 }, { status: 404 });
 }
 
@@ -308,6 +382,8 @@ export function conflict(message: string, code = 'CONFLICT') {
   return NextResponse.json({ message, code, statusCode: 409 }, { status: 409 });
 }
 
-export function serverError(message = 'حدث خطأ في الخادم') {
+export function serverError(message = 'Ø­Ø¯Ø« Ø®Ø·Ø£ ÙÙŠ Ø§Ù„Ø®Ø§Ø¯Ù…') {
   return NextResponse.json({ message, code: 'SERVER_ERROR', statusCode: 500 }, { status: 500 });
 }
+
+

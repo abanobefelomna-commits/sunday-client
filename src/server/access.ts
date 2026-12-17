@@ -87,6 +87,54 @@ export function isServiceAdmin(
  * Parse the stored `access.readAllClasses` setting. jsonb normally arrives as
  * a boolean, but older hand-edited rows may contain a string.
  */
+/**
+ * PostgreSQL `undefined_table` (42P01). Older tenants may not have optional
+ * RBAC/settings tables yet; only that missing-relation case may fall back to
+ * legacy behaviour. Every other database error must surface instead of
+ * silently changing an authorization decision.
+ */
+export function isMissingRelationError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = (error as { code?: unknown }).code;
+  if (code === '42P01') return true;
+  const cause = (error as { cause?: unknown }).cause;
+  return cause !== error && isMissingRelationError(cause);
+}
+
+/**
+ * Decide privileged access strictly from the database account role, the linked
+ * servant role, and explicit RBAC permissions. The JWT's `user.role` is only a
+ * stale copy and must never by itself grant privilege after an admin downgrade.
+ */
+export function resolvePrivilegedAccess(input: {
+  accountRole?: string | null;
+  servantRole?: string | null;
+  permissions?: readonly string[] | null;
+}): boolean {
+  return (
+    isPrivilegedRole(input.accountRole, input.servantRole) ||
+    input.permissions?.includes('settings.write') === true
+  );
+}
+
+/**
+ * Resolve the legacy `access.readAllClasses` setting:
+ * - an explicit row keeps its parsed boolean value;
+ * - a missing row (or a tenant without the optional table) keeps legacy true;
+ * - any real database error fails closed to false.
+ */
+export function resolveReadAllClasses(input: {
+  found?: boolean;
+  value?: unknown;
+  error?: unknown;
+}): boolean {
+  if (input.error !== undefined) {
+    return isMissingRelationError(input.error) ? true : false;
+  }
+  if (!input.found) return true;
+  return readAllClassesEnabled(input.value);
+}
+
 export function readAllClassesEnabled(value: unknown): boolean {
   if (value === true) return true;
   if (typeof value === 'string') return value.trim().toLowerCase() === 'true';

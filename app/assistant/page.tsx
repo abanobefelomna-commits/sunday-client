@@ -802,6 +802,28 @@ export default function AssistantPage() {
           </div>
         </div>
 
+        <div
+          role="note"
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            gap: "8px",
+            padding: "10px 14px",
+            marginBottom: "12px",
+            background: "color-mix(in srgb, var(--warn, #b45309) 10%, var(--card))",
+            border: "1px solid color-mix(in srgb, var(--warn, #b45309) 35%, var(--line))",
+            borderRadius: "var(--r-md)",
+            color: "var(--ink)",
+            fontSize: "0.82rem",
+            lineHeight: 1.6,
+          }}
+        >
+          <ShieldCheck size={16} style={{ color: "var(--warn, #b45309)", flexShrink: 0, marginTop: "2px" }} />
+          <span>
+            تنبيه الخصوصية: لا ترسل أسماء أطفال أو أرقام هواتف أو عناوين أو أي بيانات شخصية في المحادثة. أسماء الأطفال غير مفعّلة افتراضيًا، والمساعد يعرض الإحصائيات والأعداد فقط.
+          </span>
+        </div>
+
         {/* Dynamic Model Switch Toast / Banner */}
         {switchBanner && (
           <div
