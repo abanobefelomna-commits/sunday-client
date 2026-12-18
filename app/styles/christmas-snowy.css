@@ -88,8 +88,8 @@ html[data-christmas="true"][data-winter-phase] {
   --paper: #ffffff;
   --pri: #c8102e;
   --pri-hover: #9a0a18;
-  --accent: #c48c22;
-  --accent-soft: #fbf1d8;
+  --accent: #526fa8;
+  --accent-soft: #e6eefb;
   --on: #ffffff;
   --ok: #0f7a5a;
   --ok-soft: #dcf5ed;
@@ -277,14 +277,14 @@ html[data-christmas="true"] ::selection {
 }
 
 /* Art slots */
-.xm-art {
+html[data-christmas="true"] .xm-art {
   position: absolute;
   display: block;
   pointer-events: none;
   user-select: none;
   line-height: 0;
 }
-.xm-art img {
+html[data-christmas="true"] .xm-art img {
   display: block;
   width: 100%;
   height: 100%;
@@ -1323,12 +1323,13 @@ html[data-christmas="true"] .xm-identity-holly img {
 /* Hero banner */
 html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .hero-inner-card {
   position: relative;
-  min-height: 286px;
+  min-height: 252px;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: 34px 40px;
-  padding-inline-end: 44%;
+  padding: 30px 40px;
+  padding-inline-start: 40px;
+  padding-inline-end: 24%;
   border: 1px solid rgba(128, 168, 230, 0.36);
   border-radius: 28px;
   overflow: hidden;
@@ -1418,6 +1419,7 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .hero-inne
 }
 html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .hero-inner-card .eyebrow {
   align-self: flex-start;
+  margin-inline-start: 60px;
   margin-bottom: 4px;
   color: var(--xm-gold-pale) !important;
   font-size: 0.95rem;
@@ -1425,17 +1427,17 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .hero-inne
   letter-spacing: 0.02em;
 }
 html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .hero-inner-card h2 {
-  max-width: 720px;
+  max-width: 940px;
   margin: 4px 0 8px;
   color: #ffffff;
   font-family: var(--xm-serif-active);
-  font-size: clamp(1.6rem, 2.55vw, 2.15rem);
+  font-size: clamp(1.6rem, 2.4vw, 2rem);
   font-weight: 700;
   line-height: 1.24;
   text-shadow: 0 2px 16px rgba(0, 0, 0, 0.4);
 }
 html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .hero-inner-card p {
-  max-width: 650px;
+  max-width: 820px;
   color: rgba(222, 237, 255, 0.94);
   font-size: 0.96rem;
   line-height: 1.65;
@@ -1593,7 +1595,7 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi .xm-a
   z-index: 1;
   inset-block-start: 0;
   inset-inline-end: 0;
-  width: 116px;
+  width: 82px;
   height: 70px;
   pointer-events: none;
 }
@@ -1610,8 +1612,8 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi .xm-a
   z-index: 1;
   inset-block-end: 2px;
   inset-inline-end: 8px;
-  width: 78px;
-  height: 62px;
+  width: 60px;
+  height: 50px;
   pointer-events: none;
 }
 html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--snowman-gifts img {
@@ -1720,7 +1722,7 @@ html[data-christmas="true"] .auth-churchBarChange {
 }
 
 /* Not-found / error status cards */
-.xm-status-card {
+html[data-christmas="true"] .xm-status-card {
   position: relative;
   width: min(560px, 100%);
   padding: clamp(28px, 5vw, 46px) clamp(20px, 4vw, 36px);
@@ -1730,7 +1732,7 @@ html[data-christmas="true"] .auth-churchBarChange {
   gap: 10px;
   text-align: center;
 }
-.xm-status-mark {
+html[data-christmas="true"] .xm-status-mark {
   width: 64px;
   height: 64px;
   display: grid;
@@ -1740,21 +1742,21 @@ html[data-christmas="true"] .auth-churchBarChange {
   background: linear-gradient(145deg, #3b86ff, #1458d4);
   box-shadow: 0 14px 26px -14px rgba(20, 88, 212, 0.7);
 }
-.xm-status-mark--error {
+html[data-christmas="true"] .xm-status-mark--error {
   background: linear-gradient(145deg, #e3261f, #9a0a18);
   box-shadow: 0 14px 26px -14px rgba(154, 10, 24, 0.6);
 }
-.xm-status-card h1 {
+html[data-christmas="true"] .xm-status-card h1 {
   margin: 0;
   font-size: clamp(1.65rem, 3.4vw, 2.25rem);
   line-height: 1.2;
 }
-.xm-status-card p {
+html[data-christmas="true"] .xm-status-card p {
   margin: 0;
   max-width: 42ch;
   line-height: 1.75;
 }
-.xm-status-actions {
+html[data-christmas="true"] .xm-status-actions {
   margin-top: 12px;
   display: flex;
   flex-wrap: wrap;

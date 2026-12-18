@@ -1,7 +1,6 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -22,15 +21,6 @@ import {
 } from "../components/auth/ChurchContextBar";
 import { withChurchParam } from "../lib/church-context";
 import { brandFor } from "../lib/branding";
-import { useChristmasMode } from "../components/ChristmasModeProvider";
-import ChristmasModeToggle from "../components/ChristmasModeToggle";
-const ChristmasLoginExperience = dynamic(
-  () =>
-    import("../components/auth/ChristmasLoginExperience").then(
-      (mod) => mod.ChristmasLoginExperience,
-    ),
-  { ssr: false },
-);
 
 function nextDestination(value: string | null): string {
   const safe = safeNextPath(value, null);
@@ -45,11 +35,9 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [farewellTarget, setFarewellTarget] = useState<string | null>(null);
   const searchParams = useSearchParams();
   const { t, locale, setLocale, direction } = useI18n();
   const church = useChurchContext();
-  const christmasMode = useChristmasMode();
 
   // Ensure any leftover offline cache, SW page cache, or stale profile from a
   // prior logged-out/expired session is wiped when landing on login unauthenticated.
@@ -78,11 +66,7 @@ function LoginForm() {
         res.user.locale !== "ar" && res.user.locale !== "en");
       toast.success(t("login.welcome", { name }));
       const dest = nextDestination(searchParams.get("next"));
-      if (christmasMode.enabled) {
-        setFarewellTarget(dest);
-      } else {
-        window.location.href = dest;
-      }
+      window.location.href = dest;
     } catch (err: unknown) {
       const msg =
         err instanceof Error ? err.message : t("login.failed");
@@ -93,22 +77,6 @@ function LoginForm() {
   };
 
   const BackIcon = direction === "rtl" ? ArrowRight : ArrowLeft;
-
-  if (christmasMode.enabled) {
-    return (
-      <ChristmasLoginExperience
-        identifier={identifier}
-        password={password}
-        loading={loading}
-        error={error}
-        farewellTarget={farewellTarget}
-        church={church}
-        onIdentifierChange={setIdentifier}
-        onPasswordChange={setPassword}
-        onSubmit={handleSubmit}
-      />
-    );
-  }
 
   return (
     <div className="auth-page relative min-h-screen grid place-items-center p-4 sm:p-6 overflow-hidden">
@@ -123,7 +91,6 @@ function LoginForm() {
         </Link>
 
         <div className="auth-topbar-actions">
-          <ChristmasModeToggle placement="login" />
           <button
             type="button"
             onClick={() => setLocale(locale === "ar" ? "en" : "ar")}

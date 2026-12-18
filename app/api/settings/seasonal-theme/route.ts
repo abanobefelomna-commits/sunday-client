@@ -95,14 +95,12 @@ function validateSettings(value: unknown): SeasonalThemeSettings | null {
     });
   }
 
-  if (raw.christmasMode !== undefined && raw.christmasMode !== 'off' && raw.christmasMode !== 'optional' && raw.christmasMode !== 'on') return null;
 
   return {
     enabled: raw.enabled,
     timeZone: raw.timeZone as string | null,
     language: raw.language,
     rules,
-    christmasMode: (raw.christmasMode as 'off' | 'optional' | 'on' | undefined) ?? 'optional',
   };
 }
 

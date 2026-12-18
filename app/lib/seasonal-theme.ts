@@ -35,8 +35,6 @@ export interface SeasonalThemeSettings {
   timeZone: string | null;
   language: SeasonalThemeLanguage;
   rules: SeasonalThemeRule[];
-  /** Church-wide Christmas mode policy (Super Admin). Defaults to "optional". */
-  christmasMode?: "off" | "optional" | "on";
 }
 
 export const DEFAULT_SEASONAL_THEME_SETTINGS: SeasonalThemeSettings = {
@@ -44,7 +42,6 @@ export const DEFAULT_SEASONAL_THEME_SETTINGS: SeasonalThemeSettings = {
   timeZone: null,
   language: "auto",
   rules: [],
-  christmasMode: "optional",
 };
 
 export interface SeasonalTheme {

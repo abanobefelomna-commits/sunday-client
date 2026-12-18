@@ -14,7 +14,6 @@ import {
   type NavItem,
 } from "../lib/navigation";
 import { LayoutGrid, Snowflake, X } from "lucide-react";
-import ChristmasModeToggle from "./ChristmasModeToggle";
 import { ChristmasArt, useChristmasArtAvailable } from "./ChristmasArt";
 import { useChristmasModeOptional } from "./ChristmasModeProvider";
 
@@ -123,7 +122,6 @@ export default function BottomNav() {
           </span>
           <span>{t("nav.more")}</span>
         </button>
-        <ChristmasModeToggle placement="sidebar" />
       </nav>
 
       {moreOpen ? (

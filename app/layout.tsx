@@ -29,7 +29,6 @@ import {
 } from "./lib/locale";
 import { brandFor } from "./lib/branding";
 import { detectLocaleFromAcceptLanguage } from "./lib/locale-detect";
-import { christmasModeBootstrapScript } from "./lib/christmas-mode";
 
 const cairo = Cairo({
   subsets: ["arabic", "latin"],
@@ -132,7 +131,7 @@ export default async function RootLayout({
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: localeBootstrap + christmasModeBootstrapScript(),
+            __html: localeBootstrap,
           }}
         />
       </head>

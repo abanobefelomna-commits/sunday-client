@@ -243,8 +243,6 @@ export default function DashboardPage() {
   return (
     <div className="min-h-screen pb-32 dashboard-home">
       <ChristmasArt name="sky-snow" className="xm-dashboard-scene-art" priority />
-      <ChristmasArt name="santa-sleigh-moon" className="xm-dashboard-sleigh-art" />
-      <ChristmasArt name="church" className="xm-dashboard-church-art" />
       <AppHeader />
 
       <main className="pg dashboard-page">

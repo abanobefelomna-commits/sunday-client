@@ -10,7 +10,8 @@
  * Christmas mode is a personal, opt-in preference and is OFF by default.
  * The calendar only *suggests* it during Dec 25 – Jan 7; it never turns the
  * visual mode on automatically. A church-wide policy set by the Super Admin
- * through `church_settings.seasonal.theme.christmasMode` can override it
+ * through a deployment-wide trial schedule; seasonal church settings do not
+ * control Christmas mode.
  * (off / optional / on).
  */
 
