@@ -83,7 +83,7 @@ async function GETHandler(req: Request) {
       { headers: NO_STORE },
     );
   } catch (error) {
-    console.error('List Class Leader invitations failed:', error);
+    console.error('List Class Leader invitations failed:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر جلب دعوات قيادة الفصول');
   }
 }
@@ -166,7 +166,7 @@ async function POSTHandler(req: Request) {
     if (error instanceof RangeError) {
       return badRequest(error.message);
     }
-    console.error('Issue Class Leader invitation failed:', error);
+    console.error('Issue Class Leader invitation failed:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر إنشاء دعوة قائد الفصل');
   }
 }
@@ -202,7 +202,7 @@ async function DELETEHandler(req: Request) {
     });
     return jsonResponse({ success: true });
   } catch (error) {
-    console.error('Revoke Class Leader invitation failed:', error);
+    console.error('Revoke Class Leader invitation failed:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر إبطال دعوة قائد الفصل');
   }
 }

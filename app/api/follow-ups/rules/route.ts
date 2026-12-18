@@ -14,7 +14,7 @@ async function GETHandler(req: Request) {
     const rules = await listFollowUpRules();
     return jsonResponse({ data: rules });
   } catch (error: unknown) {
-    console.error('List follow-up rules error:', error);
+    console.error('List follow-up rules error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب قواعد المتابعة');
   }
 }

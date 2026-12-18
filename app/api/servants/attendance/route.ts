@@ -289,7 +289,7 @@ async function GETHandler(req: Request) {
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     });
   } catch (error: unknown) {
-    console.error('Get servant attendance error:', error);
+    console.error('Get servant attendance error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب سجلات حضور الخدام');
   }
 }
@@ -377,7 +377,7 @@ async function POSTHandler(req: Request) {
       201,
     );
   } catch (error: unknown) {
-    console.error('Create servant attendance error:', error);
+    console.error('Create servant attendance error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر تسجيل حضور الخادم');
   }
 }
@@ -463,7 +463,7 @@ async function PUTHandler(req: Request) {
 
     return jsonResponse({ id: updated.id, message: 'تم تحديث سجل الحضور بنجاح' });
   } catch (error: unknown) {
-    console.error('Update servant attendance error:', error);
+    console.error('Update servant attendance error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر تحديث سجل الحضور');
   }
 }
@@ -503,7 +503,7 @@ async function DELETEHandler(req: Request) {
 
     return jsonResponse({ message: 'تم حذف سجل الحضور بنجاح' });
   } catch (error: unknown) {
-    console.error('Delete servant attendance error:', error);
+    console.error('Delete servant attendance error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر حذف سجل الحضور');
   }
 }

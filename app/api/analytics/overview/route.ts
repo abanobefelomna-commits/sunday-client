@@ -23,7 +23,7 @@ async function GETHandler(req: Request) {
     if (error instanceof ValidationError) {
       return jsonResponse({ message: error.message }, 400);
     }
-    console.error('Analytics overview error:', error);
+    console.error('Analytics overview error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب التحليلات');
   }
 }

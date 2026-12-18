@@ -18,6 +18,8 @@ export default function SuperAdminAccessPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [totpRequired, setTotpRequired] = useState(false);
+  const [totpCode, setTotpCode] = useState("");
 
   useEffect(() => {
     async function checkStatus() {
@@ -32,6 +34,7 @@ export default function SuperAdminAccessPage() {
         }
 
         setSetupRequired(Boolean(data.setupRequired));
+        setTotpRequired(Boolean(data.totpRequired));
       } catch (err) {
         console.error("Status check failed:", err);
         setError("تعذر الاتصال بالخادم. يرجى المحاولة مرة أخرى.");
@@ -91,13 +94,17 @@ export default function SuperAdminAccessPage() {
       setError("يرجى إدخال كلمة المرور الرئيسية.");
       return;
     }
+    if (totpRequired && !/^\d{6}$/.test(totpCode.trim())) {
+      setError("يرجى إدخال رمز المصادقة الثنائية المكوّن من 6 أرقام.");
+      return;
+    }
 
     setSubmitting(true);
     try {
       const res = await fetch("/api/super-admin/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ password, totpCode: totpCode.trim() || undefined }),
       });
 
       const data = await res.json();
@@ -278,6 +285,25 @@ export default function SuperAdminAccessPage() {
                     </button>
                   </div>
                 </div>
+
+                {totpRequired && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1.5">
+                      رمز المصادقة الثنائية (6 أرقام) *
+                    </label>
+                    <input
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      value={totpCode}
+                      onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                      placeholder="000000"
+                      dir="ltr"
+                      maxLength={6}
+                      required
+                      className="w-full px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/50 text-slate-900 dark:text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 font-mono text-center tracking-[0.5em] text-sm transition-all"
+                    />
+                  </div>
+                )}
 
                 {error && (
                   <div className="p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 text-xs font-medium text-center">

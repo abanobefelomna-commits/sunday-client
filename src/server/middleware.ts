@@ -12,11 +12,10 @@ import {
 } from './access';
 import { requireTenantContext, getTenantContext } from './tenant/context';
 import { findServantForUser } from './servants';
+import { safeDecodeURIComponent } from './security';
 import { emailVerificationAllowsSignIn } from './email-verification';
 import {
-  ACCESS_CONTEXT_TTL_MS,
   getCachedAccessContext,
-  invalidateAccessContextCache,
   setCachedAccessContext,
   type CachedTenantAccessContext,
 } from './access-cache';
@@ -289,7 +288,8 @@ function readCookie(cookieHeader: string | null, name: string): string | null {
   for (const pair of cookieHeader.split(';')) {
     const separator = pair.indexOf('=');
     if (separator < 0 || pair.slice(0, separator).trim() !== name) continue;
-    return pair.slice(separator + 1).trim() || null;
+    const value = pair.slice(separator + 1).trim();
+    return value ? safeDecodeURIComponent(value) : null;
   }
   return null;
 }

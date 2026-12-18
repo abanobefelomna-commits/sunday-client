@@ -59,7 +59,7 @@ async function GETHandler(req: Request) {
 
     return jsonResponse(result);
   } catch (error: unknown) {
-    console.error('List follow-ups error:', error);
+    console.error('List follow-ups error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب المتابعات');
   }
 }
@@ -97,7 +97,7 @@ async function POSTHandler(req: Request) {
     }
     return jsonResponse(result, 201);
   } catch (error: unknown) {
-    console.error('Create follow-up error:', error);
+    console.error('Create follow-up error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل إنشاء المتابعة');
   }
 }

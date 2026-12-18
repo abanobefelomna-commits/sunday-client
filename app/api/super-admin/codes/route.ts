@@ -18,7 +18,7 @@ export async function GET(req: Request) {
     );
     return applySuperAdminRefreshCookies(res, auth.newTokens);
   } catch (error: unknown) {
-    console.error('List creation codes error:', error);
+    console.error('List creation codes error:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json(
       { message: 'فشل جلب رموز إنشاء الكنائس', code: 'LIST_CODES_FAILED' },
       { status: 500, headers: { 'Cache-Control': 'no-store' } },
@@ -97,7 +97,7 @@ export async function POST(req: Request) {
 
     return applySuperAdminRefreshCookies(res, auth.newTokens);
   } catch (error: unknown) {
-    console.error('Create creation code error:', error);
+    console.error('Create creation code error:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json(
       { message: 'تعذر توليد رمز إنشاء الكنيسة', code: 'CREATE_CODE_FAILED' },
       { status: 500, headers: { 'Cache-Control': 'no-store' } },

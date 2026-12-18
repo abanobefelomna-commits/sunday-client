@@ -133,7 +133,7 @@ async function GETHandler(req: Request) {
       totalPages: Math.ceil(total / limit),
     });
   } catch (error: unknown) {
-    console.error('Get news error:', error);
+    console.error('Get news error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب الأخبار');
   }
 }
@@ -341,7 +341,7 @@ async function POSTHandler(req: Request) {
         error.status,
       );
     }
-    console.error('Create news error:', error);
+    console.error('Create news error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل نشر الخبر');
   }
 }

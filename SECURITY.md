@@ -1,8 +1,20 @@
 # Security Notes
 
-**Status:** Partial frontend safeguards are implemented; tenant isolation and the platform API are not complete.
+**Status:** Hardened Next.js application code; the owner must still apply the platform migrations (`018`, `019`) and configure the production environment before deploying.
 
-## Current public safeguards
+## Round 2 hardening (current)
+
+- **Request identity & origin**: one `getRequestIpOrNull` implementation prefers `x-vercel-forwarded-for`, then `x-real-ip`, then the last `x-forwarded-for` hop. Same-origin checks reject `sec-fetch-site: cross-site` requests even when `Origin` is absent. Cookie decoding never throws on malformed percent-encoding.
+- **Auth & authorization**: login rate limits are durable and layered (IP, account identifier, global); password timing is equalized for unknown accounts; multi-church membership ambiguity returns 409 instead of guessing; access-context cache is invalidated on every membership/role/class mutation route.
+- **Public registration**: requires email ownership before consuming a creation code or creating a church (see `db/platform/018_pending_church_registrations.sql`); durable per-IP, per-email, per-phone and global limits; optional Turnstile CAPTCHA; success/error responses are strictly allowlisted.
+- **Super Admin**: TOTP second factor with replay protection (`db/platform/019_super_admin_totp.sql` and `SUPER_ADMIN_TOTP_SECRET`), optional sign-in alert email, and verification/status gating (`CHURCH_NOT_PROVISIONED`).
+- **Password recovery**: codes are generated/mailed after the response via `after()` so timing reveals nothing; per-account durable cap (3/hour).
+- **Uploads**: magic-byte sniffing accepts only JPEG/PNG/WebP images; Office documents (`.docx`/`.pptx`) must be intact ZIP/OOXML packages containing `[Content_Types].xml` and the main document part; SVG is rejected.
+- **Headers**: `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`, strict `Permissions-Policy`, and a CSP that only adds Cloudflare Turnstile (`challenges.cloudflare.com`) to `script-src`/`frame-src`.
+- **Logging**: route/server `console.error`/`console.warn` calls emit only error class names, never messages or raw objects that may contain SQL, URLs or tokens.
+- **Operations**: `docs/ops/BACKUP_RESTORE.md`, `.github/workflows/ci.yml`, `.github/dependabot.yml`, and production-refusing integration test helpers (`tests/helpers/env.mjs`).
+
+## Previously documented safeguards
 
 - Public data actions use an allowlisted Next proxy; arbitrary paths and methods are rejected.
 - Search length is bounded, JSON request bodies are limited to 64 KB, and writes without a JSON content type are rejected.

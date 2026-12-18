@@ -109,7 +109,7 @@ async function DELETEHandler(req: Request) {
     const removed = await store.removeToken(auth.sub, body.token.trim());
     return jsonResponse({ ok: true, removed });
   } catch (error: unknown) {
-    console.error('Unregister push token error:', error);
+    console.error('Unregister push token error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذّر إلغاء تسجيل الجهاز');
   }
 }

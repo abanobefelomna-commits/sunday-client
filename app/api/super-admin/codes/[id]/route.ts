@@ -72,7 +72,7 @@ export async function DELETE(req: Request, context: RouteContext) {
     );
     return applySuperAdminRefreshCookies(res, auth.newTokens);
   } catch (error: unknown) {
-    console.error('Revoke creation code error:', error);
+    console.error('Revoke creation code error:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json(
       { message: 'تعذر إلغاء رمز إنشاء الكنيسة', code: 'REVOKE_FAILED' },
       { status: 500, headers: { 'Cache-Control': 'no-store' } },
@@ -131,7 +131,7 @@ export async function PATCH(req: Request, context: RouteContext) {
     );
     return applySuperAdminRefreshCookies(res, auth.newTokens);
   } catch (error: unknown) {
-    console.error('Update creation code error:', error);
+    console.error('Update creation code error:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json(
       { message: 'تعذر تعديل رمز إنشاء الكنيسة', code: 'UPDATE_FAILED' },
       { status: 500, headers: { 'Cache-Control': 'no-store' } },

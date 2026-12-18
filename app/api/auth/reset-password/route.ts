@@ -125,7 +125,7 @@ export async function POST(req: Request) {
         message: 'تم تغيير كلمة المرور بنجاح. سجّل الدخول مرة أخرى.',
       });
     } catch (error) {
-      console.error('Reset password error:', error);
+      console.error('Reset password error:', error instanceof Error ? error.name : 'UnknownError');
       return serverError('حدث خطأ أثناء إعادة تعيين كلمة المرور');
     }
   });

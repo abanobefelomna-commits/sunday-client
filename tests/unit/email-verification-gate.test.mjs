@@ -48,7 +48,7 @@ test('login rejects invalid passwords and inactive accounts before minting a ses
   const token = route.indexOf('signAccessToken(payload)');
 
   assert.ok(passwordCheck > -1 && passwordRefusal > passwordCheck);
-  assert.match(route, /if \(!isValid\) \{\s*return unauthorized\('بيانات الدخول غير صحيحة'\)/);
+  assert.match(route, /if \(!isValid\) \{\s*(?:await applyProgressiveLoginDelay\([^)]*\);\s*)?return unauthorized\('بيانات الدخول غير صحيحة'\)/);
   assert.ok(inactiveRefusal > passwordRefusal && token > inactiveRefusal);
   assert.match(route, /emailVerificationAllowsSignIn\(\{\s*emailVerified: user\.emailVerified/);
   assert.doesNotMatch(route, /EMAIL_NOT_VERIFIED|EMAIL_DELIVERY_UNAVAILABLE|isLoginTwoFactorRequired|issueLoginCode|verifyLoginCode/);

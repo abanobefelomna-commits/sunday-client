@@ -337,7 +337,7 @@ async function GETHandler(req: Request) {
       range: { dateFrom, dateTo },
     });
   } catch (error: unknown) {
-    console.error('Servant attendance stats error:', error);
+    console.error('Servant attendance stats error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر جلب إحصائيات تحضير الخدام');
   }
 }

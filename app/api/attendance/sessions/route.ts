@@ -77,7 +77,7 @@ async function GETHandler(req: Request) {
       meta: { total: rows.length },
     });
   } catch (error: unknown) {
-    console.error('Get attendance sessions error:', error);
+    console.error('Get attendance sessions error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب جلسات الحضور');
   }
 }
@@ -111,7 +111,7 @@ async function POSTHandler(req: Request) {
 
     return jsonResponse(session, 201);
   } catch (error: unknown) {
-    console.error('Create attendance session error:', error);
+    console.error('Create attendance session error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل إنشاء جلسة الحضور');
   }
 }

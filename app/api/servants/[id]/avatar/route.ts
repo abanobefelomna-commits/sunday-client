@@ -58,7 +58,7 @@ async function PATCHHandler(
     if (error instanceof UploadValidationError) {
       return badRequest(error.message);
     }
-    console.error('Upload servant avatar error:', error);
+    console.error('Upload servant avatar error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل رفع صورة الخادم');
   }
 }
@@ -80,7 +80,7 @@ async function DELETEHandler(
 
     return jsonResponse({ message: 'تم حذف الصورة بنجاح' });
   } catch (error: unknown) {
-    console.error('Delete servant avatar error:', error);
+    console.error('Delete servant avatar error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل حذف صورة الخادم');
   }
 }

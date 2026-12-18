@@ -30,7 +30,7 @@ async function POSTHandler(req: Request) {
     if (isUniqueViolation(error) || (typeof error === 'object' && error !== null && 'code' in error && error.code === 'CLASS_DEFAULTS_CONFLICT')) {
       return conflict('تعذّرت الاستعادة لوجود فصل آخر بالاسم نفسه. غيّر الاسم المتعارض أولًا.');
     }
-    console.error('Restore default classes error:', error);
+    console.error('Restore default classes error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذّرت استعادة الفصول الافتراضية');
   }
 }

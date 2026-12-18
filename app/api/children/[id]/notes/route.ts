@@ -31,7 +31,7 @@ async function GETHandler(
 
     return jsonResponse({ data: await listStudentNotes(id, access) });
   } catch (error: unknown) {
-    console.error('List student notes error:', error);
+    console.error('List student notes error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب الملاحظات');
   }
 }
@@ -71,7 +71,7 @@ async function POSTHandler(
 
     return jsonResponse(result.note, 201);
   } catch (error: unknown) {
-    console.error('Create student note error:', error);
+    console.error('Create student note error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل إضافة الملاحظة');
   }
 }

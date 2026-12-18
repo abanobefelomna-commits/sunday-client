@@ -178,7 +178,7 @@ async function GETHandler(req: Request) {
     });
   } catch (error: unknown) {
     if (error instanceof ValidationError) return jsonResponse({ message: error.message }, 400);
-    console.error('Attendance report error:', error);
+    console.error('Attendance report error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب تقرير الحضور');
   }
 }

@@ -19,7 +19,7 @@ async function GETHandler(req: Request) {
     const today = await getSynaxariumForDate(tenant.timezone);
     return jsonResponse(today);
   } catch (error: unknown) {
-    console.error('Synaxarium today error:', error);
+    console.error('Synaxarium today error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر تحميل السنكسار');
   }
 }

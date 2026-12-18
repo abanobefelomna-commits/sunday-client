@@ -123,7 +123,7 @@ async function GETHandler(req: Request) {
       canManage,
     });
   } catch (error: unknown) {
-    console.error('Get promotions error:', error);
+    console.error('Get promotions error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب بيانات الترقية');
   }
 }
@@ -304,7 +304,7 @@ async function POSTHandler(req: Request) {
       academicYear,
     });
   } catch (error: unknown) {
-    console.error('Promote children error:', error);
+    console.error('Promote children error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر تنفيذ الترقية');
   }
 }

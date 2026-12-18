@@ -53,7 +53,7 @@ async function GETHandler(req: Request) {
       },
     });
   } catch (error: unknown) {
-    console.error('List notifications error:', error);
+    console.error('List notifications error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب التنبيهات');
   }
 }
@@ -92,7 +92,7 @@ async function PATCHHandler(req: Request) {
 
     return jsonResponse({ message: read ? 'تم تعليم التنبيهات كمقروءة' : 'تم تعليم التنبيهات كغير مقروءة' });
   } catch (error: unknown) {
-    console.error('Update notifications error:', error);
+    console.error('Update notifications error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تحديث التنبيهات');
   }
 }

@@ -164,7 +164,7 @@ async function GETHandler(req: Request) {
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     });
   } catch (error: unknown) {
-    console.error('Servant attendance audit error:', error);
+    console.error('Servant attendance audit error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر جلب سجل تعديلات تحضير الخدام');
   }
 }

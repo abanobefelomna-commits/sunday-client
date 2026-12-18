@@ -159,7 +159,7 @@ export async function POST(req: Request) {
       }
       explicitSlug = memberships[0].slug;
     } catch (error) {
-      console.error('Central membership resolution error:', error);
+      console.error('Central membership resolution error:', error instanceof Error ? error.name : 'UnknownError');
       return serverError('تعذر تحديد الكنيسة الآن. حاول مرة أخرى لاحقًا.');
     }
   }
@@ -261,7 +261,7 @@ export async function POST(req: Request) {
 
       return applyTenantCookie(res, tenant.slug);
     } catch (error) {
-      console.error('Login error:', error);
+      console.error('Login error:', error instanceof Error ? error.name : 'UnknownError');
       return serverError('حدث خطأ أثناء تسجيل الدخول');
     }
   }, { ignoreCookie: true });

@@ -527,7 +527,12 @@ export async function updateFollowUpRule(
   input: { threshold?: number; windowDays?: number; isActive?: boolean; priority?: string },
 ) {
   if (!access.privileged) return { error: 'forbidden' as const };
-  const existing = await queryOne<FollowUpRuleRow>(`SELECT * FROM "follow_up_rules" WHERE "id" = $1 LIMIT 1`, [id]);
+  const existing = await queryOne<FollowUpRuleRow>(
+    `SELECT "id", "code", "name", "description", "ruleType", "threshold", "windowDays",
+            "priority", "isActive", "createdAt", "updatedAt"
+     FROM "follow_up_rules" WHERE "id" = $1 LIMIT 1`,
+    [id],
+  );
   if (!existing) return { error: 'not_found' as const };
 
   const threshold = input.threshold === undefined ? null : Number(input.threshold);
@@ -549,7 +554,8 @@ export async function updateFollowUpRule(
          "priority" = COALESCE($4, "priority"),
          "updatedAt" = now()
      WHERE "id" = $5
-     RETURNING *`,
+     RETURNING "id", "code", "name", "description", "ruleType", "threshold", "windowDays",
+               "priority", "isActive", "createdAt", "updatedAt"`,
     [threshold, windowDays, input.isActive ?? null, priority, id],
   );
 

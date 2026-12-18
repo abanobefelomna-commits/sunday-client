@@ -66,6 +66,8 @@ const ar = {
   "nav.sheetTitle": "المزيد",
   "nav.sheetHint": "كل صفحات الخدمة في مكان واحد",
   "nav.openPage": "فتح الصفحة",
+  "nav.menuOpen": "فتح القائمة",
+  "nav.menuClose": "إغلاق القائمة",
 
   "header.search": "بحث سريع",
   "header.searchTitle": "بحث سريع (Ctrl+K)",
@@ -1740,6 +1742,8 @@ const en: Record<AppMessageKey, string> = {
   "nav.sheetTitle": "More",
   "nav.sheetHint": "Every ministry page in one place",
   "nav.openPage": "Open page",
+  "nav.menuOpen": "Open menu",
+  "nav.menuClose": "Close menu",
 
   "header.search": "Quick search",
   "header.searchTitle": "Quick search (Ctrl+K)",

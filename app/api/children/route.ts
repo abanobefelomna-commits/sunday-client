@@ -164,7 +164,7 @@ async function GETHandler(req: Request) {
       },
     });
   } catch (error: unknown) {
-    console.error('Get children error:', error);
+    console.error('Get children error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب قائمة الأطفال');
   }
 }
@@ -242,7 +242,7 @@ async function POSTHandler(req: Request) {
 
     return jsonResponse(newChild, 201);
   } catch (error: unknown) {
-    console.error('Create child error:', error);
+    console.error('Create child error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل إضافة الطفل');
   }
 }

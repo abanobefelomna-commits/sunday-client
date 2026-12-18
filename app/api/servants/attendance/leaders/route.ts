@@ -45,7 +45,7 @@ async function GETHandler(req: Request) {
 
     return jsonResponse({ data: rows });
   } catch (error: unknown) {
-    console.error('Servant attendance leaders error:', error);
+    console.error('Servant attendance leaders error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر جلب قادة الفصول');
   }
 }

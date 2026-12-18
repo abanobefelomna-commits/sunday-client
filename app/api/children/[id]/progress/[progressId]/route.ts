@@ -77,7 +77,7 @@ async function PATCHHandler(
 
     return jsonResponse(result.progress);
   } catch (error: unknown) {
-    console.error('Update educational progress error:', error);
+    console.error('Update educational progress error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تعديل التقدم التعليمي');
   }
 }
@@ -112,7 +112,7 @@ async function DELETEHandler(
 
     return jsonResponse({ message: 'تم حذف سجل التقدم' });
   } catch (error: unknown) {
-    console.error('Delete educational progress error:', error);
+    console.error('Delete educational progress error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل حذف التقدم التعليمي');
   }
 }

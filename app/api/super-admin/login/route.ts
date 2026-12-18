@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import {
   authenticateSuperAdminPassword,
+  consumeSuperAdminTotpStep,
   issueSuperAdminSession,
   isSuperAdminSetupCompleted,
   superAdminAccessCookieOptions,
@@ -19,6 +20,9 @@ import {
   requireSameOrigin,
 } from '@/src/server/security';
 import { rateLimitDurable } from '@/src/server/rate-limit';
+import { isProduction } from '@/src/server/platform/config';
+import { getSuperAdminTotpSecret, verifyTotpCode } from '@/src/server/super-admin/totp';
+import { sendSuperAdminLoginAlert } from '@/src/server/email';
 
 export async function POST(req: Request) {
   const originError = requireSameOrigin(req);
@@ -35,7 +39,7 @@ export async function POST(req: Request) {
     return rateLimitedResponse(durableLimit.retryAfterSeconds);
   }
 
-  let body: { password?: unknown };
+  let body: { password?: unknown; totpCode?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -62,11 +66,48 @@ export async function POST(req: Request) {
     );
   }
 
+  const totpSecret = getSuperAdminTotpSecret();
+  if (!totpSecret) {
+    if (isProduction()) {
+      // Fail closed: the control plane must not be reachable with a single
+      // factor in production. The owner sets SUPER_ADMIN_TOTP_SECRET.
+      return NextResponse.json(
+        { message: 'المصادقة الثنائية غير مهيأة على الخادم.', code: 'TOTP_NOT_CONFIGURED' },
+        { status: 503, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+  } else {
+    const totp = verifyTotpCode({ secret: totpSecret, code: body.totpCode });
+    if (!totp.ok) {
+      await recordSuperAdminFailedAttempt('login', ip).catch(() => undefined);
+      return NextResponse.json(
+        { message: 'رمز المصادقة الثنائية غير صحيح.', code: 'INVALID_TOTP' },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+    const consumed = await consumeSuperAdminTotpStep(totp.step).catch(() => false);
+    if (!consumed) {
+      await recordSuperAdminFailedAttempt('login', ip).catch(() => undefined);
+      return NextResponse.json(
+        { message: 'رمز المصادقة الثنائية مستخدم بالفعل. انتظر رمزًا جديدًا.', code: 'TOTP_REPLAYED' },
+        { status: 401, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+  }
+
   await clearSuperAdminFailedAttempts('login', ip).catch(() => undefined);
 
   try {
     const userAgent = req.headers.get('user-agent');
     const session = await issueSuperAdminSession({ ip, userAgent });
+
+    after(async () => {
+      try {
+        await sendSuperAdminLoginAlert({ ip });
+      } catch {
+        // Alert delivery is best effort and must never affect login.
+      }
+    });
 
     const res = NextResponse.json(
       {
@@ -87,7 +128,7 @@ export async function POST(req: Request) {
 
     return res;
   } catch (error: unknown) {
-    console.error('Super admin login session error:', error);
+    console.error('Super admin login session error:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json(
       { message: 'فشل إنشاء جلسة الدخول', code: 'LOGIN_FAILED' },
       { status: 500, headers: { 'Cache-Control': 'no-store' } },

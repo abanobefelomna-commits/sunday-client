@@ -44,7 +44,7 @@ async function PATCHHandler(
 
     return jsonResponse(result);
   } catch (error: unknown) {
-    console.error('Update follow-up rule error:', error);
+    console.error('Update follow-up rule error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تحديث القاعدة');
   }
 }

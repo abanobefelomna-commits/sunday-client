@@ -25,7 +25,7 @@ export async function GET(req: Request) {
     const response = NextResponse.json({ data }, { headers: { 'Cache-Control': 'no-store' } });
     return applySuperAdminRefreshCookies(response, auth.newTokens);
   } catch (error) {
-    console.error('List membership code events failed:', error);
+    console.error('List membership code events failed:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json(
       { message: 'تعذر تحميل تنبيهات أكواد العضوية', code: 'MEMBERSHIP_CODE_EVENTS_FAILED' },
       { status: 500, headers: { 'Cache-Control': 'no-store' } },

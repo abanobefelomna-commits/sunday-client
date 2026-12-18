@@ -242,7 +242,7 @@ async function POSTHandler(req: Request) {
       message: 'تم حفظ التحضير بنجاح',
     });
   } catch (error: unknown) {
-    console.error('Bulk servant attendance error:', error);
+    console.error('Bulk servant attendance error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر حفظ التحضير');
   }
 }

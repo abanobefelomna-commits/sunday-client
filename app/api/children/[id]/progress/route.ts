@@ -50,7 +50,7 @@ async function GETHandler(
 
     return jsonResponse({ data: await listEducationalProgress(id) });
   } catch (error: unknown) {
-    console.error('List educational progress error:', error);
+    console.error('List educational progress error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب التقدم التعليمي');
   }
 }
@@ -99,7 +99,7 @@ async function POSTHandler(
 
     return jsonResponse(progress, 201);
   } catch (error: unknown) {
-    console.error('Create educational progress error:', error);
+    console.error('Create educational progress error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل إضافة التقدم التعليمي');
   }
 }

@@ -35,7 +35,7 @@ async function GETHandler(req: Request) {
       data: await listSynaxariumEntries({ status }),
     });
   } catch (error: unknown) {
-    console.error('Synaxarium list error:', error);
+    console.error('Synaxarium list error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر تحميل قائمة السنكسار');
   }
 }
@@ -80,7 +80,7 @@ async function POSTHandler(req: Request) {
     // step before any member can read it.
     return jsonResponse({ data: result.entry }, 201);
   } catch (error: unknown) {
-    console.error('Synaxarium create error:', error);
+    console.error('Synaxarium create error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر إضافة السنكسار');
   }
 }

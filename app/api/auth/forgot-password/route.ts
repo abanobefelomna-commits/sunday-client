@@ -1,5 +1,6 @@
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { withResolvedTenant } from '@/src/server/tenant/route';
+import { runWithTenant } from '@/src/server/tenant/context';
 import { queryOne } from '@/src/server/db';
 import { createOtp } from '@/src/server/otp';
 import { isEmailDeliveryActive, sendOtpEmail } from '@/src/server/email';
@@ -53,23 +54,40 @@ export async function POST(req: Request) {
         : '';
   const explicitSlug = rawChurch.trim().toLowerCase() || null;
 
-  return withResolvedTenant(req, explicitSlug, async () => {
+  return withResolvedTenant(req, explicitSlug, async (_req, tenant) => {
     try {
       const rawIdentifier = String(body.email || body.phone || '').trim();
       const identifier = body.email ? normalizeEmail(rawIdentifier) : rawIdentifier;
 
       if (identifier) {
-        const isEmail = identifier.includes('@');
-        const user = await queryOne<{ id: string; email: string; name: string }>(
-          isEmail
-            ? `SELECT "id", "email", "name" FROM "users" WHERE lower("email") = $1 AND "isActive" = true LIMIT 1`
-            : `SELECT "id", "email", "name" FROM "users" WHERE "phone" = $1 AND "isActive" = true LIMIT 1`,
-          [identifier],
-        );
+        // Per-account durable cap across IPs: stops mail-bombing a victim inbox.
+        const accountLimit = await rateLimitDurable(`forgot-account:${identifier}`, 3, 60 * 60);
+        if (accountLimit.allowed) {
+          const isEmail = identifier.includes('@');
+          // Look up the account and send the code after the response is sent so
+          // response timing cannot reveal whether the account exists.
+          after(async () => {
+            try {
+              await runWithTenant(tenant, async () => {
+                const user = await queryOne<{ id: string; email: string; name: string }>(
+                  isEmail
+                    ? `SELECT "id", "email", "name" FROM "users" WHERE lower("email") = $1 AND "isActive" = true LIMIT 1`
+                    : `SELECT "id", "email", "name" FROM "users" WHERE "phone" = $1 AND "isActive" = true LIMIT 1`,
+                  [identifier],
+                );
 
-        if (user) {
-          const { code } = await createOtp(user.id, 'password_reset');
-          await sendOtpEmail(user.email, code);
+                if (user) {
+                  const { code } = await createOtp(user.id, 'password_reset');
+                  await sendOtpEmail(user.email, code);
+                }
+              });
+            } catch (error) {
+              console.warn(
+                '[ForgotPassword] Process error:',
+                error instanceof Error ? error.name : 'UnknownError',
+              );
+            }
+          });
         }
       }
     } catch (error) {

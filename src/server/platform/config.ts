@@ -6,6 +6,7 @@
  * values so the app remains runnable without committing credentials.
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { getRequestIpOrNull } from '../security.ts';
 
 const warned = new Set<string>();
 let ephemeralJwtSecret: Buffer | null = null;
@@ -246,7 +247,5 @@ export function getAppBaseUrl(): string {
 }
 
 export function getClientIp(req: Request): string | null {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0]?.trim().slice(0, 120) || null;
-  return req.headers.get('x-real-ip')?.slice(0, 120) || null;
+  return getRequestIpOrNull(req);
 }

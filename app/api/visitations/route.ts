@@ -120,7 +120,7 @@ async function GETHandler(req: Request) {
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     });
   } catch (error: unknown) {
-    console.error('Get visitations error:', error);
+    console.error('Get visitations error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب سجلات الافتقاد');
   }
 }
@@ -176,7 +176,7 @@ async function POSTHandler(req: Request) {
 
     return jsonResponse(created, 201);
   } catch (error: unknown) {
-    console.error('Create visitation error:', error);
+    console.error('Create visitation error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تسجيل الافتقاد');
   }
 }

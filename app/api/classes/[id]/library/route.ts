@@ -52,7 +52,7 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ id: stri
     });
     return jsonResponse({ data });
   } catch (error: unknown) {
-    console.error('List class library error:', error);
+    console.error('List class library error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب مكتبة الفصل');
   }
 }
@@ -114,7 +114,7 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
     if (error instanceof UploadValidationError || error instanceof ValidationError) {
       return badRequest(error.message);
     }
-    console.error('Upload class library file error:', error);
+    console.error('Upload class library file error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل رفع الملف');
   }
 }

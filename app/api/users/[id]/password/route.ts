@@ -73,7 +73,7 @@ async function PATCHHandler(
 
     return jsonResponse({ message: 'تم تغيير كلمة المرور بنجاح' });
   } catch (error) {
-    console.error('Change password error:', error);
+    console.error('Change password error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('حدث خطأ أثناء تغيير كلمة المرور');
   }
 }

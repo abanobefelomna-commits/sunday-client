@@ -1,4 +1,5 @@
 import { query } from './db';
+import { getRequestIpOrNull } from './security';
 
 export interface AuditInput {
   actorId: string | null;
@@ -32,12 +33,13 @@ export async function recordAudit(input: AuditInput): Promise<void> {
       ],
     );
   } catch (error) {
-    console.error('Audit log insert failed:', error);
+    console.error(
+      'Audit log insert failed:',
+      error instanceof Error ? error.name : 'UnknownError',
+    );
   }
 }
 
 export function requestIp(req: Request): string | null {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) return forwarded.split(',')[0]?.trim().slice(0, 80) || null;
-  return req.headers.get('x-real-ip')?.slice(0, 80) || null;
+  return getRequestIpOrNull(req)?.slice(0, 80) ?? null;
 }

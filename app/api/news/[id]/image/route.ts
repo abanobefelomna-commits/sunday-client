@@ -57,7 +57,7 @@ async function PATCHHandler(
     if (error instanceof UploadValidationError) {
       return badRequest(error.message);
     }
-    console.error('Upload news image error:', error);
+    console.error('Upload news image error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل رفع صورة الخبر');
   }
 }
@@ -93,7 +93,7 @@ async function DELETEHandler(
 
     return jsonResponse({ message: 'تم حذف صورة الخبر بنجاح' });
   } catch (error: unknown) {
-    console.error('Delete news image error:', error);
+    console.error('Delete news image error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل حذف صورة الخبر');
   }
 }

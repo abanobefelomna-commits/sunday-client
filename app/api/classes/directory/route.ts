@@ -71,7 +71,7 @@ async function GETHandler(req: Request) {
 
     return jsonResponse({ data });
   } catch (error: unknown) {
-    console.error('Get class directory error:', error);
+    console.error('Get class directory error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب قائمة الفصول');
   }
 }

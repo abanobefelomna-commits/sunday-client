@@ -130,7 +130,7 @@ async function GETHandler(req: Request) {
       },
     });
   } catch (error: unknown) {
-    console.error('Get classes error:', error);
+    console.error('Get classes error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب الفصول');
   }
 }
@@ -260,7 +260,7 @@ async function POSTHandler(req: Request) {
       return badRequest(error.message);
     }
     if (isUniqueViolation(error)) return conflict('يوجد فصل بهذا الاسم بالفعل');
-    console.error('Create class error:', error);
+    console.error('Create class error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر إنشاء الفصل');
   }
 }
@@ -314,7 +314,7 @@ async function PATCHHandler(req: Request) {
     });
     return jsonResponse({ message: 'تم تحديث ترتيب الفصول' });
   } catch (error: unknown) {
-    console.error('Reorder classes error:', error);
+    console.error('Reorder classes error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر تحديث ترتيب الفصول');
   }
 }

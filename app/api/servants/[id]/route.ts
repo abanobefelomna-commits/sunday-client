@@ -413,7 +413,8 @@ async function GETHandler(
       avatar: string | null;
       createdAt: Date;
       updatedAt: Date;
-    }>(`SELECT * FROM "servants" WHERE "id" = $1 LIMIT 1`, [id]);
+    }>(`SELECT "id", "name", "phone", "email", "role", "avatar", "createdAt", "updatedAt"
+        FROM "servants" WHERE "id" = $1 LIMIT 1`, [id]);
     if (!servant) return notFound('الخادم غير موجود');
 
     const { phone, email, ...rest } = servant;
@@ -425,7 +426,7 @@ async function GETHandler(
       generalService: classes.some((c) => isGeneralServiceGrade(c.grade)),
     });
   } catch (error: unknown) {
-    console.error('Get servant error:', error);
+    console.error('Get servant error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب تفاصيل الخادم');
   }
 }
@@ -675,7 +676,7 @@ async function PATCHHandler(
       generalService: updatedClasses.some((c) => isGeneralServiceGrade(c.grade)),
     });
   } catch (error: unknown) {
-    console.error('Update servant error:', error);
+    console.error('Update servant error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تعديل بيانات الخادم');
   }
 }
@@ -786,7 +787,7 @@ async function DELETEHandler(
 
     return jsonResponse({ message: 'تم حذف الخادم وكل بياناته نهائيًا' });
   } catch (error: unknown) {
-    console.error('Delete servant error:', error);
+    console.error('Delete servant error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل حذف الخادم');
   }
 }

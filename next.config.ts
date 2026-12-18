@@ -13,7 +13,7 @@ const isAppCheckClientEnabled =
  */
 const contentSecurityPolicy = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com${
+  `script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com https://challenges.cloudflare.com${
     isAppCheckClientEnabled ? " https://www.google.com https://www.gstatic.com" : ""
   }${isProduction ? "" : " 'unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
@@ -24,7 +24,9 @@ const contentSecurityPolicy = [
       ? " https://content-firebaseappcheck.googleapis.com https://www.google.com"
       : ""
   }${isProduction ? "" : " ws: wss:"}`,
-  ...(isAppCheckClientEnabled ? ["frame-src 'self' https://www.google.com"] : []),
+  `frame-src 'self' https://challenges.cloudflare.com${
+    isAppCheckClientEnabled ? " https://www.google.com" : ""
+  }`,
   "worker-src 'self' blob:",
   "frame-ancestors 'self'",
   "base-uri 'self'",
@@ -36,6 +38,8 @@ const contentSecurityPolicy = [
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "X-Frame-Options", value: "SAMEORIGIN" },
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
+  { key: "Cross-Origin-Resource-Policy", value: "same-origin" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
   { key: "Content-Security-Policy", value: contentSecurityPolicy },

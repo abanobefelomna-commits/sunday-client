@@ -173,7 +173,7 @@ async function POSTHandler(req: Request) {
       alerts,
     });
   } catch (error: unknown) {
-    console.error('Bulk attendance error:', error);
+    console.error('Bulk attendance error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تسجيل الحضور');
   }
 }

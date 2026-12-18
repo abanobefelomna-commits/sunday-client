@@ -54,7 +54,7 @@ async function DELETEHandler(req: Request, { params }: { params: Promise<{ id: s
     });
     return jsonResponse({ message: 'تم حذف الملف من المكتبة' });
   } catch (error: unknown) {
-    console.error('Delete class library file error:', error);
+    console.error('Delete class library file error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل حذف الملف');
   }
 }

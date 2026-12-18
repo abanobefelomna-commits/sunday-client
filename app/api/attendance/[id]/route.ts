@@ -61,7 +61,7 @@ async function GETHandler(
       class: { id: row.classId, name: row.className },
     });
   } catch (error: unknown) {
-    console.error('Get attendance record error:', error);
+    console.error('Get attendance record error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب سجل الحضور');
   }
 }
@@ -116,7 +116,7 @@ async function PATCHHandler(
 
     return jsonResponse(updated);
   } catch (error: unknown) {
-    console.error('Update attendance record error:', error);
+    console.error('Update attendance record error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تعديل سجل الحضور');
   }
 }
@@ -152,7 +152,7 @@ async function DELETEHandler(
 
     return jsonResponse({ message: 'تم حذف سجل الحضور' });
   } catch (error: unknown) {
-    console.error('Delete attendance record error:', error);
+    console.error('Delete attendance record error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل حذف سجل الحضور');
   }
 }

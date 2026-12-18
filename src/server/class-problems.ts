@@ -252,7 +252,8 @@ export async function createClassProblem(
          ("id", "churchId", "classId", "reporterId", "category", "title", "description",
           "priority", "status", "createdAt", "updatedAt")
        VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, 'new', now(), now())
-       RETURNING *
+       RETURNING "id", "classId", "reporterId", "category", "title", "description",
+                 "priority", "status", "resolutionNote", "resolvedAt", "createdAt", "updatedAt"
      ),
      assigned AS (
        INSERT INTO "class_problem_assignees" ("problemId", "userId", "churchId")
@@ -262,7 +263,10 @@ export async function createClassProblem(
        ON CONFLICT ("problemId", "userId") DO NOTHING
        RETURNING 1
      )
-     SELECT * FROM created`,
+     SELECT created."id", created."classId", created."reporterId", created."category",
+            created."title", created."description", created."priority", created."status",
+            created."resolutionNote", created."resolvedAt", created."createdAt", created."updatedAt"
+     FROM created`,
     [churchId, input.classId, access.userId, category, title, description, priority, priestUserIds],
   );
   if (!created) return { error: 'insert_failed' as const };

@@ -81,7 +81,7 @@ async function GETHandler(req: Request) {
       schemaReady: true,
     });
   } catch (error) {
-    console.error('List service membership requests failed:', error);
+    console.error('List service membership requests failed:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر جلب طلبات الانضمام إلى الخدمة');
   }
 }
@@ -167,7 +167,7 @@ async function POSTHandler(req: Request) {
         ],
       );
     } catch (notificationError) {
-      console.error('[service-memberships] notification failed:', notificationError);
+      console.error('[service-memberships] notification failed:', notificationError instanceof Error ? notificationError.name : 'UnknownError');
     }
 
     await recordAudit({
@@ -184,7 +184,7 @@ async function POSTHandler(req: Request) {
 
     return jsonResponse({ success: true, status, membershipId: updated.id });
   } catch (error) {
-    console.error('Manage service membership request failed:', error);
+    console.error('Manage service membership request failed:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر تحديث طلب الانضمام إلى الخدمة');
   }
 }

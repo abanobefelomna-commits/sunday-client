@@ -63,7 +63,7 @@ async function GETHandler(
 
     return jsonResponse(data);
   } catch (error: unknown) {
-    console.error('Get child visitations error:', error);
+    console.error('Get child visitations error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب افتقادات الطفل');
   }
 }

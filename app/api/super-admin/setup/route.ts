@@ -82,7 +82,7 @@ export async function POST(req: Request) {
       );
     }
 
-    console.error('Super admin setup error:', error);
+    console.error('Super admin setup error:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json(
       { message: 'فشل إعداد حساب المدير العام', code: 'SETUP_FAILED' },
       { status: 500, headers: { 'Cache-Control': 'no-store' } },

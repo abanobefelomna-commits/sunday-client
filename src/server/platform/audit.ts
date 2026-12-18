@@ -62,7 +62,10 @@ export async function recordPlatformAudit(input: {
       ],
     );
   } catch (error) {
-    console.error('[platform-audit] Insert failed:', (error as Error).message);
+    console.error(
+      '[platform-audit] Insert failed:',
+      error instanceof Error ? error.name : 'UnknownError',
+    );
   }
 }
 

@@ -39,7 +39,10 @@ async function loadChild(id: string) {
     createdAt: Date;
     updatedAt: Date;
   }>(
-    `SELECT c.*, cls."name" AS "className", cls."grade" AS "classGrade",
+    `SELECT c."id", c."name", c."birthDate" AS "birthDate", c."gender", c."parentPhone",
+            c."parentName", c."address", c."notes", c."phone", c."avatar", c."classId",
+            c."assignedServantId", c."deletedAt", c."createdAt", c."updatedAt",
+            cls."name" AS "className", cls."grade" AS "classGrade",
             asg."name" AS "assignedServantName"
      FROM "children" c
      LEFT JOIN "classes" cls ON cls."id" = c."classId"
@@ -91,7 +94,7 @@ async function GETHandler(
       updatedAt: row.updatedAt,
     });
   } catch (error: unknown) {
-    console.error('Get child error:', error);
+    console.error('Get child error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب تفاصيل الطفل');
   }
 }
@@ -211,7 +214,7 @@ async function PATCHHandler(
 
     return jsonResponse(updated);
   } catch (error: unknown) {
-    console.error('Update child error:', error);
+    console.error('Update child error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تعديل بيانات الطفل');
   }
 }
@@ -250,7 +253,7 @@ async function DELETEHandler(
 
     return jsonResponse({ message: 'تم حذف الطفل وكل بياناته نهائيًا' });
   } catch (error: unknown) {
-    console.error('Delete child error:', error);
+    console.error('Delete child error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل حذف الطفل');
   }
 }

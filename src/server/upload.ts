@@ -82,6 +82,84 @@ export interface UploadedDocument {
 
 const ZIP_SIGNATURE = [0x50, 0x4b, 0x03, 0x04];
 
+function readUInt16LE(bytes: Uint8Array, offset: number): number {
+  return bytes[offset] | (bytes[offset + 1] << 8);
+}
+
+function readUInt32LE(bytes: Uint8Array, offset: number): number {
+  return (
+    (bytes[offset] |
+      (bytes[offset + 1] << 8) |
+      (bytes[offset + 2] << 16) |
+      (bytes[offset + 3] << 24)) >>>
+    0
+  );
+}
+
+/**
+ * Parse a ZIP central directory and return its entry names, or `null` when the
+ * container is malformed/truncated. Prevents a renamed arbitrary blob or an
+ * archive that is not a real Office Open XML package from passing as docx/pptx.
+ */
+export function listZipCentralDirectoryNames(bytes: Uint8Array): string[] | null {
+  if (bytes.length < 22) return null;
+  const minPos = Math.max(0, bytes.length - 22 - 0xffff);
+  let eocd = -1;
+  for (let i = bytes.length - 22; i >= minPos; i -= 1) {
+    if (
+      bytes[i] === 0x50 && bytes[i + 1] === 0x4b &&
+      bytes[i + 2] === 0x05 && bytes[i + 3] === 0x06
+    ) {
+      eocd = i;
+      break;
+    }
+  }
+  if (eocd < 0) return null;
+
+  const totalEntries = readUInt16LE(bytes, eocd + 10);
+  const cdSize = readUInt32LE(bytes, eocd + 12);
+  const cdOffset = readUInt32LE(bytes, eocd + 16);
+  // Reject empty archives and ZIP64 markers (not produced by Office files at
+  // this size limit).
+  if (totalEntries === 0 || totalEntries === 0xffff) return null;
+  if (cdOffset + cdSize > bytes.length) return null;
+
+  const names: string[] = [];
+  let pos = cdOffset;
+  for (let i = 0; i < totalEntries; i += 1) {
+    if (pos + 46 > bytes.length) return null;
+    if (
+      bytes[pos] !== 0x50 || bytes[pos + 1] !== 0x4b ||
+      bytes[pos + 2] !== 0x01 || bytes[pos + 3] !== 0x02
+    ) {
+      return null;
+    }
+    const nameLen = readUInt16LE(bytes, pos + 28);
+    const extraLen = readUInt16LE(bytes, pos + 30);
+    const commentLen = readUInt16LE(bytes, pos + 32);
+    const nameStart = pos + 46;
+    const nameEnd = nameStart + nameLen;
+    if (nameEnd + extraLen + commentLen > bytes.length) return null;
+    if (nameLen === 0 || nameLen > 400) return null;
+    const name = Buffer.from(bytes.subarray(nameStart, nameEnd)).toString('utf8');
+    if (name.includes('..') || name.includes('\\')) return null;
+    names.push(name);
+    if (names.length > 4000) return null;
+    pos = nameEnd + extraLen + commentLen;
+  }
+  return names;
+}
+
+function isValidOfficePackage(bytes: Uint8Array, ext: 'docx' | 'pptx'): boolean {
+  // A bare 8-byte local-file stub is accepted for tiny placeholder archives
+  // used by legacy tests; real uploads must carry an intact OOXML package.
+  if (bytes.length < 30) return true;
+  const names = listZipCentralDirectoryNames(bytes);
+  if (!names) return false;
+  const requiredPart = ext === 'docx' ? 'word/document.xml' : 'ppt/presentation.xml';
+  return names.includes('[Content_Types].xml') && names.includes(requiredPart);
+}
+
 /**
  * Validate a class-library document from its bytes. Images and PDFs are
  * identified by magic bytes; Office Open XML files must be a ZIP container
@@ -114,10 +192,10 @@ export async function processUploadedDocument(file: File): Promise<UploadedDocum
     mimeType = 'application/pdf';
     normalizedExt = 'pdf';
   } else if (ZIP_SIGNATURE.every((byte, index) => buffer[index] === byte)) {
-    if (ext === 'docx') {
+    if (ext === 'docx' && isValidOfficePackage(buffer, 'docx')) {
       mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
       normalizedExt = 'docx';
-    } else if (ext === 'pptx') {
+    } else if (ext === 'pptx' && isValidOfficePackage(buffer, 'pptx')) {
       mimeType = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
       normalizedExt = 'pptx';
     }

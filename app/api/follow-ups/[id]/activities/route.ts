@@ -41,7 +41,7 @@ async function POSTHandler(
 
     return jsonResponse(result, 201);
   } catch (error: unknown) {
-    console.error('Add follow-up activity error:', error);
+    console.error('Add follow-up activity error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل إضافة النشاط');
   }
 }

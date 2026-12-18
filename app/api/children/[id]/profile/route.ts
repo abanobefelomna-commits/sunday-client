@@ -44,7 +44,7 @@ async function GETHandler(
 
     return jsonResponse(profile);
   } catch (error: unknown) {
-    console.error('Get student profile error:', error);
+    console.error('Get student profile error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب ملف الطالب');
   }
 }

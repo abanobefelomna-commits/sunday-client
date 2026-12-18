@@ -51,7 +51,7 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ id: stri
       },
     });
   } catch (error: unknown) {
-    console.error('Download class library file error:', error);
+    console.error('Download class library file error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تحميل الملف');
   }
 }

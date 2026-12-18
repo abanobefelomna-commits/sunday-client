@@ -83,7 +83,7 @@ async function GETHandler(
         : null,
     });
   } catch (error: unknown) {
-    console.error('Get news item error:', error);
+    console.error('Get news item error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب تفاصيل الخبر');
   }
 }
@@ -276,7 +276,7 @@ async function PATCHHandler(
     if (error instanceof NewsMediaError) {
       return jsonResponse({ code: error.code, message: error.message }, error.status);
     }
-    console.error('Update news error:', error);
+    console.error('Update news error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تعديل الخبر');
   }
 }
@@ -307,7 +307,7 @@ async function DELETEHandler(
     await query(`DELETE FROM "news" WHERE "id" = $1`, [id]);
     return jsonResponse({ message: 'تم حذف الخبر بنجاح' });
   } catch (error: unknown) {
-    console.error('Delete news error:', error);
+    console.error('Delete news error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل حذف الخبر');
   }
 }

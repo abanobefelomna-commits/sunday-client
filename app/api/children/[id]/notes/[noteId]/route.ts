@@ -56,7 +56,7 @@ async function PATCHHandler(
 
     return jsonResponse(result.note);
   } catch (error: unknown) {
-    console.error('Update student note error:', error);
+    console.error('Update student note error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تعديل الملاحظة');
   }
 }
@@ -93,7 +93,7 @@ async function DELETEHandler(
 
     return jsonResponse({ message: 'تم حذف الملاحظة' });
   } catch (error: unknown) {
-    console.error('Delete student note error:', error);
+    console.error('Delete student note error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل حذف الملاحظة');
   }
 }

@@ -9,7 +9,7 @@ import {
   superAdminRefreshCookieOptions,
   type SuperAdminSessionPayload,
 } from './auth.ts';
-import { getRequestIp } from '../security.ts';
+import { getRequestIp, safeDecodeURIComponent } from '../security.ts';
 
 export interface SuperAdminAuthResult {
   authenticated: boolean;
@@ -30,7 +30,7 @@ function parseCookies(req: Request): Map<string, string> {
     if (!trimmed) continue;
     const eqIdx = trimmed.indexOf('=');
     if (eqIdx > 0) {
-      map.set(trimmed.slice(0, eqIdx), decodeURIComponent(trimmed.slice(eqIdx + 1)));
+      map.set(trimmed.slice(0, eqIdx), safeDecodeURIComponent(trimmed.slice(eqIdx + 1)));
     }
   }
   return map;

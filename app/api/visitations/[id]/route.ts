@@ -67,7 +67,7 @@ async function GETHandler(
       servant: row.servantId ? { id: row.servantId, name: row.servantName } : null,
     });
   } catch (error: unknown) {
-    console.error('Get visitation error:', error);
+    console.error('Get visitation error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب تفاصيل الافتقاد');
   }
 }
@@ -136,7 +136,7 @@ async function PATCHHandler(
 
     return jsonResponse(updated);
   } catch (error: unknown) {
-    console.error('Update visitation error:', error);
+    console.error('Update visitation error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تعديل سجل الافتقاد');
   }
 }
@@ -169,7 +169,7 @@ async function DELETEHandler(
 
     return jsonResponse({ message: 'تم حذف سجل الافتقاد بنجاح' });
   } catch (error: unknown) {
-    console.error('Delete visitation error:', error);
+    console.error('Delete visitation error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل حذف سجل الافتقاد');
   }
 }

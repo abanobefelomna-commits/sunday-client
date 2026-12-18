@@ -385,7 +385,7 @@ export async function syncServantAvatarForUser(
       [avatar, userId],
     );
   } catch (err) {
-    console.warn('[syncServantAvatarForUser] Failed to sync avatar:', err);
+    console.warn('[syncServantAvatarForUser] Failed to sync avatar:', err instanceof Error ? err.name : 'UnknownError');
   }
 }
 

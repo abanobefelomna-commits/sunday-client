@@ -82,6 +82,21 @@ export function sanitizePublicSuccess(method: string, path: string, value: unkno
   }
 
   if (method === "POST" && path === "church-registrations") {
+    if (body.pending === true) {
+      const result: JsonRecord = { pending: true, emailSent: body.emailSent === true };
+      if (typeof body.expiresAt === "string" && body.expiresAt.length <= 40) {
+        const date = new Date(body.expiresAt);
+        if (Number.isFinite(date.getTime())) result.expiresAt = date.toISOString();
+      }
+      return result;
+    }
+    const jobId = safeText(body.jobId, 36);
+    const provisioningToken = safeText(body.provisioningToken, 512);
+    if (!jobId || !UUID_PATTERN.test(jobId) || !provisioningToken || provisioningToken.length < 32) return null;
+    return { jobId, provisioningToken };
+  }
+
+  if (method === "POST" && path === "church-registrations/verify") {
     const jobId = safeText(body.jobId, 36);
     const provisioningToken = safeText(body.provisioningToken, 512);
     if (!jobId || !UUID_PATTERN.test(jobId) || !provisioningToken || provisioningToken.length < 32) return null;

@@ -54,7 +54,7 @@ async function PATCHHandler(
     if (error instanceof UploadValidationError) {
       return badRequest(error.message);
     }
-    console.error('Upload class image error:', error);
+    console.error('Upload class image error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل رفع صورة الفصل');
   }
 }
@@ -94,7 +94,7 @@ async function DELETEHandler(
 
     return jsonResponse({ message: 'تم حذف الصورة بنجاح' });
   } catch (error: unknown) {
-    console.error('Delete class image error:', error);
+    console.error('Delete class image error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل حذف صورة الفصل');
   }
 }

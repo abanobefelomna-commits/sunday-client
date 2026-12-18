@@ -4,6 +4,7 @@ import {
   getPlatformRootDomain,
   isProduction,
 } from '../platform/config';
+import { safeDecodeURIComponent } from '../security';
 import type { TenantContext } from './context';
 
 interface ChurchConnectionRow {
@@ -51,7 +52,7 @@ function readCookie(request: Request, name: string): string | null {
   if (!cookie) return null;
   for (const part of cookie.split(';')) {
     const [key, ...rest] = part.trim().split('=');
-    if (key === name) return decodeURIComponent(rest.join('='));
+    if (key === name) return safeDecodeURIComponent(rest.join('='));
   }
   return null;
 }

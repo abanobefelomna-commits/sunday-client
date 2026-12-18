@@ -116,7 +116,7 @@ async function GETHandler(req: Request) {
       meta: { total, page, limit, totalPages: Math.ceil(total / limit) },
     });
   } catch (error: unknown) {
-    console.error('Get attendance error:', error);
+    console.error('Get attendance error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب سجلات الحضور');
   }
 }
@@ -164,7 +164,7 @@ async function DELETEHandler(req: Request) {
 
     return jsonResponse({ cleared: Boolean(cleared), classId, childId, date });
   } catch (error: unknown) {
-    console.error('Clear attendance error:', error);
+    console.error('Clear attendance error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل إلغاء تسجيل الحضور');
   }
 }

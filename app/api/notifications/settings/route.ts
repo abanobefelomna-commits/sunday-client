@@ -36,7 +36,7 @@ async function GETHandler(req: Request) {
       timezone: tenant.timezone,
     });
   } catch (error: unknown) {
-    console.error('Get notification settings error:', error);
+    console.error('Get notification settings error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذّر جلب إعدادات الإشعارات');
   }
 }
@@ -92,7 +92,7 @@ async function PATCHHandler(req: Request) {
     await store.saveSettings(tenant.churchId, next);
     return jsonResponse({ settings: next, canManage: true });
   } catch (error: unknown) {
-    console.error('Update notification settings error:', error);
+    console.error('Update notification settings error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذّر تحديث إعدادات الإشعارات');
   }
 }

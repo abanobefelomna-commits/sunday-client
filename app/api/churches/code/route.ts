@@ -64,7 +64,7 @@ async function GETHandler(req: Request) {
       createdAt: row.createdAt,
     });
   } catch (error: unknown) {
-    console.error('Get church code error:', error);
+    console.error('Get church code error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب رمز الكنيسة');
   }
 }
@@ -151,7 +151,7 @@ async function POSTHandler(req: Request) {
         churchId,
       });
     } catch (notifyError) {
-      console.error('Church code notification failed after rotation:', notifyError);
+      console.error('Church code notification failed after rotation:', notifyError instanceof Error ? notifyError.name : 'UnknownError');
     }
 
     // Super Admin is notified in-app that a new membership code exists. The
@@ -163,7 +163,7 @@ async function POSTHandler(req: Request) {
         codeId: newCodeId,
       });
     } catch (notifyError) {
-      console.error('Super admin membership notification failed after rotation:', notifyError);
+      console.error('Super admin membership notification failed after rotation:', notifyError instanceof Error ? notifyError.name : 'UnknownError');
     }
 
     return jsonResponse({
@@ -176,7 +176,7 @@ async function POSTHandler(req: Request) {
       message: 'تم إنشاء رمز انضمام مشترك صالح حتى انتهاء مدته. الرمز السابق أصبح غير صالح.',
     });
   } catch (error: unknown) {
-    console.error('Regenerate church code error:', error);
+    console.error('Regenerate church code error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر تجديد رمز الكنيسة');
   }
 }

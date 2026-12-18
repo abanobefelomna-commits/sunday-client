@@ -351,7 +351,7 @@ export async function POST(req: Request) {
           });
         } catch (syncErr) {
           syncFailed = true;
-          console.error('[register] servant sync error:', syncErr);
+          console.error('[register] servant sync error:', syncErr instanceof Error ? syncErr.name : 'UnknownError');
         }
 
         const rollbackRegistration = async () => {
@@ -380,7 +380,7 @@ export async function POST(req: Request) {
             await query(`DELETE FROM "users" WHERE "id" = $1`, [user.id]);
             await removeUserMembership({ churchId: tenant.churchId, userId: user.id }).catch(() => null);
           } catch (rollbackError) {
-            console.error('[register] rollback error:', rollbackError);
+            console.error('[register] rollback error:', rollbackError instanceof Error ? rollbackError.name : 'UnknownError');
           }
         };
 
@@ -431,7 +431,7 @@ export async function POST(req: Request) {
             }
           }
         } catch (serviceError) {
-          console.error('[register] service membership error:', serviceError);
+          console.error('[register] service membership error:', serviceError instanceof Error ? serviceError.name : 'UnknownError');
           await rollbackRegistration();
           await releaseReservedCode();
           return serverError('تعذر إكمال التسجيل الآن. حاول مرة أخرى لاحقًا.');
@@ -457,7 +457,7 @@ export async function POST(req: Request) {
               throw new Error('Class request was not recorded.');
             }
           } catch (requestError) {
-            console.error('[register] class request creation failed:', requestError);
+            console.error('[register] class request creation failed:', requestError instanceof Error ? requestError.name : 'UnknownError');
             await rollbackRegistration();
             await releaseReservedCode();
             return serverError('تعذر تسجيل طلب الفصل. حاول مرة أخرى.');
@@ -497,7 +497,7 @@ export async function POST(req: Request) {
               ],
             );
           } catch (notificationError) {
-            console.error('[register] class request notification failed:', notificationError);
+            console.error('[register] class request notification failed:', notificationError instanceof Error ? notificationError.name : 'UnknownError');
           }
         }
 
@@ -513,7 +513,7 @@ export async function POST(req: Request) {
           // Login resolves the church from this index, so an account created
           // without it would be unusable. Roll the registration back instead of
           // leaving a half-provisioned member behind.
-          console.error('[register] membership sync error:', membershipError);
+          console.error('[register] membership sync error:', membershipError instanceof Error ? membershipError.name : 'UnknownError');
           await rollbackRegistration();
           await releaseReservedCode();
           return serverError('تعذر إكمال التسجيل الآن. حاول مرة أخرى لاحقًا.');
@@ -569,7 +569,7 @@ export async function POST(req: Request) {
         return applyTenantCookie(res, tenant.slug);
       } catch (error: unknown) {
         await releaseReservedCode();
-        console.error('Registration error:', error);
+        console.error('Registration error:', error instanceof Error ? error.name : 'UnknownError');
         return serverError('حدث خطأ أثناء إنشاء الحساب');
       }
     },

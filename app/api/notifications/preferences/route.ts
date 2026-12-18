@@ -19,7 +19,7 @@ async function GETHandler(req: Request) {
     if (!auth) return unauthorized();
     return jsonResponse(await getNotificationPreferences(auth.sub));
   } catch (error: unknown) {
-    console.error('Get notification preferences error:', error);
+    console.error('Get notification preferences error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب تفضيلات التنبيهات');
   }
 }
@@ -85,7 +85,7 @@ async function PATCHHandler(req: Request) {
 
     return jsonResponse(await updateNotificationPreferences(auth.sub, patch));
   } catch (error: unknown) {
-    console.error('Update notification preferences error:', error);
+    console.error('Update notification preferences error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تحديث تفضيلات التنبيهات');
   }
 }

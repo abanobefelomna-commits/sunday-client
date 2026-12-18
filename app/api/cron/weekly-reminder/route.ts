@@ -86,7 +86,7 @@ export async function GET(req: Request) {
       { headers: { 'Cache-Control': 'no-store' } },
     );
   } catch (error: unknown) {
-    console.error('Weekly reminder cron error:', error);
+    console.error('Weekly reminder cron error:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json(
       { code: 'CRON_FAILED', message: 'Weekly reminder run failed' },
       { status: 500, headers: { 'Cache-Control': 'no-store' } },

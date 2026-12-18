@@ -60,7 +60,7 @@ async function POSTHandler(req: Request) {
 
     return jsonResponse({ ok: result.sent > 0, sent: result.sent, failed: result.failed });
   } catch (error: unknown) {
-    console.error('Send test push error:', error);
+    console.error('Send test push error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذّر إرسال الإشعار التجريبي');
   }
 }

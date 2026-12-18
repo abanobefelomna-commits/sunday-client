@@ -26,7 +26,7 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ id: stri
 
     return jsonResponse(detail);
   } catch (error: unknown) {
-    console.error('Get class problem error:', error);
+    console.error('Get class problem error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب المشكلة');
   }
 }
@@ -78,7 +78,7 @@ async function PATCHHandler(req: Request, { params }: { params: Promise<{ id: st
     return jsonResponse(result);
   } catch (error: unknown) {
     if (error instanceof ValidationError) return badRequest(error.message);
-    console.error('Update class problem error:', error);
+    console.error('Update class problem error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تحديث المشكلة');
   }
 }

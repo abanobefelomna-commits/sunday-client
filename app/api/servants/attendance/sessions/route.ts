@@ -104,7 +104,7 @@ async function GETHandler(req: Request) {
       meta: { total: rows.length },
     });
   } catch (error: unknown) {
-    console.error('Get servant attendance sessions error:', error);
+    console.error('Get servant attendance sessions error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب اجتماعات تحضير الخدام');
   }
 }
@@ -169,7 +169,7 @@ async function POSTHandler(req: Request) {
 
     return jsonResponse(session, 201);
   } catch (error: unknown) {
-    console.error('Create servant attendance session error:', error);
+    console.error('Create servant attendance session error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر إنشاء اجتماع التحضير');
   }
 }
@@ -216,7 +216,7 @@ async function DELETEHandler(req: Request) {
 
     return jsonResponse({ message: 'تم حذف اجتماع التحضير' });
   } catch (error: unknown) {
-    console.error('Delete servant attendance session error:', error);
+    console.error('Delete servant attendance session error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر حذف اجتماع التحضير');
   }
 }

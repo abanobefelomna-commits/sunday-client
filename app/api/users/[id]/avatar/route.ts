@@ -52,7 +52,7 @@ async function PATCHHandler(
     if (error instanceof UploadValidationError) {
       return badRequest(error.message);
     }
-    console.error('Upload avatar error:', error);
+    console.error('Upload avatar error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل رفع الصورة');
   }
 }
@@ -90,7 +90,7 @@ async function DELETEHandler(
 
     return jsonResponse({ message: 'تم حذف الصورة بنجاح' });
   } catch (error: unknown) {
-    console.error('Delete avatar error:', error);
+    console.error('Delete avatar error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل حذف الصورة');
   }
 }

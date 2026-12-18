@@ -108,7 +108,7 @@ async function POSTHandler(req: Request) {
 
     return applyTenantCookie(res, tenant.slug);
   } catch (error) {
-    console.error('Refresh error:', error);
+    console.error('Refresh error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('حدث خطأ أثناء تجديد الجلسة');
   }
 }

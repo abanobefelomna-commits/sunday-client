@@ -42,7 +42,7 @@ The public Web App config for project `sunday-school-5e9b2` supports those Fireb
 
 Server-only Admin credentials, never prefixed with `NEXT_PUBLIC_`: `FIREBASE_SERVICE_ACCOUNT_JSON` (full or base64 service-account JSON) or the split `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`. They are used only for push messaging and App Check. The historical `users.firebaseUid` column is retained as inert metadata; no sign-in or session path reads it.
 
-### Email verification is disabled; delivery is reserved for recovery and notifications
+## Email verification is disabled; delivery is reserved for recovery and notifications
 
 Resend integration code, `RESEND_API_KEY`, and the existing mail templates are kept intact. Delivery is controlled by one switch:
 
@@ -58,6 +58,24 @@ RESEND_FROM_EMAIL=...          # required before re-enabling
 - `EMAIL_DELIVERY_ENABLED` does not gate sign-in; it controls password-reset and notification email delivery only.
 - `POST /api/auth/forgot-password` and `POST /api/auth/reset-password` answer HTTP 503 `EMAIL_DELIVERY_UNAVAILABLE`; the UI shows a temporary-unavailable message.
 - Legacy `/verify-email` page links redirect to `/login`; there is no verification endpoint.
+
+### Public church registration (pending + email verification)
+
+`POST /api/public/church-registrations` validates the form and stores a pending row in `pending_church_registrations` (migration `018`), then emails a single-use link to `/register/church/verify`. The church, creation-code consumption and provisioning job are only created when the link is opened (`POST /api/public/church-registrations/verify`). Registration requires `EMAIL_DELIVERY_ENABLED=true`, the Resend keys, and `APP_BASE_URL` (or `NEXT_PUBLIC_APP_URL`); otherwise it answers 503 `EMAIL_DELIVERY_UNAVAILABLE` / `APP_URL_NOT_CONFIGURED`.
+
+| Variable | Scope | Purpose |
+| --- | --- | --- |
+| `CHURCH_VERIFICATION_TTL_MINUTES` | server only | Verification link lifetime in minutes (15–240, default 60). |
+| `TURNSTILE_SECRET_KEY` | server only | Cloudflare Turnstile secret. When set, registration requires a valid CAPTCHA token; when unset the CAPTCHA step is skipped (durable IP/global limits and email verification still apply). |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | public | Turnstile site key; the widget renders on `/register/church` only when set. |
+
+### Super Admin second factor (TOTP)
+
+`POST /api/super-admin/login` requires an RFC 6238 TOTP code (6 digits, 30 s, ±1 step) in addition to the master password. In production, a missing `SUPER_ADMIN_TOTP_SECRET` fails closed with 503 `TOTP_NOT_CONFIGURED`. Accepted time steps are recorded in `super_admin_credentials."totpLastUsedStep"` (migration `019`) to reject replay. An optional `SUPER_ADMIN_ALERT_EMAIL` receives a best-effort sign-in alert after a successful login (requires active email delivery).
+
+### Integration tests
+
+`RUN_INTEGRATION=1` enables database-backed tests in `tests/integration/*`. Without it every database URL helper returns `null` and the suites skip. The helpers refuse URLs whose host or database name looks like production/live, and refuse to run when `VERCEL_ENV=production`. Never point them at production data.
 
 Do not treat a test or sandbox sender as a production solution. Set `APP_BASE_URL` to the public application origin before enabling password-reset or notification delivery.
 

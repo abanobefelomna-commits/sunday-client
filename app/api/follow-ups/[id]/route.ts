@@ -29,7 +29,7 @@ async function GETHandler(
 
     return jsonResponse(detail);
   } catch (error: unknown) {
-    console.error('Get follow-up error:', error);
+    console.error('Get follow-up error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب المتابعة');
   }
 }
@@ -82,7 +82,7 @@ async function PATCHHandler(
 
     return jsonResponse(result);
   } catch (error: unknown) {
-    console.error('Update follow-up error:', error);
+    console.error('Update follow-up error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تحديث المتابعة');
   }
 }

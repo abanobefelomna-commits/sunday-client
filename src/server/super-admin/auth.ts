@@ -182,6 +182,25 @@ export async function setupSuperAdmin(
   return { success: true };
 }
 
+/**
+ * Atomically record the TOTP time step that was just accepted. Rejects a code
+ * whose step was already consumed (replay within or across instances).
+ */
+export async function consumeSuperAdminTotpStep(step: number): Promise<boolean> {
+  if (!Number.isInteger(step) || step <= 0) return false;
+  const updated = await platformQueryOne<{ id: string }>(
+    `UPDATE "super_admin_credentials"
+     SET "totpLastUsedStep" = $1,
+         "totpEnabledAt" = COALESCE("totpEnabledAt", now()),
+         "updatedAt" = now()
+     WHERE "isSingleton" = true
+       AND ("totpLastUsedStep" IS NULL OR "totpLastUsedStep" < $1)
+     RETURNING "id"`,
+    [step],
+  );
+  return Boolean(updated?.id);
+}
+
 /** Authenticate master password using Argon2id verification. */
 export async function authenticateSuperAdminPassword(password: unknown): Promise<boolean> {
   if (typeof password !== 'string' || !password) {

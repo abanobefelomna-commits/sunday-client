@@ -38,7 +38,7 @@ async function PATCHHandler(req: Request, context: RouteContext) {
 
     return jsonResponse({ data: entry });
   } catch (error: unknown) {
-    console.error('Synaxarium approve error:', error);
+    console.error('Synaxarium approve error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر اعتماد السنكسار');
   }
 }
@@ -57,7 +57,7 @@ async function DELETEHandler(req: Request, context: RouteContext) {
     if (!archived) return badRequest('التذكار غير موجود أو مؤرشف بالفعل');
     return jsonResponse({ success: true });
   } catch (error: unknown) {
-    console.error('Synaxarium archive error:', error);
+    console.error('Synaxarium archive error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر أرشفة السنكسار');
   }
 }

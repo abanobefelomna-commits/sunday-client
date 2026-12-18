@@ -74,7 +74,7 @@ async function GETHandler(req: Request) {
       writable: canWriteServantAttendance(access, classId),
     });
   } catch (error: unknown) {
-    console.error('Servant attendance roster error:', error);
+    console.error('Servant attendance roster error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر جلب قائمة خدام الفصل');
   }
 }

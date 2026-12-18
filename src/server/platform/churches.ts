@@ -137,7 +137,26 @@ export function normalizeChurchContactDetails(
   return { contactEmail: email, contactPhone: phone };
 }
 
-export async function registerChurch(input: ChurchRegistrationInput): Promise<RegisteredChurch> {
+export interface ValidatedChurchRegistration {
+  slug: string;
+  churchName: string;
+  normalizedName: string;
+  legalName: string | null;
+  country: string | null;
+  city: string | null;
+  contactName: string;
+  contactEmail: string | null;
+  contactPhone: string | null;
+  timezone: string;
+  adminName: string;
+  adminEmail: string;
+  adminPhone: string;
+  creationCodeId: string;
+}
+
+export async function validateChurchRegistration(
+  input: ChurchRegistrationInput,
+): Promise<ValidatedChurchRegistration> {
   const platform = await getPlatformConfig();
   if (!platform.registrationEnabled) {
     throw new RegistrationError('التسجيل متوقف مؤقتًا.', 403, 'REGISTRATION_DISABLED');
@@ -224,7 +243,61 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
     );
   }
 
-  const passwordHash = await hashPassword(input.adminPassword);
+  return {
+    slug,
+    churchName,
+    normalizedName,
+    legalName: input.legalName?.trim().slice(0, 240) || null,
+    country: input.country?.trim().slice(0, 2).toUpperCase() || null,
+    city,
+    contactName,
+    contactEmail,
+    contactPhone,
+    timezone: input.timezone || 'Africa/Cairo',
+    adminName,
+    adminEmail,
+    adminPhone,
+    creationCodeId: validCode.id,
+  };
+}
+
+export async function registerChurch(input: ChurchRegistrationInput): Promise<RegisteredChurch> {
+  const validated = await validateChurchRegistration(input);
+  const adminPasswordHash = await hashPassword(input.adminPassword);
+  return completeValidatedChurchRegistration(validated, {
+    adminPasswordHash,
+    ip: input.ip ?? null,
+  });
+}
+
+/**
+ * Create the church, consume the creation code, queue provisioning and open
+ * the initial church codes from already-validated registration data. Exported
+ * so the email-verification flow can finalize a pending registration without
+ * ever persisting the raw creation code.
+ */
+export async function completeValidatedChurchRegistration(
+  validated: ValidatedChurchRegistration,
+  options: { adminPasswordHash: string; ip?: string | null },
+): Promise<RegisteredChurch> {
+  const {
+    slug,
+    churchName,
+    normalizedName,
+    legalName,
+    country,
+    city,
+    contactName,
+    contactEmail,
+    contactPhone,
+    timezone,
+    adminName,
+    adminEmail,
+    adminPhone,
+    creationCodeId,
+  } = validated;
+  const ip = options.ip ?? null;
+  const passwordHash = options.adminPasswordHash;
   const provisioningToken = randomToken(32);
   const tokenHash = sha256Hex(provisioningToken);
   const jobId = randomUUID();
@@ -303,14 +376,14 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
         slug,
         churchName,
         normalizedName,
-        input.legalName?.trim().slice(0, 240) || null,
-        input.country?.trim().slice(0, 2).toUpperCase() || null,
+        legalName,
+        country,
         city,
         contactName,
         contactEmail,
         contactPhone,
-        JSON.stringify({ timezone: input.timezone || 'Africa/Cairo' }),
-        hashIp(input.ip ?? null),
+        JSON.stringify({ timezone }),
+        hashIp(ip),
         adminName,
         adminEmail,
         jobId,
@@ -324,7 +397,7 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
           adminPasswordHash: passwordHash,
         }),
         churchCode,
-        validCode.id,
+        creationCodeId,
         adminRegistrationCode,
         priestRegistrationCode,
       ],
@@ -351,7 +424,7 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
     action: 'church_creation_code.used',
     entityType: 'church_creation_code',
     entityId: created[0].creationCodeId,
-    ip: input.ip ?? null,
+    ip,
     after: { churchId },
   });
 
@@ -361,7 +434,7 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
       action: purpose === 'join' ? 'church_membership_code.generated' : `church_${purpose}_code.created`,
       entityType: purpose === 'join' ? 'church' : 'church_code',
       entityId: churchId,
-      ip: input.ip ?? null,
+      ip,
       after: {
         churchId,
         purpose,
@@ -376,7 +449,7 @@ export async function registerChurch(input: ChurchRegistrationInput): Promise<Re
     action: 'church.registered',
     entityType: 'church',
     entityId: churchId,
-    ip: input.ip ?? null,
+    ip,
     after: { slug, city, preview: (await getPreviewStatus()).mode },
   });
 
@@ -542,6 +615,26 @@ export async function setChurchVerification(input: {
   actorId: string | null;
   ip?: string | null;
 }): Promise<void> {
+  if (input.verificationStatus === 'verified') {
+    // A church can only be marked verified after its tenant database exists;
+    // otherwise a verified badge would point at an unprovisioned workspace.
+    const state = await platformQueryOne<{ provisionedAt: string | null; hasConnection: boolean }>(
+      `SELECT c."provisionedAt",
+              EXISTS (SELECT 1 FROM "tenant_connections" tc WHERE tc."churchId" = c."id") AS "hasConnection"
+       FROM "churches" c
+       WHERE c."id" = $1
+       LIMIT 1`,
+      [input.churchId],
+    );
+    if (!state) throw new RegistrationError('الكنيسة غير موجودة.', 404, 'CHURCH_NOT_FOUND');
+    if (!state.provisionedAt || !state.hasConnection) {
+      throw new RegistrationError(
+        'لا يمكن توثيق الكنيسة قبل نجاح تجهيز قاعدة بياناتها.',
+        409,
+        'CHURCH_NOT_PROVISIONED',
+      );
+    }
+  }
   await platformQuery(
     `UPDATE "churches"
      SET "verificationStatus" = $2, "verificationReference" = $3, "updatedAt" = now()

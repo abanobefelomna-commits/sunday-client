@@ -14,7 +14,9 @@ function allowedPath(method: string, path: string): boolean {
     return path === "churches" || path === "preview" || /^church-registrations\/[0-9a-f-]{36}\/status$/i.test(path);
   }
   if (method === "POST") {
-    return path === "church-registrations" || path === "church-code/lookup";
+    return path === "church-registrations"
+      || path === "church-registrations/verify"
+      || path === "church-code/lookup";
   }
   return false;
 }
@@ -151,11 +153,16 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
     if (request.method === "POST" && path === "church-registrations") {
       const { getRequestIp, rateLimitedResponse } = await import("@/src/server/security");
       const { rateLimitDurable } = await import("@/src/server/rate-limit");
-      const { registerChurch } = await import("@/src/server/platform/churches");
+      const { prepareChurchRegistration } = await import("@/src/server/platform/pending-registrations");
+      const { verifyTurnstileToken } = await import("@/src/server/turnstile");
       const ip = getRequestIp(request);
       const limit = await rateLimitDurable(`church-registrations:${ip}`, 5, 15 * 60);
       if (!limit.allowed) {
         return rateLimitedResponse(limit.retryAfterSeconds);
+      }
+      const globalLimit = await rateLimitDurable("church-registrations:global", 60, 60 * 60);
+      if (!globalLimit.allowed) {
+        return rateLimitedResponse(globalLimit.retryAfterSeconds);
       }
       let payload: Record<string, unknown> | null = null;
       try {
@@ -167,8 +174,54 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
       } catch {
         return NextResponse.json({ message: "بيانات غير صالحة", code: "INVALID_REQUEST" }, { status: 400 });
       }
+      const captcha = await verifyTurnstileToken({ token: payload.captchaToken, ip });
+      if (!captcha.ok) {
+        return NextResponse.json(
+          { message: captcha.message, code: captcha.code },
+          { status: captcha.status },
+        );
+      }
       try {
-        const result = await registerChurch({ ...(payload as unknown as ChurchRegistrationInput), ip });
+        // The church and provisioning job are only created after the admin
+        // proves ownership of the email address through the verification link.
+        const result = await prepareChurchRegistration({
+          ...(payload as unknown as ChurchRegistrationInput),
+          ip,
+        });
+        return NextResponse.json({
+          pending: true,
+          emailSent: result.emailSent,
+          expiresAt: result.expiresAt,
+        });
+      } catch (err: unknown) {
+        const status = (err as { status?: number }).status || 400;
+        const message = err instanceof Error ? err.message : "فشل التسجيل";
+        const code = (err as { code?: string }).code || "REGISTRATION_FAILED";
+        return NextResponse.json({ message, code }, { status });
+      }
+    }
+
+    if (request.method === "POST" && path === "church-registrations/verify") {
+      const { getRequestIp, rateLimitedResponse } = await import("@/src/server/security");
+      const { rateLimitDurable } = await import("@/src/server/rate-limit");
+      const { verifyChurchRegistration } = await import("@/src/server/platform/pending-registrations");
+      const ip = getRequestIp(request);
+      const limit = await rateLimitDurable(`church-registration-verify:${ip}`, 20, 15 * 60);
+      if (!limit.allowed) {
+        return rateLimitedResponse(limit.retryAfterSeconds);
+      }
+      let token = "";
+      try {
+        const parsed: unknown = body ? JSON.parse(new TextDecoder().decode(body)) : {};
+        if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+          const value = (parsed as { token?: unknown }).token;
+          if (typeof value === "string") token = value;
+        }
+      } catch {
+        return NextResponse.json({ message: "بيانات غير صالحة", code: "INVALID_REQUEST" }, { status: 400 });
+      }
+      try {
+        const result = await verifyChurchRegistration({ token, ip });
 
         // Start provisioning immediately after the response instead of making
         // the new church wait for the daily retry cron. The job is already
@@ -188,8 +241,8 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
         return NextResponse.json({ jobId: result.jobId, provisioningToken: result.provisioningToken });
       } catch (err: unknown) {
         const status = (err as { status?: number }).status || 400;
-        const message = err instanceof Error ? err.message : "فشل التسجيل";
-        const code = (err as { code?: string }).code || "REGISTRATION_FAILED";
+        const message = err instanceof Error ? err.message : "فشل التحقق";
+        const code = (err as { code?: string }).code || "VERIFICATION_FAILED";
         return NextResponse.json({ message, code }, { status });
       }
     }

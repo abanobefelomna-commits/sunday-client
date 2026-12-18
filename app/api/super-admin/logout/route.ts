@@ -6,7 +6,7 @@ import {
   SUPER_ADMIN_COOKIE_REFRESH,
   SUPER_ADMIN_COOKIE_SESSION,
 } from '@/src/server/super-admin/auth';
-import { requireSameOrigin } from '@/src/server/security';
+import { requireSameOrigin, safeDecodeURIComponent } from '@/src/server/security';
 
 export async function POST(req: Request) {
   const originError = requireSameOrigin(req);
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
     const trimmed = part.trim();
     const separator = trimmed.indexOf('=');
     if (separator > 0) {
-      cookies.set(trimmed.slice(0, separator), decodeURIComponent(trimmed.slice(separator + 1)));
+      cookies.set(trimmed.slice(0, separator), safeDecodeURIComponent(trimmed.slice(separator + 1)));
     }
   }
 
@@ -29,7 +29,10 @@ export async function POST(req: Request) {
     try {
       await revokeSuperAdminSession(refreshToken, accessToken);
     } catch (error) {
-      console.error('Revoke super admin session error:', error);
+      console.error(
+        'Revoke super admin session error:',
+        error instanceof Error ? error.name : 'UnknownError',
+      );
     }
   }
 

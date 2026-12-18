@@ -127,3 +127,126 @@ export async function sendVerificationEmail(
 ): Promise<boolean> {
   return sendOtpEmail(toEmail, code, 'email_verification', link);
 }
+
+/**
+ * Send a single-use verification link before provisioning a newly registered
+ * church tenant. Fails closed when email delivery is disabled/unconfigured.
+ */
+export async function sendChurchRegistrationVerificationEmail(input: {
+  toEmail: string;
+  churchName: string;
+  verificationLink: string;
+  ttlMinutes?: number;
+}): Promise<boolean> {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.RESEND_FROM_EMAIL?.trim();
+
+  if (!isEmailDeliveryActive() || !apiKey || !from) {
+    console.warn('[EmailService] Email delivery is disabled or not fully configured; church verification email was not sent.');
+    return false;
+  }
+
+  const ttlMinutes = Math.max(5, Math.min(24 * 60, Math.floor(input.ttlMinutes ?? 60)));
+  const safeChurchName = escapeHtml(input.churchName);
+  const safeLink = escapeHtml(input.verificationLink);
+
+  const text = [
+    'مرحبًا،',
+    '',
+    `لتأكيد البريد الإلكتروني والبدء في تجهيز مساحة كنيسة "${input.churchName}" على منصة مدارس الأحد، افتح الرابط التالي:`,
+    input.verificationLink,
+    '',
+    `الرابط صالح للاستخدام مرة واحدة فقط خلال ${ttlMinutes} دقيقة.`,
+    'إذا لم تطلب تسجيل كنيسة، يمكنك تجاهل هذه الرسالة.',
+  ].join('\n');
+
+  const html = `
+    <div dir="rtl" style="font-family:Arial,sans-serif;max-width:540px;margin:auto;line-height:1.8;padding:24px;border:1px solid #e5e7eb;border-radius:12px;background:#ffffff">
+      <h2 style="color:#1e3a8a;text-align:center">تأكيد تسجيل الكنيسة - مدارس الأحد</h2>
+      <p style="color:#374151">مرحبًا، لتأكيد بريدك الإلكتروني والبدء في تجهيز مساحة كنيسة <strong>${safeChurchName}</strong>، اضغط على الزر التالي:</p>
+      <p style="text-align:center;margin:24px 0">
+        <a href="${safeLink}" style="display:inline-block;background:#1e3a8a;color:#ffffff;text-decoration:none;padding:12px 28px;border-radius:8px;font-weight:bold">تأكيد البريد وتجهيز الكنيسة</a>
+      </p>
+      <p style="color:#6b7280;font-size:13px;word-break:break-all;text-align:center">${safeLink}</p>
+      <p style="color:#6b7280;font-size:14px">الرابط صالح للاستخدام مرة واحدة فقط لمدة ${ttlMinutes} دقيقة.</p>
+      <p style="color:#9ca3af;font-size:12px">إذا لم تطلب هذا التسجيل، يمكنك تجاهل هذه الرسالة بأمان.</p>
+    </div>
+  `;
+
+  try {
+    const resend = new Resend(apiKey);
+    const { error } = await resend.emails.send({
+      from,
+      to: input.toEmail,
+      subject: 'تأكيد تسجيل الكنيسة - مدارس الأحد',
+      text,
+      html,
+    });
+
+    if (error) {
+      console.error('[EmailService] Failed to send church verification email:', error.name || 'ResendApiError');
+      return false;
+    }
+
+    return true;
+  } catch (error) {
+    console.error(
+      '[EmailService] Failed to send church verification email:',
+      error instanceof Error ? error.name : 'UnknownError',
+    );
+    return false;
+  }
+}
+
+/**
+ * Best-effort security alert to the owner-configured SUPER_ADMIN_ALERT_EMAIL
+ * when a Super Admin sign-in succeeds. Contains no credentials or tokens.
+ */
+export async function sendSuperAdminLoginAlert(input: {
+  at?: Date;
+  ip?: string | null;
+}): Promise<boolean> {
+  const to = process.env.SUPER_ADMIN_ALERT_EMAIL?.trim();
+  if (!to) return false;
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.RESEND_FROM_EMAIL?.trim();
+  if (!isEmailDeliveryActive() || !apiKey || !from) return false;
+
+  const time = (input.at ?? new Date()).toISOString();
+  const ipText = input.ip && input.ip !== 'unknown' ? input.ip : 'غير معروف';
+  const text = [
+    'تم تسجيل دخول جديد إلى لوحة المدير العام (Super Admin).',
+    '',
+    `الوقت (UTC): ${time}`,
+    `عنوان IP: ${ipText}`,
+    '',
+    'إذا لم تكن أنت من قام بهذا الدخول، غيّر كلمة المرور الرئيسية فورًا عبر مسار الاستعادة الآمن.',
+  ].join('\n');
+
+  try {
+    const resend = new Resend(apiKey);
+    const { error } = await resend.emails.send({
+      from,
+      to,
+      subject: 'تنبيه: تسجيل دخول جديد للمدير العام - مدارس الأحد',
+      text,
+      html: `<div dir="rtl" style="font-family:Arial,sans-serif;max-width:520px;margin:auto;line-height:1.8;padding:20px;border:1px solid #e5e7eb;border-radius:12px;background:#ffffff">
+        <h2 style="color:#b91c1c;text-align:center">تنبيه أمني: تسجيل دخول جديد</h2>
+        <p style="color:#374151">تم تسجيل دخول جديد إلى لوحة المدير العام.</p>
+        <p style="color:#374151"><strong>الوقت (UTC):</strong> ${escapeHtml(time)}<br/><strong>عنوان IP:</strong> ${escapeHtml(ipText)}</p>
+        <p style="color:#6b7280;font-size:13px">إذا لم تكن أنت من قام بهذا الدخول، غيّر كلمة المرور الرئيسية فورًا.</p>
+      </div>`,
+    });
+    if (error) {
+      console.error('[EmailService] Failed to send Super Admin login alert:', error.name || 'ResendApiError');
+      return false;
+    }
+    return true;
+  } catch (error) {
+    console.error(
+      '[EmailService] Failed to send Super Admin login alert:',
+      error instanceof Error ? error.name : 'UnknownError',
+    );
+    return false;
+  }
+}

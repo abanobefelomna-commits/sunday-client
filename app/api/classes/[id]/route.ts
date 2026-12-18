@@ -164,7 +164,7 @@ async function GETHandler(
       servantsCount: servants.length,
     });
   } catch (error: unknown) {
-    console.error('Get class details error:', error);
+    console.error('Get class details error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب تفاصيل الفصل');
   }
 }
@@ -350,7 +350,7 @@ async function PATCHHandler(
       return badRequest(error.message);
     }
     if (isUniqueViolation(error)) return conflict('يوجد فصل بهذا الاسم بالفعل');
-    console.error('Update class error:', error);
+    console.error('Update class error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر تحديث الفصل');
   }
 }

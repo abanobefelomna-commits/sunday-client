@@ -70,7 +70,7 @@ async function GETHandler(
 
     return jsonResponse(user);
   } catch (error) {
-    console.error('Get user error:', error);
+    console.error('Get user error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر جلب بيانات المستخدم');
   }
 }
@@ -193,7 +193,7 @@ async function PATCHHandler(
 
     return jsonResponse(updatedUser);
   } catch (error) {
-    console.error('Update profile error:', error);
+    console.error('Update profile error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('حدث خطأ أثناء تعديل البيانات');
   }
 }

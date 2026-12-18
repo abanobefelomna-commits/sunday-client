@@ -42,7 +42,7 @@ async function GETHandler(req: Request, { params }: { params: Promise<{ id: stri
       canManage,
     });
   } catch (error: unknown) {
-    console.error('List class priests error:', error);
+    console.error('List class priests error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب كهنة الفصل');
   }
 }
@@ -86,7 +86,7 @@ async function PUTHandler(req: Request, { params }: { params: Promise<{ id: stri
     });
     return jsonResponse(result);
   } catch (error: unknown) {
-    console.error('Update class priests error:', error);
+    console.error('Update class priests error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل حفظ كهنة الفصل');
   }
 }

@@ -70,7 +70,7 @@ async function GETHandler(req: Request) {
 
     return jsonResponse(summary);
   } catch (error: unknown) {
-    console.error('Attendance summary error:', error);
+    console.error('Attendance summary error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب ملخص الحضور');
   }
 }

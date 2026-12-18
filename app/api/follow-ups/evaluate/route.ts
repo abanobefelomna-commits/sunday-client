@@ -29,7 +29,7 @@ async function POSTHandler(req: Request) {
     if ('error' in result && result.error === 'forbidden') return forbidden();
     return jsonResponse(result);
   } catch (error: unknown) {
-    console.error('Evaluate follow-ups error:', error);
+    console.error('Evaluate follow-ups error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تقييم قواعد المتابعة');
   }
 }

@@ -28,11 +28,47 @@ export function loadEnv(file = '.env') {
   return true;
 }
 
+const PRODUCTION_TARGET = /(^|[._-])(prod|production|live)([._-]|$)/i;
+
+/**
+ * Best-effort detection of a production database target from its URL. The
+ * integration suite must never point at live church data.
+ */
+export function isProductionDatabaseUrl(url) {
+  if (typeof url !== 'string' || !url.trim()) return true;
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return true;
+  }
+  const host = parsed.hostname || '';
+  const database = (parsed.pathname || '').replace(/^\/+/, '');
+  return PRODUCTION_TARGET.test(host) || PRODUCTION_TARGET.test(database);
+}
+
+/** Integration tests are opt-in via RUN_INTEGRATION=1. */
+export function integrationTestsEnabled() {
+  return process.env.RUN_INTEGRATION === '1';
+}
+
+function guardedUrl(name) {
+  if (!integrationTestsEnabled()) return null;
+  const url = process.env[name] || null;
+  if (!url) return null;
+  if (process.env.VERCEL_ENV === 'production' || isProductionDatabaseUrl(url)) {
+    throw new Error(
+      `Refusing to run integration tests against a production-looking ${name}. ` +
+        'Use a dedicated test branch/database with RUN_INTEGRATION=1.',
+    );
+  }
+  return url;
+}
+
 export function databaseUrl() {
-  return process.env.DATABASE_URL || process.env.DATABASE_URL_UNPOOLED || null;
+  return guardedUrl('DATABASE_URL') || guardedUrl('DATABASE_URL_UNPOOLED');
 }
 
 export function platformDatabaseUrl() {
-  return process.env.PLATFORM_DATABASE_URL || null;
+  return guardedUrl('PLATFORM_DATABASE_URL');
 }
-

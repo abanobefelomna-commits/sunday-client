@@ -48,7 +48,7 @@ async function GETHandler(req: Request) {
 
     return jsonResponse(result);
   } catch (error: unknown) {
-    console.error('List class problems error:', error);
+    console.error('List class problems error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل جلب مشاكل الفصول');
   }
 }
@@ -103,7 +103,7 @@ async function POSTHandler(req: Request) {
     return jsonResponse(result, 201);
   } catch (error: unknown) {
     if (error instanceof ValidationError) return badRequest(error.message);
-    console.error('Create class problem error:', error);
+    console.error('Create class problem error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل إنشاء المشكلة');
   }
 }

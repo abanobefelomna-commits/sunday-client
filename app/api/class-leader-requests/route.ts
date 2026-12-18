@@ -69,7 +69,7 @@ async function GETHandler(req: Request) {
       })),
     });
   } catch (error) {
-    console.error('List class leadership requests failed:', error);
+    console.error('List class leadership requests failed:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر جلب طلبات قيادة الفصول');
   }
 }
@@ -525,7 +525,7 @@ async function POSTHandler(req: Request) {
 
     return badRequest('الإجراء غير صالح');
   } catch (error) {
-    console.error('Manage class leadership failed:', error);
+    console.error('Manage class leadership failed:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر تحديث طلب أو تعيين قائد الفصل');
   }
 }

@@ -29,7 +29,7 @@ export async function GET(req: Request) {
 
     return applySuperAdminRefreshCookies(res, auth.newTokens);
   } catch (error: unknown) {
-    console.error('List churches for super admin error:', error);
+    console.error('List churches for super admin error:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json(
       { message: 'فشل جلب قائمة الكنائس', code: 'LIST_CHURCHES_FAILED' },
       { status: 500, headers: { 'Cache-Control': 'no-store' } },

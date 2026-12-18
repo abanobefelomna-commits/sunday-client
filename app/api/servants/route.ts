@@ -388,7 +388,7 @@ async function POSTHandler(req: Request) {
       201,
     );
   } catch (error: unknown) {
-    console.error('Create servant error:', error);
+    console.error('Create servant error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل إضافة الخادم');
   }
 }

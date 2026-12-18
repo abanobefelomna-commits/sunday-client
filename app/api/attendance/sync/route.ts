@@ -464,7 +464,7 @@ async function POSTHandler(req: Request) {
       alerts,
     });
   } catch (error: unknown) {
-    console.error('Attendance sync error:', error);
+    console.error('Attendance sync error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل مزامنة سجلات الحضور');
   }
 }
