@@ -26,6 +26,7 @@ export default function InstallPrompt() {
   const { t } = useI18n();
   const isOnline = useOnlineStatus();
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [isIosHint, setIsIosHint] = useState(false);
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -33,7 +34,21 @@ export default function InstallPrompt() {
     if (window.matchMedia?.("(display-mode: standalone)").matches) return;
     if (sessionStorage.getItem(DISMISSED_KEY)) return;
 
+    const ua = window.navigator.userAgent || "";
+    const isIos = /iphone|ipad|ipod/i.test(ua);
+    const isStandaloneIos = Boolean((window.navigator as Navigator & { standalone?: boolean }).standalone);
+    const isSafari = /safari/i.test(ua) && !/crios|fxios|edgios/i.test(ua);
+
     let timer: ReturnType<typeof setTimeout> | null = null;
+
+    if (isIos && isSafari && !isStandaloneIos) {
+      timer = setTimeout(() => {
+        if (navigator.onLine) {
+          setIsIosHint(true);
+          setVisible(true);
+        }
+      }, 10_000);
+    }
 
     const handler = (e: Event) => {
       e.preventDefault();
@@ -75,7 +90,7 @@ export default function InstallPrompt() {
     setVisible(false);
   };
 
-  if (!visible || !deferredPrompt || !isOnline) return null;
+  if (!visible || (!deferredPrompt && !isIosHint) || !isOnline) return null;
 
   return (
     <div
@@ -107,26 +122,30 @@ export default function InstallPrompt() {
           {t("pwa.installTitle")}
         </b>
         <p style={{ margin: "4px 0 12px", fontSize: 13, color: "#5a6480", lineHeight: 1.7 }}>
-          {t("pwa.installBody")}
+          {isIosHint
+            ? "على آيفون/آيباد: اضغط زر المشاركة (Share) في Safari ثم اختر «إضافة إلى الشاشة الرئيسية»."
+            : t("pwa.installBody")}
         </p>
         <div style={{ display: "flex", gap: 8 }}>
-          <button
-            type="button"
-            onClick={handleInstall}
-            style={{
-              background: "#1e2a5a",
-              color: "#fff",
-              border: "none",
-              borderRadius: 10,
-              padding: "8px 16px",
-              fontSize: 13,
-              fontWeight: 700,
-              cursor: "pointer",
-              fontFamily: "inherit",
-            }}
-          >
-            {t("pwa.installButton")}
-          </button>
+          {!isIosHint && (
+            <button
+              type="button"
+              onClick={handleInstall}
+              style={{
+                background: "#1e2a5a",
+                color: "#fff",
+                border: "none",
+                borderRadius: 10,
+                padding: "8px 16px",
+                fontSize: 13,
+                fontWeight: 700,
+                cursor: "pointer",
+                fontFamily: "inherit",
+              }}
+            >
+              {t("pwa.installButton")}
+            </button>
+          )}
           <button
             type="button"
             onClick={handleDismiss}

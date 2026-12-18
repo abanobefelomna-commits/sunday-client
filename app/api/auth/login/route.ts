@@ -27,6 +27,7 @@ import {
 } from '@/src/server/login-hardening';
 import { emailVerificationAllowsSignIn } from '@/src/server/email-verification';
 import { userLocaleColumnAvailable } from '@/src/server/user-locale';
+import { toMediaDescriptor } from '@/src/server/upload';
 
 export async function POST(req: Request) {
   const originError = requireSameOrigin(req);
@@ -215,9 +216,10 @@ export async function POST(req: Request) {
         return unauthorized('بيانات الدخول غير صحيحة');
       }
 
-      const { password: _pw, isActive: _active, ...safeUser } = user;
+      const { password: _pw, isActive: _active, avatar: rawAvatar, ...safeUser } = user;
       void _pw;
       void _active;
+      const avatarMeta = toMediaDescriptor(rawAvatar, `/api/users/${user.id}/avatar`);
 
       const payload = {
         sub: user.id,
@@ -234,6 +236,9 @@ export async function POST(req: Request) {
       const res = NextResponse.json({
         user: {
           ...safeUser,
+          avatar: avatarMeta.url,
+          hasAvatar: avatarMeta.hasMedia,
+          avatarVersion: avatarMeta.version,
           servantRole: access.servantRole,
           servantId: access.servantId,
           classIds: access.classIds,

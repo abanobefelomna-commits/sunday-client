@@ -9,7 +9,7 @@ import {
   serverError,
   unauthorized,
 } from '@/src/server/middleware';
-import { processUploadedImage, UploadValidationError } from '@/src/server/upload';
+import { mediaDescriptorFromMeta, processUploadedImage, UploadValidationError } from '@/src/server/upload';
 import { escapeLikePattern } from '@/src/server/sql';
 import {
   NewsMediaError,
@@ -59,11 +59,14 @@ async function GETHandler(req: Request) {
     const limit = Math.max(1, Math.min(100, parseInt(searchParams.get('limit') || '20', 10)));
     const offset = (page - 1) * limit;
 
+    const hasVideo = await supportsNewsVideo();
     const rows = await query<{
       id: string;
       title: string | null;
       content: string;
-      image: string | null;
+      hasImage: boolean;
+      imageUrl: string | null;
+      imageVersion: string | null;
       isPinned: boolean;
       authorName: string | null;
       authorRole: string | null;
@@ -76,13 +79,27 @@ async function GETHandler(req: Request) {
       videoThumbnail?: string | null;
       authorUserName: string | null;
       authorUserRole: string | null;
-      authorUserAvatar: string | null;
+      authorHasAvatar: boolean;
+      authorAvatarUrl: string | null;
+      authorAvatarVersion: string | null;
+      totalCount: number;
     }>(
       `SELECT
-         n.*,
+         n."id", n."title", n."content",
+         (n."image" IS NOT NULL AND n."image" <> '') AS "hasImage",
+         CASE WHEN n."image" IS NOT NULL AND n."image" <> '' AND n."image" NOT LIKE 'data:%'
+           THEN n."image" ELSE NULL END AS "imageUrl",
+         FLOOR(EXTRACT(EPOCH FROM n."updatedAt"))::bigint::text AS "imageVersion",
+         n."isPinned", n."authorName", n."authorRole", n."authorId",
+         n."createdAt", n."updatedAt",
+         ${hasVideo ? 'n."videoUrl", n."videoProvider", n."videoId", n."videoThumbnail",' : ''}
          u."name" AS "authorUserName",
          u."role" AS "authorUserRole",
-         u."avatar" AS "authorUserAvatar"
+         (u."avatar" IS NOT NULL AND u."avatar" <> '') AS "authorHasAvatar",
+         CASE WHEN u."avatar" IS NOT NULL AND u."avatar" <> '' AND u."avatar" NOT LIKE 'data:%'
+           THEN u."avatar" ELSE NULL END AS "authorAvatarUrl",
+         FLOOR(EXTRACT(EPOCH FROM u."updatedAt"))::bigint::text AS "authorAvatarVersion",
+         COUNT(*) OVER()::int AS "totalCount"
        FROM "news" n
        LEFT JOIN "users" u ON u."id" = n."authorId"
        WHERE ($1::text IS NULL OR n."content" ILIKE '%' || $1 || '%' ESCAPE '\\' OR n."title" ILIKE '%' || $1 || '%' ESCAPE '\\')
@@ -91,39 +108,47 @@ async function GETHandler(req: Request) {
       [search, limit, offset],
     );
 
-    const countRow = await queryOne<{ total: number }>(
-      `SELECT COUNT(*)::int AS total
-       FROM "news" n
-       WHERE ($1::text IS NULL OR n."content" ILIKE '%' || $1 || '%' ESCAPE '\\' OR n."title" ILIKE '%' || $1 || '%' ESCAPE '\\')`,
-      [search],
-    );
+    const total = rows[0]?.totalCount ?? 0;
 
-    const total = countRow?.total || 0;
-
-    const data = rows.map((r) => ({
-      id: r.id,
-      title: r.title,
-      content: r.content,
-      image: r.image,
-      isPinned: r.isPinned,
-      videoUrl: r.videoUrl ?? null,
-      videoProvider: r.videoProvider ?? null,
-      videoId: r.videoId ?? null,
-      videoThumbnail: r.videoThumbnail ?? null,
-      authorName: r.authorName,
-      authorRole: r.authorRole,
-      authorId: r.authorId,
-      createdAt: r.createdAt,
-      updatedAt: r.updatedAt,
-      author: r.authorId
-        ? {
-            id: r.authorId,
-            name: r.authorUserName || r.authorName,
-            role: r.authorUserRole || r.authorRole,
-            avatar: r.authorUserAvatar,
-          }
-        : null,
-    }));
+    const data = rows.map((r) => {
+      const imageMeta = mediaDescriptorFromMeta(
+        { hasMedia: r.hasImage, externalUrl: r.imageUrl, version: r.imageVersion },
+        `/api/news/${r.id}/image`,
+      );
+      const authorAvatarMeta = r.authorId
+        ? mediaDescriptorFromMeta(
+            { hasMedia: r.authorHasAvatar, externalUrl: r.authorAvatarUrl, version: r.authorAvatarVersion },
+            `/api/users/${r.authorId}/avatar`,
+          )
+        : null;
+      return {
+        id: r.id,
+        title: r.title,
+        content: r.content,
+        image: imageMeta.url,
+        hasImage: imageMeta.hasMedia,
+        imageVersion: imageMeta.version,
+        isPinned: r.isPinned,
+        videoUrl: r.videoUrl ?? null,
+        videoProvider: r.videoProvider ?? null,
+        videoId: r.videoId ?? null,
+        videoThumbnail: r.videoThumbnail ?? null,
+        authorName: r.authorName,
+        authorRole: r.authorRole,
+        authorId: r.authorId,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+        author: r.authorId
+          ? {
+              id: r.authorId,
+              name: r.authorUserName || r.authorName,
+              role: r.authorUserRole || r.authorRole,
+              avatar: authorAvatarMeta?.url ?? null,
+              hasAvatar: authorAvatarMeta?.hasMedia ?? false,
+            }
+          : null,
+      };
+    });
 
     return jsonResponse({
       data,

@@ -19,12 +19,14 @@ import CommandPalette from "./CommandPalette";
 import PushPermissionBanner from "./PushPermissionBanner";
 import { NAV_ICONS } from "./nav-icons";
 import {
+  abortAllPendingRequests,
   beginPushLogoutCleanup,
   clearStoredAuthAsync,
   getCurrentUser,
   getImageUrl,
   getNotifications,
   getStoredUser,
+  schedulePostLogoutCleanup,
   type AuthUser,
 } from "../lib/api";
 import { useI18n } from "../lib/app-i18n";
@@ -42,6 +44,11 @@ const ChristmasSoundButton = dynamic(
   () => import("./ChristmasSoundButton").then((m) => m.ChristmasSoundButton),
   { ssr: false },
 );
+
+const UNREAD_CACHE_TTL_MS = 60_000;
+const UNREAD_POLL_MS = 120_000;
+let sharedUnreadCache: { userId: string | null; count: number; fetchedAt: number } | null = null;
+let sharedUnreadInflight: Promise<number> | null = null;
 
 export default function AppHeader() {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -84,16 +91,57 @@ export default function AppHeader() {
     return () => window.removeEventListener("ss:identity-change", syncUser);
   }, [setLocale]);
 
-  const loadUnread = useCallback(() => {
-    getNotifications({ limit: 1 })
-      .then((res) => setUnread(res.meta.unread))
-      .catch(() => setUnread(0));
+  const pollingIntervalRef = useRef<number | null>(null);
+
+  const loadUnread = useCallback((force = false) => {
+    if (logoutStarted.current) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+
+    const uid = getStoredUser()?.id ?? null;
+    const now = Date.now();
+    if (
+      !force &&
+      sharedUnreadCache &&
+      sharedUnreadCache.userId === uid &&
+      now - sharedUnreadCache.fetchedAt < UNREAD_CACHE_TTL_MS
+    ) {
+      setUnread(sharedUnreadCache.count);
+      return;
+    }
+
+    if (!sharedUnreadInflight) {
+      sharedUnreadInflight = getNotifications({ limit: 1 })
+        .then((res) => {
+          const count = res.meta.unread;
+          sharedUnreadCache = { userId: uid, count, fetchedAt: Date.now() };
+          return count;
+        })
+        .catch(() => sharedUnreadCache?.count ?? 0)
+        .finally(() => {
+          sharedUnreadInflight = null;
+        });
+    }
+
+    void sharedUnreadInflight.then((count) => {
+      if (!logoutStarted.current) setUnread(count);
+    });
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     loadUnread();
-    const interval = window.setInterval(loadUnread, 60_000);
-    return () => window.clearInterval(interval);
+    const interval = window.setInterval(() => loadUnread(false), UNREAD_POLL_MS);
+    pollingIntervalRef.current = interval;
+    const onVisible = () => {
+      if (document.visibilityState === "visible") loadUnread(false);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(interval);
+      if (pollingIntervalRef.current === interval) pollingIntervalRef.current = null;
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [loadUnread]);
 
   useEffect(() => {
@@ -158,21 +206,44 @@ export default function AppHeader() {
     setMenuOpen(false);
     const signingOutUserId = getStoredUser()?.id ?? user?.id ?? null;
 
-    // Synchronously remove local token ownership and start the authenticated
-    // keepalive unregister request before the document navigates away.
+    // 1. Immediately abort every pending API request and stop header polling so
+    //    no stale request blocks the browser connection pool during logout.
+    if (pollingIntervalRef.current !== null) {
+      window.clearInterval(pollingIntervalRef.current);
+      pollingIntervalRef.current = null;
+    }
+    sharedUnreadCache = null;
+    abortAllPendingRequests();
+
+    // 2. Fire keepalive push token unregister before clearing browser identity.
     beginPushLogoutCleanup(signingOutUserId);
-    // Start Firebase token and subscription cleanup without waiting for its SDK.
-    void import("@/src/lib/firebase/messaging")
-      .then(({ disablePushNotifications }) => disablePushNotifications(signingOutUserId))
-      .catch(() => undefined);
-    // Clear the browser identity synchronously and start cache cleanup before
-    // leaving. Neither IndexedDB nor push cleanup delays the server cookie clear.
-    void clearStoredAuthAsync().catch(() => undefined);
-    void import("../lib/christmas-audio")
-      .then(({ getChristmasAudio }) => getChristmasAudio().stop())
-      .catch(() => undefined);
-    // Server route clears the httpOnly session + refresh cookies, then redirects
-    // to the public landing page. This avoids a stale proxy session loop.
+
+    // 3. Synchronously remove local identity & mark deferred cleanup so the
+    //    landing/login page guarantees full IDB/SW/push isolation even if
+    //    navigation finishes before async teardown completes.
+    schedulePostLogoutCleanup(signingOutUserId);
+    try {
+      localStorage.removeItem("ss_token");
+      localStorage.removeItem("ss_user");
+      localStorage.removeItem("ss_cache_tenant");
+    } catch {
+      // Storage may be blocked.
+    }
+
+    // 4. Schedule async cleanup only on pagehide (never competing with the
+    //    critical navigation path to /logout).
+    window.addEventListener(
+      "pagehide",
+      () => {
+        void import("@/src/lib/firebase/messaging")
+          .then(({ disablePushNotifications }) => disablePushNotifications(signingOutUserId))
+          .catch(() => undefined);
+        void clearStoredAuthAsync().catch(() => undefined);
+      },
+      { once: true },
+    );
+
+    // 5. Navigate immediately to the server logout route to clear httpOnly cookies.
     window.location.replace("/logout");
   };
 
@@ -340,6 +411,7 @@ export default function AppHeader() {
                 <img
                   src={getImageUrl(user.avatar)}
                   alt={user.name}
+                  decoding="async"
                   className="w-full h-full object-cover rounded-full"
                 />
               ) : (

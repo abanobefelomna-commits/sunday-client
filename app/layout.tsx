@@ -10,7 +10,6 @@ import { cookies, headers } from "next/headers";
 import "./globals.css";
 import "./components/public-site/public-site-global.css";
 import "./components/public-site/public-site.css";
-import "./styles/christmas-snowy.css";
 import BibleWidget from "./components/BibleWidget";
 import PwaRegister from "./components/PwaRegister";
 import OnlineStatusBar from "./components/OnlineStatusBar";

@@ -28,7 +28,7 @@ test('the directory lists every church class without sensitive data', () => {
     directoryRoute,
     /if \(!canReadClass\(access, row\.id\)\) \{\s*return \{\s*id: row\.id,\s*name: row\.name,\s*grade: row\.grade,\s*canEnter: false as const,\s*\};/,
   );
-  assert.match(directoryRoute, /\.\.\.row,\s*canEnter: true as const/);
+  assert.match(directoryRoute, /canEnter:\s*true as const/);
   assert.doesNotMatch(directoryRoute, /childrenCount|servantsCount|"phone"|"email"/);
   assert.doesNotMatch(directoryRoute, /readScopeClassIds\(|hasBroadClassRead\(/);
 });

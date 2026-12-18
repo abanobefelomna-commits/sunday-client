@@ -83,7 +83,7 @@ test('service worker does not cache authenticated documents or development chunk
   assert.match(worker, /url\.searchParams\.has\("_rsc"\)/);
   assert.match(worker, /url\.pathname\.startsWith\("\/_next\/static\/"\)/);
   assert.match(worker, /if \(IS_PRODUCTION\)/);
-  assert.match(worker, /key !== SHELL_CACHE && key !== ASSETS_CACHE/);
+  assert.match(worker, /key !== SHELL_CACHE &&[\s\S]*?key !== ASSETS_CACHE/);
   assert.match(worker, /STALE_DEPLOYMENT_ASSET/);
   assert.doesNotMatch(worker, /const PAGES_CACHE/);
   assert.match(layout, /buildId=\{pwaBuildId\}/);

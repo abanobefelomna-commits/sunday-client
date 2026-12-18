@@ -26,6 +26,8 @@ export interface NewsItem {
   title: string | null;
   content: string;
   image: string | null;
+  hasImage?: boolean;
+  imageVersion?: string | null;
   isPinned: boolean;
   authorName: string | null;
   authorRole: string | null;
@@ -35,6 +37,7 @@ export interface NewsItem {
     name: string;
     role: string;
     avatar: string | null;
+    hasAvatar?: boolean;
   } | null;
   /** External video metadata only; video bytes are never stored. */
   videoUrl?: string | null;
@@ -71,6 +74,8 @@ export interface AuthUser {
   classIds?: string[];
   ledClassIds?: string[];
   avatar?: string | null;
+  hasAvatar?: boolean;
+  avatarVersion?: string | null;
   permissions?: string[];
   /** Active services this account may switch between (multi-service churches). */
   services?: Array<{
@@ -197,6 +202,8 @@ export interface ClassItem {
   academicYear: string;
   description?: string | null;
   image?: string | null;
+  hasImage?: boolean;
+  imageVersion?: string | null;
   isActive?: boolean;
   sortOrder?: number;
   leadServantId?: string | null;
@@ -237,6 +244,8 @@ export interface ChildItem {
   phone?: string;
   notes?: string | null;
   avatar?: string | null;
+  hasAvatar?: boolean;
+  avatarVersion?: string | null;
   classId?: string | null;
   class?: {
     id: string;
@@ -256,6 +265,8 @@ export interface ServantItem {
   email?: string | null;
   role: string;
   avatar?: string | null;
+  hasAvatar?: boolean;
+  avatarVersion?: string | null;
   classes?: ClassItem[];
   generalService?: boolean;
   createdAt?: string;
@@ -439,6 +450,12 @@ export async function clearStoredAuthAsync(): Promise<void> {
     import('./offline-db')
       .then(({ clearOfflineData }) => clearOfflineData())
       .catch(() => undefined),
+    import('./offline-crypto')
+      .then(({ clearOfflineEncryptionKeys }) => clearOfflineEncryptionKeys())
+      .catch(() => undefined),
+    import('./offline-outbox')
+      .then(({ clearOutbox }) => clearOutbox())
+      .catch(() => undefined),
     import('./data-cache')
       .then(({ clearDataCache }) => clearDataCache())
       .catch(() => undefined),
@@ -483,18 +500,79 @@ function isPublicPage(): boolean {
 }
 
 /**
+ * Registry of active fetch AbortControllers so logout and page unload can
+ * immediately free browser connections and prevent stale responses.
+ */
+const activeRequestControllers = new Set<AbortController>();
+const DEFAULT_READ_TIMEOUT_MS = 20_000;
+const DEFAULT_WRITE_TIMEOUT_MS = 30_000;
+
+export function abortAllPendingRequests(): void {
+  for (const controller of activeRequestControllers) {
+    try {
+      controller.abort(new DOMException('Request cancelled', 'AbortError'));
+    } catch {
+      controller.abort();
+    }
+  }
+  activeRequestControllers.clear();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('beforeunload', () => {
+    abortAllPendingRequests();
+  });
+}
+
+const PENDING_CLEANUP_KEY = 'ss_pending_cleanup';
+
+export function schedulePostLogoutCleanup(userId?: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(PENDING_CLEANUP_KEY, userId || '1');
+  } catch {
+    // Storage may be blocked.
+  }
+}
+
+export function runPendingPostLogoutCleanup(): void {
+  if (typeof window === 'undefined') return;
+  let pending: string | null = null;
+  try {
+    pending = localStorage.getItem(PENDING_CLEANUP_KEY);
+    if (!pending) return;
+    localStorage.removeItem(PENDING_CLEANUP_KEY);
+  } catch {
+    return;
+  }
+  const userId = pending === '1' ? null : pending;
+  void clearStoredAuthAsync();
+  void import('@/src/lib/firebase/messaging')
+    .then(({ disablePushNotifications }) => disablePushNotifications(userId))
+    .catch(() => undefined);
+}
+
+/**
  * Sends the browser through the server logout route so the httpOnly session
  * and refresh cookies are cleared before landing on the login screen. Without
  * this, the proxy would keep redirecting an expired session to the dashboard.
  */
 function handleExpiredSession(): void {
   if (typeof window === 'undefined' || isPublicPage()) return;
+  // Never wipe offline data or kick the user out while offline.
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return;
   if (expiredSessionRedirect) return;
   expiredSessionRedirect = true;
+  abortAllPendingRequests();
   const next = `${window.location.pathname}${window.location.search}`;
-  void clearStoredAuthAsync().finally(() => {
-    window.location.assign(`/logout?next=${encodeURIComponent(next)}`);
-  });
+  schedulePostLogoutCleanup(getStoredUser()?.id ?? null);
+  try {
+    localStorage.removeItem('ss_token');
+    localStorage.removeItem('ss_user');
+  } catch {
+    // Ignore blocked storage.
+  }
+  window.location.assign(`/logout?next=${encodeURIComponent(next)}`);
 }
 
 /** Prevents concurrent 401s from stacking multiple logout navigations. */
@@ -578,12 +656,54 @@ async function request<T>(
   const base = endpoint.startsWith('/api/auth/') ? '' : API_BASE;
   const url = `${base}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
   const endpointPath = endpoint.split('?')[0];
-  const send = () =>
-    fetch(url, {
-      ...options,
-      headers,
-      credentials: 'same-origin',
-    });
+  const method = (options.method || 'GET').toUpperCase();
+  const isRead = method === 'GET' || method === 'HEAD';
+  const timeoutMs = isRead ? DEFAULT_READ_TIMEOUT_MS : DEFAULT_WRITE_TIMEOUT_MS;
+
+  const send = async () => {
+    const controller = new AbortController();
+    let timedOut = false;
+    activeRequestControllers.add(controller);
+
+    const onExternalAbort = () => controller.abort(options.signal?.reason);
+    if (options.signal) {
+      if (options.signal.aborted) {
+        activeRequestControllers.delete(controller);
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      options.signal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+
+    const timer =
+      typeof setTimeout === 'function'
+        ? setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+          }, timeoutMs)
+        : null;
+
+    try {
+      return await fetch(url, {
+        ...options,
+        headers,
+        signal: controller.signal,
+        credentials: 'same-origin',
+      });
+    } catch (err) {
+      if (timedOut) {
+        throw new ApiError(
+          'انتهت مهلة الطلب، تحقق من اتصال الإنترنت وحاول مرة أخرى.',
+          408,
+          'REQUEST_TIMEOUT',
+        );
+      }
+      throw err;
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+      if (options.signal) options.signal.removeEventListener('abort', onExternalAbort);
+      activeRequestControllers.delete(controller);
+    }
+  };
 
   let res = await send();
 
@@ -1045,8 +1165,14 @@ export async function uploadClassImage(
   id: string,
   file: File,
 ): Promise<{ message: string; image: string }> {
+  const { compressImageFile } = await import('./image-compress');
+  const optimized = await compressImageFile(file, {
+    maxDimension: 1280,
+    quality: 0.8,
+    maxBytes: 500 * 1024,
+  });
   const formData = new FormData();
-  formData.append('image', file);
+  formData.append('image', optimized);
   return request(`/api/classes/${id}/image`, {
     method: 'PATCH',
     body: formData,
@@ -1223,8 +1349,14 @@ export async function uploadServantAvatar(
   id: string,
   file: File,
 ): Promise<{ message: string; avatar: string }> {
+  const { compressImageFile } = await import('./image-compress');
+  const optimized = await compressImageFile(file, {
+    maxDimension: 256,
+    quality: 0.8,
+    maxBytes: 150 * 1024,
+  });
   const formData = new FormData();
-  formData.append('avatar', file);
+  formData.append('avatar', optimized);
   return request(`/api/servants/${id}/avatar`, {
     method: 'PATCH',
     body: formData,

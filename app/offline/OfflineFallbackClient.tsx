@@ -51,7 +51,7 @@ export default function OfflineFallbackClient() {
         <p style={{ margin: "0 0 18px", color: "#5a6480", lineHeight: 1.9, fontSize: 15 }}>
           {t("offline.page.body")}
         </p>
-        <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap" }}>
+        <div style={{ display: "flex", gap: 10, justifyContent: "center", flexWrap: "wrap", marginBottom: 14 }}>
           <Link
             href="/attendance"
             style={{
@@ -87,6 +87,30 @@ export default function OfflineFallbackClient() {
           >
             {t("offline.bar.retry")}
           </button>
+        </div>
+        <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
+          {[
+            { href: "/dashboard", label: "الرئيسية" },
+            { href: "/children", label: "الأطفال" },
+            { href: "/classes", label: "الفصول" },
+            { href: "/servants", label: "الخدام" },
+          ].map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              style={{
+                background: "#f4f6fb",
+                color: "#334155",
+                padding: "8px 12px",
+                borderRadius: 10,
+                fontSize: 13,
+                fontWeight: 600,
+                textDecoration: "none",
+              }}
+            >
+              {item.label}
+            </Link>
+          ))}
         </div>
       </section>
     </main>

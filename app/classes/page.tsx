@@ -275,7 +275,7 @@ export default function ClassesPage() {
               return <MotionCard key={classItem.id} className="class-card" style={{ "--class-color": color } as CSSProperties}>
                 <Link href={`/classes/${classItem.id}`} className="class-cover" aria-label={t("classes.openAria", { name: classItem.name })}>
                   {classItem.image
-                    ? <img src={getImageUrl(classItem.image)} alt={t("classes.imageAlt", { name: classItem.name })} />
+                    ? <img src={getImageUrl(classItem.image)} alt={t("classes.imageAlt", { name: classItem.name })} loading="lazy" decoding="async" />
                     : <><span className="class-cover-pattern" /><span className="class-cover-icon">✦</span><span className="class-cover-label">{gradeLabel(classItem.grade)}</span></>}
                 </Link>
                 <div className="class-content">

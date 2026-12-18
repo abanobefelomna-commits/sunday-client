@@ -565,7 +565,7 @@ export default function ServantsPage() {
           ) : servantsQuery.data === undefined ? null : servants.length > 0 ? (
             servants.map((s) => {
               const color = ROLE_COLORS[s.role] || "#3b6ff5";
-              const hasAvatar = !!s.avatar;
+              const hasAvatar = Boolean(s.hasAvatar ?? s.avatar);
               const featuredRole = ["قائد فصل", "مسؤول", "أب كاهن"].includes(s.role);
               const canManageRecord = canManageServantRecordUI(currentUser, s);
 
@@ -587,10 +587,12 @@ export default function ServantsPage() {
                   onPointerLeave={cancelLongPress}
                   onPointerCancel={cancelLongPress}
                 >
-                  {hasAvatar ? (
+                  {hasAvatar && s.avatar ? (
                     <img
                       src={getImageUrl(s.avatar)}
                       alt={s.name}
+                      loading="lazy"
+                      decoding="async"
                       className="av2"
                       style={{
                         ["--c" as string]: color,

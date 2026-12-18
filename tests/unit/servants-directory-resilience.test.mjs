@@ -44,7 +44,8 @@ test('the servant directory route guards a missing services schema', () => {
   assert.match(servantsRoute, /hasServicesSchema/);
   assert.match(servantsRoute, /servantDirectoryServiceClause\(/);
   assert.match(servantsRoute, /serviceFilterIds \? await hasServicesSchema\(\) : false/);
-  assert.match(servantsRoute, /const \[servants, countRow\] = await Promise\.all/);
+  assert.match(servantsRoute, /COUNT\(\*\) OVER\(\)::int AS "totalCount"/);
+  assert.doesNotMatch(servantsRoute, /SELECT DISTINCT\s+s\."id"/);
   assert.match(servantsRoute, /const \[classRows, transferRows\].*await Promise\.all/s);
   assert.doesNotMatch(servantsRoute.slice(0, servantsRoute.indexOf('async function POSTHandler')), /await ensureDefaultClasses\(\)/);
 

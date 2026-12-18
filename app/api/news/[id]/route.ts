@@ -1,7 +1,7 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne } from '@/src/server/db';
 import { getAuthUser, getAccessContext, jsonResponse, notFound, forbidden, unauthorized, serverError, badRequest } from '@/src/server/middleware';
-import { processUploadedImage, UploadValidationError } from '@/src/server/upload';
+import { mediaDescriptorFromMeta, processUploadedImage, UploadValidationError } from '@/src/server/upload';
 import {
   NewsMediaError,
   NEWS_MAX_IMAGE_BYTES,
@@ -40,26 +40,45 @@ async function GETHandler(
     const { id } = await params;
     if (!UUID_PATTERN.test(id)) return notFound('الخبر غير موجود');
 
+    const hasVideo = await supportsNewsVideo();
     const row = await queryOne<{
       id: string;
       title: string | null;
       content: string;
-      image: string | null;
+      hasImage: boolean;
+      imageUrl: string | null;
+      imageVersion: string | null;
       isPinned: boolean;
       authorName: string | null;
       authorRole: string | null;
       authorId: string | null;
       createdAt: Date;
       updatedAt: Date;
+      videoUrl?: string | null;
+      videoProvider?: string | null;
+      videoId?: string | null;
+      videoThumbnail?: string | null;
       authorUserName: string | null;
       authorUserRole: string | null;
-      authorUserAvatar: string | null;
+      authorHasAvatar: boolean;
+      authorAvatarUrl: string | null;
+      authorAvatarVersion: string | null;
     }>(
       `SELECT
-         n.*,
+         n."id", n."title", n."content",
+         (n."image" IS NOT NULL AND n."image" <> '') AS "hasImage",
+         CASE WHEN n."image" IS NOT NULL AND n."image" <> '' AND n."image" NOT LIKE 'data:%'
+           THEN n."image" ELSE NULL END AS "imageUrl",
+         FLOOR(EXTRACT(EPOCH FROM n."updatedAt"))::bigint::text AS "imageVersion",
+         n."isPinned", n."authorName", n."authorRole", n."authorId",
+         n."createdAt", n."updatedAt",
+         ${hasVideo ? 'n."videoUrl", n."videoProvider", n."videoId", n."videoThumbnail",' : ''}
          u."name" AS "authorUserName",
          u."role" AS "authorUserRole",
-         u."avatar" AS "authorUserAvatar"
+         (u."avatar" IS NOT NULL AND u."avatar" <> '') AS "authorHasAvatar",
+         CASE WHEN u."avatar" IS NOT NULL AND u."avatar" <> '' AND u."avatar" NOT LIKE 'data:%'
+           THEN u."avatar" ELSE NULL END AS "authorAvatarUrl",
+         FLOOR(EXTRACT(EPOCH FROM u."updatedAt"))::bigint::text AS "authorAvatarVersion"
        FROM "news" n
        LEFT JOIN "users" u ON u."id" = n."authorId"
        WHERE n."id" = $1
@@ -71,14 +90,41 @@ async function GETHandler(
       return notFound('الخبر غير موجود');
     }
 
+    const imageMeta = mediaDescriptorFromMeta(
+      { hasMedia: row.hasImage, externalUrl: row.imageUrl, version: row.imageVersion },
+      `/api/news/${row.id}/image`,
+    );
+    const authorAvatarMeta = row.authorId
+      ? mediaDescriptorFromMeta(
+          { hasMedia: row.authorHasAvatar, externalUrl: row.authorAvatarUrl, version: row.authorAvatarVersion },
+          `/api/users/${row.authorId}/avatar`,
+        )
+      : null;
+
     return jsonResponse({
-      ...row,
+      id: row.id,
+      title: row.title,
+      content: row.content,
+      image: imageMeta.url,
+      hasImage: imageMeta.hasMedia,
+      imageVersion: imageMeta.version,
+      isPinned: row.isPinned,
+      videoUrl: row.videoUrl ?? null,
+      videoProvider: row.videoProvider ?? null,
+      videoId: row.videoId ?? null,
+      videoThumbnail: row.videoThumbnail ?? null,
+      authorName: row.authorName,
+      authorRole: row.authorRole,
+      authorId: row.authorId,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
       author: row.authorId
         ? {
             id: row.authorId,
             name: row.authorUserName || row.authorName,
             role: row.authorUserRole || row.authorRole,
-            avatar: row.authorUserAvatar,
+            avatar: authorAvatarMeta?.url ?? null,
+            hasAvatar: authorAvatarMeta?.hasMedia ?? false,
           }
         : null,
     });

@@ -10,6 +10,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import {
   applyChristmasMode,
@@ -22,6 +23,11 @@ import {
   type WinterSeasonPhase,
 } from "../lib/seasonal-calendar";
 
+const ChristmasSnowyStyles = dynamic(
+  () => import("./ChristmasSnowyStyles").then((m) => m.ChristmasSnowyStyles),
+  { ssr: false },
+);
+
 interface ChristmasModeContextValue {
   enabled: boolean;
   phase: WinterSeasonPhase;
@@ -29,7 +35,7 @@ interface ChristmasModeContextValue {
 }
 
 const ChristmasModeContext = createContext<ChristmasModeContextValue | null>(null);
-const STATUS_REFRESH_MS = 30_000;
+const STATUS_REFRESH_MS = 60_000;
 
 export function ChristmasModeProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -91,7 +97,10 @@ export function ChristmasModeProvider({ children }: { children: ReactNode }) {
       () => void refreshSchedule(controller.signal),
       0,
     );
-    const poll = window.setInterval(() => void refreshSchedule(), STATUS_REFRESH_MS);
+    const poll = window.setInterval(() => {
+      if (document.visibilityState === "hidden" || !navigator.onLine) return;
+      void refreshSchedule();
+    }, STATUS_REFRESH_MS);
     const onVisible = () => {
       if (document.visibilityState === "visible") void refreshSchedule();
     };
@@ -122,6 +131,7 @@ export function ChristmasModeProvider({ children }: { children: ReactNode }) {
 
   return (
     <ChristmasModeContext.Provider value={{ enabled: enabled && !excluded, phase, features }}>
+      {enabled && !excluded ? <ChristmasSnowyStyles /> : null}
       {children}
     </ChristmasModeContext.Provider>
   );

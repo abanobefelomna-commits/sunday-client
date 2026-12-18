@@ -18,6 +18,7 @@ import {
 } from '@/src/server/middleware';
 import { isUuid, requiredText } from '@/src/server/validation';
 import { escapeLikePattern } from '@/src/server/sql';
+import { mediaDescriptorFromMeta } from '@/src/server/upload';
 
 type ClassRecord = {
   id: string;
@@ -26,6 +27,8 @@ type ClassRecord = {
   description: string | null;
   academicYear: string | null;
   image: string | null;
+  hasImage?: boolean;
+  imageVersion?: string | null;
   isActive: boolean;
   sortOrder: number;
   childrenCount: number;
@@ -65,14 +68,32 @@ async function GETHandler(req: Request) {
       });
     }
 
-    const data = await query<ClassRecord>(
+    const rows = await query<{
+      id: string;
+      name: string;
+      grade: string;
+      description: string | null;
+      academicYear: string | null;
+      hasImage: boolean;
+      imageUrl: string | null;
+      imageVersion: string | null;
+      isActive: boolean;
+      sortOrder: number;
+      childrenCount: number;
+      servantsCount: number;
+      createdAt: Date;
+      updatedAt: Date;
+    }>(
       `SELECT
          c."id",
          c."name",
          c."grade",
          c."description",
          c."academicYear",
-         c."image",
+         (c."image" IS NOT NULL AND c."image" <> '') AS "hasImage",
+         CASE WHEN c."image" IS NOT NULL AND c."image" <> '' AND c."image" NOT LIKE 'data:%'
+           THEN c."image" ELSE NULL END AS "imageUrl",
+         FLOOR(EXTRACT(EPOCH FROM c."updatedAt"))::bigint::text AS "imageVersion",
          c."isActive",
          c."sortOrder",
          c."createdAt",
@@ -91,21 +112,34 @@ async function GETHandler(req: Request) {
          AND ($3::text IS NULL OR c."grade"::text = $3)
          AND ($4::boolean OR c."isActive" = true)
          AND ($7::uuid[] IS NULL OR c."id" = ANY($7::uuid[]))
-       GROUP BY
-         c."id",
-         c."name",
-         c."grade",
-         c."description",
-         c."academicYear",
-         c."image",
-         c."isActive",
-         c."sortOrder",
-         c."createdAt",
-         c."updatedAt"
+       GROUP BY c."id"
        ORDER BY c."sortOrder" ASC, c."createdAt" ASC, c."id" ASC
        LIMIT $5 OFFSET $6`,
       [tenantId, search, grade, includeInactive, limit, offset, classScope, classScope === null],
     );
+
+    const data: ClassRecord[] = rows.map((row) => {
+      const media = mediaDescriptorFromMeta(
+        { hasMedia: row.hasImage, externalUrl: row.imageUrl, version: row.imageVersion },
+        `/api/classes/${row.id}/image`,
+      );
+      return {
+        id: row.id,
+        name: row.name,
+        grade: row.grade,
+        description: row.description,
+        academicYear: row.academicYear,
+        image: media.url,
+        hasImage: media.hasMedia,
+        imageVersion: media.version,
+        isActive: row.isActive,
+        sortOrder: row.sortOrder,
+        childrenCount: row.childrenCount,
+        servantsCount: row.servantsCount,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      };
+    });
 
     const countRow = await queryOne<{ total: number }>(
       `SELECT COUNT(*)::int AS total

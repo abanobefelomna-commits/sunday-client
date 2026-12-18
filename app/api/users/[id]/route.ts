@@ -18,6 +18,7 @@ import { upsertUserMembership } from '@/src/server/platform/memberships';
 import { requireTenantContext } from '@/src/server/tenant/context';
 import { userLocaleColumnAvailable } from '@/src/server/user-locale';
 import { canViewServantContact } from '@/src/server/access';
+import { mediaDescriptorFromMeta } from '@/src/server/upload';
 
 async function GETHandler(
   req: Request,
@@ -50,25 +51,47 @@ async function GETHandler(
       phone: string;
       role: string;
       grades: string[];
-      avatar: string | null;
+      hasAvatar: boolean;
+      avatarUrl: string | null;
+      avatarVersion: string | null;
       createdAt: Date;
       updatedAt: Date;
       locale?: 'ar' | 'en' | null;
     }>(
-      `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "createdAt", "updatedAt"${hasLocale ? ', "locale"' : ''}
+      `SELECT "id", "name", "email", "phone", "role", "grades",
+              ("avatar" IS NOT NULL AND "avatar" <> '') AS "hasAvatar",
+              CASE WHEN "avatar" IS NOT NULL AND "avatar" <> '' AND "avatar" NOT LIKE 'data:%'
+                THEN "avatar" ELSE NULL END AS "avatarUrl",
+              FLOOR(EXTRACT(EPOCH FROM "updatedAt"))::bigint::text AS "avatarVersion",
+              "createdAt", "updatedAt"${hasLocale ? ', "locale"' : ''}
        FROM "users" WHERE "id" = $1 LIMIT 1`,
       [id],
     );
 
     if (!user) return notFound('المستخدم غير موجود');
 
+    const avatarMeta = mediaDescriptorFromMeta(
+      { hasMedia: user.hasAvatar, externalUrl: user.avatarUrl, version: user.avatarVersion },
+      `/api/users/${user.id}/avatar`,
+    );
+    const { hasAvatar: _h, avatarUrl: _u, avatarVersion: _v, ...restUser } = user;
+    void _h;
+    void _u;
+    void _v;
+    const responseUser = {
+      ...restUser,
+      avatar: avatarMeta.url,
+      hasAvatar: avatarMeta.hasMedia,
+      avatarVersion: avatarMeta.version,
+    };
+
     // Contact details are private to the owner, administration, and servant
     // managers. Other readers still get the public profile fields.
     if (!canViewContact) {
-      return jsonResponse({ ...user, phone: null, email: null });
+      return jsonResponse({ ...responseUser, phone: null, email: null });
     }
 
-    return jsonResponse(user);
+    return jsonResponse(responseUser);
   } catch (error) {
     console.error('Get user error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('تعذر جلب بيانات المستخدم');
@@ -191,7 +214,20 @@ async function PATCHHandler(
 
     invalidateAccessContextCache(updatedUser.id);
 
-    return jsonResponse(updatedUser);
+    const updatedAvatarMeta = mediaDescriptorFromMeta(
+      {
+        hasMedia: Boolean(updatedUser.avatar),
+        externalUrl: updatedUser.avatar && !updatedUser.avatar.startsWith('data:') ? updatedUser.avatar : null,
+        version: updatedUser.updatedAt,
+      },
+      `/api/users/${updatedUser.id}/avatar`,
+    );
+    return jsonResponse({
+      ...updatedUser,
+      avatar: updatedAvatarMeta.url,
+      hasAvatar: updatedAvatarMeta.hasMedia,
+      avatarVersion: updatedAvatarMeta.version,
+    });
   } catch (error) {
     console.error('Update profile error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('حدث خطأ أثناء تعديل البيانات');

@@ -5,69 +5,130 @@ import { hasServicesSchema } from './services';
 
 export { DEFAULT_CLASSES } from './class-defaults';
 
-export async function ensureDefaultClasses(): Promise<void> {
+export const DEFAULT_CLASSES_ENSURED_TTL_MS = 6 * 60 * 60_000;
+const ensuredDefaultClasses = new Map<string, number>();
+const ensuringDefaultClasses = new Map<string, Promise<void>>();
+
+export function invalidateDefaultClassesCache(churchId?: string): void {
+  if (!churchId) {
+    ensuredDefaultClasses.clear();
+    return;
+  }
+  ensuredDefaultClasses.delete(churchId);
+}
+
+/**
+ * Ensure default classes exist for the active church.
+ *
+ * Cached in process memory per `churchId` for 6 hours and preceded by a
+ * lightweight read-only check so normal GET requests never execute redundant
+ * UPDATE/INSERT CTE writes against PostgreSQL.
+ */
+export async function ensureDefaultClasses(options: { force?: boolean } = {}): Promise<void> {
   const { churchId } = requireTenantContext();
-  const names = DEFAULT_CLASSES.map((item) => item.name);
-  const grades = DEFAULT_CLASSES.map((item) => item.grade);
-  const sortOrders = DEFAULT_CLASSES.map((item) => item.sortOrder);
+  const now = Date.now();
+  if (!options.force) {
+    const cachedUntil = ensuredDefaultClasses.get(churchId);
+    if (cachedUntil && cachedUntil > now) return;
+  }
 
-  await query(
-    `UPDATE "classes" SET "churchId" = $1
-     WHERE "churchId" IS NULL`,
-    [churchId],
-  );
-  // A church created before the nursery grade existed has the seven old default
-  // classes at sortOrder 1..7. Shift them once, in the same statement that adds
-  // nursery, so nursery opens the list even before migration 021 is applied.
-  // The shift is skipped as soon as any nursery row exists, so it never repeats.
-  await query(
-    `WITH defaults AS (
-       SELECT * FROM unnest($2::text[], $3::text[], $4::integer[])
-         AS d(name, grade, sortOrder)
-     ),
-     missing_nursery AS (
-       SELECT NOT EXISTS (
-         SELECT 1 FROM "classes" existing
-         WHERE existing."churchId" = $1 AND existing."grade"::text = 'nursery'
-       ) AS missing
-     ),
-     shifted AS (
-       UPDATE "classes" c
-       SET "sortOrder" = c."sortOrder" + 1
-       FROM missing_nursery m
-       WHERE m.missing
-         AND c."churchId" = $1
-         AND c."deletedAt" IS NULL
-         AND c."grade"::text = ANY($5::text[])
-       RETURNING c."id"
-     )
-     INSERT INTO "classes"
-       ("id", "churchId", "name", "nameKey", "grade", "academicYear", "isActive", "sortOrder", "createdAt", "updatedAt")
-     SELECT uuid_generate_v4(), $1, defaults.name, lower(trim(defaults.name)),
-            defaults.grade, 'عام', true, defaults.sortOrder, now(), now()
-     FROM defaults
-     WHERE NOT EXISTS (
-       SELECT 1 FROM "classes" existing
-       WHERE existing."churchId" = $1 AND existing."grade"::text = defaults.grade
-     )
-     ON CONFLICT DO NOTHING`,
-    [churchId, names, grades, sortOrders, grades],
-  );
+  const inflight = ensuringDefaultClasses.get(churchId);
+  if (inflight && !options.force) return inflight;
 
-  // Migration 023 attaches every existing class to Sunday school. New default
-  // rows inserted above (and any class created without a service) are attached
-  // here too, but only when the services schema exists. Legacy tenants keep the
-  // exact previous shape.
-  if (await hasServicesSchema()) {
-    const sunday = await queryOne<{ id: string }>(
-      `SELECT "id" FROM "services" WHERE "key" = 'sunday_school' LIMIT 1`,
-    );
-    if (sunday) {
-      await query(
-        `UPDATE "classes" SET "serviceId" = $1
-         WHERE "churchId" = $2 AND "serviceId" IS NULL`,
-        [sunday.id, churchId],
+  const task = (async () => {
+    const grades = DEFAULT_CLASSES.map((item) => item.grade);
+
+    if (!options.force) {
+      // Fast read-only check: skip all writes when every default grade already
+      // exists and no row is missing its churchId.
+      const check = await queryOne<{
+        gradeCount: number;
+        hasNullChurch: boolean;
+      }>(
+        `SELECT
+           (SELECT COUNT(DISTINCT "grade"::text)::int FROM "classes"
+            WHERE "churchId" = $1 AND "grade"::text = ANY($2::text[])) AS "gradeCount",
+           EXISTS (SELECT 1 FROM "classes" WHERE "churchId" IS NULL) AS "hasNullChurch"`,
+        [churchId, grades],
       );
+      if (check && !check.hasNullChurch && check.gradeCount >= grades.length) {
+        ensuredDefaultClasses.set(churchId, Date.now() + DEFAULT_CLASSES_ENSURED_TTL_MS);
+        return;
+      }
+    }
+
+    const names = DEFAULT_CLASSES.map((item) => item.name);
+    const sortOrders = DEFAULT_CLASSES.map((item) => item.sortOrder);
+
+    await query(
+      `UPDATE "classes" SET "churchId" = $1
+       WHERE "churchId" IS NULL`,
+      [churchId],
+    );
+    // A church created before the nursery grade existed has the seven old default
+    // classes at sortOrder 1..7. Shift them once, in the same statement that adds
+    // nursery, so nursery opens the list even before migration 021 is applied.
+    // The shift is skipped as soon as any nursery row exists, so it never repeats.
+    await query(
+      `WITH defaults AS (
+         SELECT * FROM unnest($2::text[], $3::text[], $4::integer[])
+           AS d(name, grade, sortOrder)
+       ),
+       missing_nursery AS (
+         SELECT NOT EXISTS (
+           SELECT 1 FROM "classes" existing
+           WHERE existing."churchId" = $1 AND existing."grade"::text = 'nursery'
+         ) AS missing
+       ),
+       shifted AS (
+         UPDATE "classes" c
+         SET "sortOrder" = c."sortOrder" + 1
+         FROM missing_nursery m
+         WHERE m.missing
+           AND c."churchId" = $1
+           AND c."deletedAt" IS NULL
+           AND c."grade"::text = ANY($5::text[])
+         RETURNING c."id"
+       )
+       INSERT INTO "classes"
+         ("id", "churchId", "name", "nameKey", "grade", "academicYear", "isActive", "sortOrder", "createdAt", "updatedAt")
+       SELECT uuid_generate_v4(), $1, defaults.name, lower(trim(defaults.name)),
+              defaults.grade, 'عام', true, defaults.sortOrder, now(), now()
+       FROM defaults
+       WHERE NOT EXISTS (
+         SELECT 1 FROM "classes" existing
+         WHERE existing."churchId" = $1 AND existing."grade"::text = defaults.grade
+       )
+       ON CONFLICT DO NOTHING`,
+      [churchId, names, grades, sortOrders, grades],
+    );
+
+    // Migration 023 attaches every existing class to Sunday school. New default
+    // rows inserted above (and any class created without a service) are attached
+    // here too, but only when the services schema exists. Legacy tenants keep the
+    // exact previous shape.
+    if (await hasServicesSchema()) {
+      const sunday = await queryOne<{ id: string }>(
+        `SELECT "id" FROM "services" WHERE "key" = 'sunday_school' LIMIT 1`,
+      );
+      if (sunday) {
+        await query(
+          `UPDATE "classes" SET "serviceId" = $1
+           WHERE "churchId" = $2 AND "serviceId" IS NULL`,
+          [sunday.id, churchId],
+        );
+      }
+    }
+
+    ensuredDefaultClasses.set(churchId, Date.now() + DEFAULT_CLASSES_ENSURED_TTL_MS);
+  })();
+
+  ensuringDefaultClasses.set(churchId, task);
+  try {
+    await task;
+  } finally {
+    if (ensuringDefaultClasses.get(churchId) === task) {
+      ensuringDefaultClasses.delete(churchId);
     }
   }
 }
@@ -149,7 +210,8 @@ export async function restoreDefaultClasses(): Promise<void> {
       code: 'CLASS_DEFAULTS_CONFLICT',
     });
   }
-  await ensureDefaultClasses();
+  invalidateDefaultClassesCache(churchId);
+  await ensureDefaultClasses({ force: true });
   await query(
     `UPDATE "classes" AS c
      SET "name" = defaults.name,

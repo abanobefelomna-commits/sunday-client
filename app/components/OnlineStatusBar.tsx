@@ -47,6 +47,21 @@ export default function OnlineStatusBar() {
 
   useEffect(() => {
     attachNetworkListener();
+    void import("../lib/offline-prefetch")
+      .then(({ scheduleBackgroundPrefetch, touchAndCheckInactivityPurge }) =>
+        touchAndCheckInactivityPurge().then(() => scheduleBackgroundPrefetch()),
+      )
+      .catch(() => undefined);
+
+    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
+      const onSwMessage = (event: MessageEvent) => {
+        if (event.data?.type === "FLUSH_OUTBOX") {
+          void syncNow({ includeFailed: true });
+        }
+      };
+      navigator.serviceWorker.addEventListener("message", onSwMessage);
+      return () => navigator.serviceWorker.removeEventListener("message", onSwMessage);
+    }
   }, []);
 
   useEffect(() => {

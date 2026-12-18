@@ -32,6 +32,7 @@ import {
 import { isUuid } from '@/src/server/validation';
 import { canManagePrivilegedServants, canViewServantContact } from '@/src/server/access';
 import { hasServicesSchema } from '@/src/server/services';
+import { mediaDescriptorFromMeta } from '@/src/server/upload';
 function serviceSelectionMessage(error: ServiceSelectionError): { status: 400 | 403; message: string } {
   switch (error) {
     case 'leader_scope':
@@ -97,50 +98,48 @@ async function GETHandler(req: Request) {
 
     // Every registered member of the church can browse the servant directory.
     // Contact details are removed below unless the account may view them.
-    const [servants, countRow] = await Promise.all([
-      query<{
+    // Never fetch base64 avatar blobs inside list queries; use EXISTS instead
+    // of deduplicating wide rows and use a window count to avoid a second round trip.
+    const servants = await query<{
       id: string;
       name: string;
       phone: string;
       email: string | null;
       role: string;
-      avatar: string | null;
+      hasAvatar: boolean;
+      avatarUrl: string | null;
+      avatarVersion: string | null;
       createdAt: Date;
       updatedAt: Date;
+      totalCount: number;
     }>(
-      `SELECT DISTINCT
+      `SELECT
          s."id",
          s."name",
          ${contactColumns},
          s."role",
-         s."avatar",
+         (s."avatar" IS NOT NULL AND s."avatar" <> '') AS "hasAvatar",
+         CASE WHEN s."avatar" IS NOT NULL AND s."avatar" <> '' AND s."avatar" NOT LIKE 'data:%'
+           THEN s."avatar" ELSE NULL END AS "avatarUrl",
+         FLOOR(EXTRACT(EPOCH FROM s."updatedAt"))::bigint::text AS "avatarVersion",
          s."createdAt",
-         s."updatedAt"
+         s."updatedAt",
+         COUNT(*) OVER()::int AS "totalCount"
        FROM "servants" s
-       LEFT JOIN "servants_classes" sc ON sc."servantsId" = s."id"
        WHERE ($1::text IS NULL OR s."name" ILIKE '%' || $1 || '%' ESCAPE '\\')
          AND ($2::text IS NULL OR s."role"::text = $2)
          AND ($3::text IS NULL OR s."phone" ILIKE '%' || $3 || '%' ESCAPE '\\')
-         AND ($4::uuid IS NULL OR sc."classesId" = $4)
+         AND ($4::uuid IS NULL OR EXISTS (
+           SELECT 1 FROM "servants_classes" sc
+           WHERE sc."servantsId" = s."id" AND sc."classesId" = $4
+         ))
          ${serviceFilterClause}
-       ORDER BY s."createdAt" DESC
+       ORDER BY s."createdAt" DESC, s."id" DESC
        LIMIT $6 OFFSET $7`,
       [search, role, phone, classId, serviceFilterIds, limit, offset],
-    ),
-    queryOne<{ total: number }>(
-      `SELECT COUNT(DISTINCT s."id")::int AS total
-       FROM "servants" s
-       LEFT JOIN "servants_classes" sc ON sc."servantsId" = s."id"
-       WHERE ($1::text IS NULL OR s."name" ILIKE '%' || $1 || '%' ESCAPE '\\')
-         AND ($2::text IS NULL OR s."role"::text = $2)
-         AND ($3::text IS NULL OR s."phone" ILIKE '%' || $3 || '%' ESCAPE '\\')
-         AND ($4::uuid IS NULL OR sc."classesId" = $4)
-         ${serviceFilterClause}`,
-      [search, role, phone, classId, serviceFilterIds],
-    ),
-    ]);
+    );
 
-    const total = countRow?.total || 0;
+    const total = servants[0]?.totalCount ?? 0;
 
     // Attach classes to each servant
     const servantIds = servants.map((s) => s.id);
@@ -230,9 +229,20 @@ async function GETHandler(req: Request) {
 
     const data = servants.map((s) => {
       const servantClasses = classesMap[s.id] || [];
-      const { phone, email, ...rest } = s;
+      const media = mediaDescriptorFromMeta(
+        { hasMedia: s.hasAvatar, externalUrl: s.avatarUrl, version: s.avatarVersion },
+        `/api/servants/${s.id}/avatar`,
+      );
+      const { phone, email, hasAvatar: _has, avatarUrl: _url, avatarVersion: _ver, totalCount: _tc, ...rest } = s;
+      void _has;
+      void _url;
+      void _ver;
+      void _tc;
       return {
         ...rest,
+        avatar: media.url,
+        hasAvatar: media.hasMedia,
+        avatarVersion: media.version,
         ...(canViewContact ? { phone, email } : {}),
         classes: servantClasses,
         generalService: servantClasses.some((c) => isGeneralServiceGrade(c.grade)),

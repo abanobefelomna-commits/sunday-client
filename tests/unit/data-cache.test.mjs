@@ -216,10 +216,10 @@ test("the service worker keeps push listeners while bypassing API/auth caches", 
   assert.match(swSrc, /request\.headers\.has\("RSC"\)/);
   assert.doesNotMatch(swSrc, /const PAGES_CACHE/);
 
-  // Regression: offlineResponse must be cloned before cache.put() consumes its body.
-  const cloneIdx = swSrc.indexOf("offlineResponse.clone().text()");
-  const putIdx = swSrc.indexOf("cache.put(OFFLINE_URL, offlineResponse)");
-  assert.ok(cloneIdx !== -1 && putIdx !== -1 && cloneIdx < putIdx, "offlineResponse must clone before cache.put");
+  // Regression: shell response must be cloned before cache.put() consumes its body.
+  const cloneIdx = swSrc.indexOf("response.clone().text()");
+  const putIdx = swSrc.indexOf("cache.put(targetUrl, response)");
+  assert.ok(cloneIdx !== -1 && putIdx !== -1 && cloneIdx < putIdx, "shell response must clone before cache.put");
 
   // Regression: /sw.js headers must follow /:path* so no-cache is not overwritten.
   const nextConfig = readFileSync(resolve(process.cwd(), "next.config.ts"), "utf8");

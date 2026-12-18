@@ -15,6 +15,7 @@ import {
 } from '@/src/server/middleware';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { isUuid, isIsoDate, oneOf, optionalText } from '@/src/server/validation';
+import { toMediaDescriptor } from '@/src/server/upload';
 
 const GENDERS = ['male', 'female'] as const;
 
@@ -71,6 +72,7 @@ async function GETHandler(
     if (serviceDenied) return serviceDenied;
     if (!canReadClass(access, row.classId)) return forbidden();
 
+    const avatarMeta = toMediaDescriptor(row.avatar, `/api/children/${row.id}/avatar`, row.updatedAt);
     return jsonResponse({
       id: row.id,
       name: row.name,
@@ -81,7 +83,9 @@ async function GETHandler(
       address: row.address,
       notes: row.notes,
       phone: row.phone,
-      avatar: row.avatar,
+      avatar: avatarMeta.url,
+      hasAvatar: avatarMeta.hasMedia,
+      avatarVersion: avatarMeta.version,
       classId: row.classId,
       assignedServantId: row.assignedServantId,
       assignedServant: row.assignedServantId

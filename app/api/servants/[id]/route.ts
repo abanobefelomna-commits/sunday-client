@@ -29,6 +29,7 @@ import {
 import { revokeAllUserRefreshTokens } from '@/src/server/auth';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { isUuid } from '@/src/server/validation';
+import { mediaDescriptorFromMeta } from '@/src/server/upload';
 import { canManagePrivilegedServants, canViewServantContact } from '@/src/server/access';
 import { servantBelongsToServices } from '@/src/server/services';
 import type { AccessContext } from '@/src/server/middleware';
@@ -410,17 +411,34 @@ async function GETHandler(
       phone: string;
       email: string | null;
       role: string;
-      avatar: string | null;
+      hasAvatar: boolean;
+      avatarUrl: string | null;
+      avatarVersion: string | null;
       createdAt: Date;
       updatedAt: Date;
-    }>(`SELECT "id", "name", "phone", "email", "role", "avatar", "createdAt", "updatedAt"
+    }>(`SELECT "id", "name", "phone", "email", "role",
+               ("avatar" IS NOT NULL AND "avatar" <> '') AS "hasAvatar",
+               CASE WHEN "avatar" IS NOT NULL AND "avatar" <> '' AND "avatar" NOT LIKE 'data:%'
+                 THEN "avatar" ELSE NULL END AS "avatarUrl",
+               FLOOR(EXTRACT(EPOCH FROM "updatedAt"))::bigint::text AS "avatarVersion",
+               "createdAt", "updatedAt"
         FROM "servants" WHERE "id" = $1 LIMIT 1`, [id]);
     if (!servant) return notFound('الخادم غير موجود');
 
-    const { phone, email, ...rest } = servant;
+    const media = mediaDescriptorFromMeta(
+      { hasMedia: servant.hasAvatar, externalUrl: servant.avatarUrl, version: servant.avatarVersion },
+      `/api/servants/${servant.id}/avatar`,
+    );
+    const { phone, email, hasAvatar: _h, avatarUrl: _u, avatarVersion: _v, ...rest } = servant;
+    void _h;
+    void _u;
+    void _v;
 
     return jsonResponse({
       ...rest,
+      avatar: media.url,
+      hasAvatar: media.hasMedia,
+      avatarVersion: media.version,
       ...(canViewContact ? { phone, email } : {}),
       classes,
       generalService: classes.some((c) => isGeneralServiceGrade(c.grade)),

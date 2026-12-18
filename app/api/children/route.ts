@@ -15,6 +15,7 @@ import {
 } from '@/src/server/middleware';
 import { isUuid, isIsoDate, oneOf, optionalText } from '@/src/server/validation';
 import { escapeLikePattern } from '@/src/server/sql';
+import { mediaDescriptorFromMeta } from '@/src/server/upload';
 
 const GENDERS = ['male', 'female'] as const;
 
@@ -62,7 +63,9 @@ async function GETHandler(req: Request) {
       address: string | null;
       notes: string | null;
       phone: string | null;
-      avatar: string | null;
+      hasAvatar: boolean;
+      avatarUrl: string | null;
+      avatarVersion: string | null;
       classId: string | null;
       className: string | null;
       classGrade: string | null;
@@ -70,6 +73,7 @@ async function GETHandler(req: Request) {
       assignedServantName: string | null;
       createdAt: Date;
       updatedAt: Date;
+      totalCount: number;
     }>(
       `SELECT
          c."id",
@@ -81,14 +85,18 @@ async function GETHandler(req: Request) {
          c."address",
          c."notes",
          c."phone",
-         c."avatar",
+         (c."avatar" IS NOT NULL AND c."avatar" <> '') AS "hasAvatar",
+         CASE WHEN c."avatar" IS NOT NULL AND c."avatar" <> '' AND c."avatar" NOT LIKE 'data:%'
+           THEN c."avatar" ELSE NULL END AS "avatarUrl",
+         FLOOR(EXTRACT(EPOCH FROM c."updatedAt"))::bigint::text AS "avatarVersion",
          c."classId",
          c."assignedServantId",
          c."createdAt",
          c."updatedAt",
          cls."name" AS "className",
          cls."grade" AS "classGrade",
-         asg."name" AS "assignedServantName"
+         asg."name" AS "assignedServantName",
+         COUNT(*) OVER()::int AS "totalCount"
        FROM "children" c
        LEFT JOIN "classes" cls ON cls."id" = c."classId"
        LEFT JOIN "servants" asg ON asg."id" = c."assignedServantId"
@@ -102,56 +110,47 @@ async function GETHandler(req: Request) {
          AND ($5::int IS NULL OR EXTRACT(YEAR FROM AGE(CURRENT_DATE, c."birthDate")) >= $5)
          AND ($6::int IS NULL OR EXTRACT(YEAR FROM AGE(CURRENT_DATE, c."birthDate")) <= $6)
          AND ($7::uuid[] IS NULL OR c."classId" = ANY($7::uuid[]))
-       ORDER BY c."createdAt" DESC
+       ORDER BY c."createdAt" DESC, c."id" DESC
        LIMIT $8 OFFSET $9`,
       [search, gender, classId, grade, minAge, maxAge, queryScopeIds, limit, offset],
     );
 
-    const countRow = await queryOne<{ total: number }>(
-      `SELECT COUNT(*)::int AS total
-       FROM "children" c
-       LEFT JOIN "classes" cls ON cls."id" = c."classId"
-       WHERE c."deletedAt" IS NULL
-         AND ($1::text IS NULL OR c."name" ILIKE '%' || $1 || '%' ESCAPE '\\'
-              OR c."parentPhone" ILIKE '%' || $1 || '%' ESCAPE '\\'
-              OR c."phone" ILIKE '%' || $1 || '%' ESCAPE '\\')
-         AND ($2::text IS NULL OR c."gender"::text = $2)
-         AND ($3::uuid IS NULL OR c."classId" = $3)
-         AND ($4::text IS NULL OR cls."grade"::text = $4)
-         AND ($5::int IS NULL OR EXTRACT(YEAR FROM AGE(CURRENT_DATE, c."birthDate")) >= $5)
-         AND ($6::int IS NULL OR EXTRACT(YEAR FROM AGE(CURRENT_DATE, c."birthDate")) <= $6)
-         AND ($7::uuid[] IS NULL OR c."classId" = ANY($7::uuid[]))`,
-      [search, gender, classId, grade, minAge, maxAge, queryScopeIds],
-    );
+    const total = rows[0]?.totalCount ?? 0;
 
-    const total = countRow?.total || 0;
-
-    const data = rows.map((r) => ({
-      id: r.id,
-      name: r.name,
-      birthDate: r.birthDate,
-      gender: r.gender,
-      parentPhone: r.parentPhone,
-      parentName: r.parentName,
-      address: r.address,
-      notes: r.notes,
-      phone: r.phone,
-      avatar: r.avatar,
-      classId: r.classId,
-      assignedServantId: r.assignedServantId,
-      assignedServant: r.assignedServantId
-        ? { id: r.assignedServantId, name: r.assignedServantName }
-        : null,
-      class: r.classId
-        ? {
-            id: r.classId,
-            name: r.className,
-            grade: r.classGrade,
-          }
-        : null,
-      createdAt: r.createdAt,
-      updatedAt: r.updatedAt,
-    }));
+    const data = rows.map((r) => {
+      const media = mediaDescriptorFromMeta(
+        { hasMedia: r.hasAvatar, externalUrl: r.avatarUrl, version: r.avatarVersion },
+        `/api/children/${r.id}/avatar`,
+      );
+      return {
+        id: r.id,
+        name: r.name,
+        birthDate: r.birthDate,
+        gender: r.gender,
+        parentPhone: r.parentPhone,
+        parentName: r.parentName,
+        address: r.address,
+        notes: r.notes,
+        phone: r.phone,
+        avatar: media.url,
+        hasAvatar: media.hasMedia,
+        avatarVersion: media.version,
+        classId: r.classId,
+        assignedServantId: r.assignedServantId,
+        assignedServant: r.assignedServantId
+          ? { id: r.assignedServantId, name: r.assignedServantName }
+          : null,
+        class: r.classId
+          ? {
+              id: r.classId,
+              name: r.className,
+              grade: r.classGrade,
+            }
+          : null,
+        createdAt: r.createdAt,
+        updatedAt: r.updatedAt,
+      };
+    });
 
     return jsonResponse({
       data,

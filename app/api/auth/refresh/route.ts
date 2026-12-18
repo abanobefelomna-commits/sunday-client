@@ -17,6 +17,7 @@ import { requireTenantContext } from '@/src/server/tenant/context';
 import { getRequestIp, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
 import { rateLimitDurable } from '@/src/server/rate-limit';
 import { emailVerificationAllowsSignIn } from '@/src/server/email-verification';
+import { toMediaDescriptor } from '@/src/server/upload';
 
 async function POSTHandler(req: Request) {
   const originError = requireSameOrigin(req);
@@ -64,7 +65,9 @@ async function POSTHandler(req: Request) {
       return unauthorized('الجلسة غير صالحة');
     }
 
-    const { isActive: _active, ...safeUser } = user;
+    const { isActive: _active, avatar: rawAvatar, ...safeUser } = user;
+    void _active;
+    const avatarMeta = toMediaDescriptor(rawAvatar, `/api/users/${user.id}/avatar`);
 
     const payload = {
       sub: user.id,
@@ -81,6 +84,9 @@ async function POSTHandler(req: Request) {
     const res = NextResponse.json({
       user: {
         ...safeUser,
+        avatar: avatarMeta.url,
+        hasAvatar: avatarMeta.hasMedia,
+        avatarVersion: avatarMeta.version,
         servantRole: access.servantRole,
         servantId: access.servantId,
         classIds: access.classIds,

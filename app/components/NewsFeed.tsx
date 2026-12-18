@@ -509,6 +509,7 @@ export function NewsFeed({
                         src={getImageUrl(authorAvatar)}
                         alt={authorName}
                         loading="lazy"
+                        decoding="async"
                         className="w-10 h-10 rounded-full object-cover border border-slate-200 dark:border-slate-700"
                       />
                     ) : (

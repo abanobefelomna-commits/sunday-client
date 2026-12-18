@@ -1,7 +1,247 @@
+import { createHash } from 'node:crypto';
+
 export interface UploadResult {
   url: string;
   filename: string;
   size: number;
+  bytes: number;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp';
+}
+
+export type ImageCompressionPreset = 'avatar' | 'cover' | 'none';
+
+export const AVATAR_MAX_DIMENSION = 256;
+export const AVATAR_MAX_STORED_BYTES = 150 * 1024;
+export const COVER_MAX_DIMENSION = 1280;
+export const COVER_MAX_STORED_BYTES = 500 * 1024;
+
+/**
+ * Resolve the compression preset for an upload folder. Avatars are aggressively
+ * downscaled so profile/list thumbnails stay tiny even if stored in PostgreSQL.
+ */
+function presetForFolder(folder: string): ImageCompressionPreset {
+  const normalized = folder.trim().toLowerCase();
+  if (normalized === 'avatars' || normalized === 'avatar') return 'avatar';
+  if (normalized === 'news' || normalized === 'classes') return 'cover';
+  return 'none';
+}
+
+interface SharpPipeline {
+  rotate: () => SharpPipeline;
+  resize: (width: number, height: number, options: Record<string, unknown>) => SharpPipeline;
+  webp: (options: Record<string, unknown>) => SharpPipeline;
+  toBuffer: () => Promise<Buffer>;
+}
+type SharpFactory = (input: Buffer) => SharpPipeline;
+
+let cachedSharpFactory: SharpFactory | null | undefined;
+async function loadSharp(): Promise<SharpFactory | null> {
+  if (cachedSharpFactory !== undefined) return cachedSharpFactory;
+  try {
+    const mod = await import('sharp');
+    const candidate = (mod.default ?? mod) as unknown;
+    cachedSharpFactory = typeof candidate === 'function' ? (candidate as SharpFactory) : null;
+  } catch {
+    cachedSharpFactory = null;
+  }
+  return cachedSharpFactory;
+}
+
+/**
+ * Compress an image buffer server-side when `sharp` is available. Falls back
+ * cleanly to the validated input bytes if `sharp` is absent or cannot decode
+ * the buffer (e.g., synthetic test fixtures).
+ */
+export async function compressImageBuffer(
+  buffer: Buffer,
+  mime: 'image/jpeg' | 'image/png' | 'image/webp',
+  preset: ImageCompressionPreset,
+): Promise<{ buffer: Buffer; mime: 'image/jpeg' | 'image/png' | 'image/webp' }> {
+  if (preset === 'none') return { buffer, mime };
+  const sharp = await loadSharp();
+  if (!sharp) return { buffer, mime };
+
+  const maxDim = preset === 'avatar' ? AVATAR_MAX_DIMENSION : COVER_MAX_DIMENSION;
+  const maxBytes = preset === 'avatar' ? AVATAR_MAX_STORED_BYTES : COVER_MAX_STORED_BYTES;
+  const qualities = preset === 'avatar' ? [80, 68, 55, 42] : [80, 68, 56];
+
+  try {
+    let best: Buffer | null = null;
+    for (const quality of qualities) {
+      const candidate = await sharp(buffer)
+        .rotate()
+        .resize(maxDim, maxDim, { fit: 'inside', withoutEnlargement: true })
+        .webp({ quality, effort: 4 })
+        .toBuffer();
+      if (!best || candidate.length < best.length) best = candidate;
+      if (candidate.length <= maxBytes) {
+        return { buffer: candidate, mime: 'image/webp' };
+      }
+    }
+    if (best && (best.length < buffer.length || mime !== 'image/webp')) {
+      return { buffer: best, mime: 'image/webp' };
+    }
+  } catch {
+    // Keep the validated raw bytes if decoding/resizing fails.
+  }
+  return { buffer, mime };
+}
+
+export interface ParsedDataUrlImage {
+  mime: 'image/jpeg' | 'image/png' | 'image/webp';
+  buffer: Buffer;
+}
+
+const DATA_URL_IMAGE_PATTERN = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i;
+
+/**
+ * Decode a stored `data:image/...;base64,...` URL into raw bytes with MIME
+ * verification against leading magic bytes. Returns null for empty, invalid,
+ * or non-data URLs.
+ */
+export function parseDataUrlImage(raw: string | null | undefined): ParsedDataUrlImage | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('data:')) return null;
+  const match = DATA_URL_IMAGE_PATTERN.exec(trimmed);
+  if (!match) return null;
+  const buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+  if (buffer.length === 0) return null;
+  const sniffed = sniffImageMime(buffer);
+  if (!sniffed) return null;
+  return { mime: sniffed, buffer };
+}
+
+/** Stable short cache-busting version token derived from a row's updatedAt timestamp. */
+export function mediaVersion(updatedAt: Date | string | number | null | undefined): string {
+  if (updatedAt instanceof Date) {
+    const ms = updatedAt.getTime();
+    return Number.isFinite(ms) ? String(Math.floor(ms / 1000)) : '1';
+  }
+  if (typeof updatedAt === 'number' && Number.isFinite(updatedAt)) {
+    return String(Math.floor(updatedAt > 1e12 ? updatedAt / 1000 : updatedAt));
+  }
+  if (typeof updatedAt === 'string' && updatedAt.trim()) {
+    const trimmed = updatedAt.trim();
+    if (/^\d+$/.test(trimmed)) return trimmed;
+    const ms = Date.parse(trimmed);
+    if (Number.isFinite(ms)) return String(Math.floor(ms / 1000));
+  }
+  return '1';
+}
+
+export interface MediaDescriptor {
+  url: string | null;
+  hasMedia: boolean;
+  version: string | null;
+}
+
+/**
+ * Convert a DB media field (which may hold a huge `data:image/...;base64,...`
+ * string or an external/relative URL) into a compact list-safe descriptor.
+ * Base64 data URLs are never returned inside JSON list payloads.
+ */
+export function toMediaDescriptor(
+  raw: string | null | undefined,
+  endpointPath: string,
+  updatedAt?: Date | string | number | null,
+): MediaDescriptor {
+  if (!raw || typeof raw !== 'string' || !raw.trim()) {
+    return { url: null, hasMedia: false, version: null };
+  }
+  const trimmed = raw.trim();
+  const version = mediaVersion(updatedAt);
+  if (trimmed.startsWith('data:')) {
+    return {
+      url: `${endpointPath}?v=${encodeURIComponent(version)}`,
+      hasMedia: true,
+      version,
+    };
+  }
+  return {
+    url: trimmed,
+    hasMedia: true,
+    version,
+  };
+}
+
+/**
+ * Build a versioned media URL from lightweight SQL metadata columns so list
+ * queries never fetch the base64 blob from PostgreSQL at all.
+ */
+export function mediaDescriptorFromMeta(
+  input: {
+    hasMedia: boolean | null | undefined;
+    externalUrl?: string | null;
+    version?: string | number | Date | null;
+  },
+  endpointPath: string,
+): MediaDescriptor {
+  const hasMedia = Boolean(input.hasMedia || (input.externalUrl && input.externalUrl.trim()));
+  if (!hasMedia) {
+    return { url: null, hasMedia: false, version: null };
+  }
+  const version = input.version ? mediaVersion(input.version) : '1';
+  if (input.externalUrl && input.externalUrl.trim() && !input.externalUrl.trim().startsWith('data:')) {
+    return { url: input.externalUrl.trim(), hasMedia: true, version };
+  }
+  return {
+    url: `${endpointPath}?v=${encodeURIComponent(version)}`,
+    hasMedia: true,
+    version,
+  };
+}
+
+/**
+ * Return a binary image response with private HTTP caching, ETag, and 304
+ * support for a stored data-URL image (or a safe redirect for legacy URLs).
+ */
+export function serveBinaryImage(
+  req: Request,
+  raw: string | null | undefined,
+  versionHint?: string | null,
+): Response | null {
+  if (!raw || typeof raw !== 'string' || !raw.trim()) return null;
+  const trimmed = raw.trim();
+
+  if (!trimmed.startsWith('data:')) {
+    if (trimmed.startsWith('https://') || trimmed.startsWith('http://') || (trimmed.startsWith('/') && !trimmed.startsWith('//'))) {
+      return Response.redirect(new URL(trimmed, req.url), 302);
+    }
+    return null;
+  }
+
+  const parsed = parseDataUrlImage(trimmed);
+  if (!parsed) return null;
+
+  const digest = createHash('sha256').update(parsed.buffer).digest('hex').slice(0, 20);
+  const etag = `"img-${digest}"`;
+  const ifNoneMatch = req.headers.get('if-none-match');
+  const hasVersionParam = new URL(req.url).searchParams.has('v');
+  const cacheControl = hasVersionParam
+    ? 'private, max-age=86400, immutable'
+    : 'private, max-age=3600, must-revalidate';
+
+  const headers: Record<string, string> = {
+    'Content-Type': parsed.mime,
+    'Cache-Control': cacheControl,
+    ETag: etag,
+    'X-Content-Type-Options': 'nosniff',
+    'Cross-Origin-Resource-Policy': 'same-origin',
+    ...(versionHint ? { 'X-Media-Version': versionHint } : {}),
+  };
+
+  if (ifNoneMatch && ifNoneMatch.split(',').map((t) => t.trim()).includes(etag)) {
+    return new Response(null, { status: 304, headers });
+  }
+
+  return new Response(new Uint8Array(parsed.buffer), {
+    status: 200,
+    headers: {
+      ...headers,
+      'Content-Length': String(parsed.buffer.length),
+    },
+  });
 }
 
 /**
@@ -57,17 +297,20 @@ export async function processUploadedImage(
   }
 
   const arrayBuffer = await file.arrayBuffer();
-  const buffer = Buffer.from(arrayBuffer);
-  const mime = sniffImageMime(buffer);
-  if (!mime) {
+  const rawBuffer = Buffer.from(arrayBuffer);
+  const rawMime = sniffImageMime(rawBuffer);
+  if (!rawMime) {
     throw new UploadValidationError('الملف ليس صورة صالحة (JPG أو PNG أو WEBP)');
   }
-  const dataUrl = `data:${mime};base64,${buffer.toString('base64')}`;
+  const compressed = await compressImageBuffer(rawBuffer, rawMime, presetForFolder(folder));
+  const dataUrl = `data:${compressed.mime};base64,${compressed.buffer.toString('base64')}`;
 
   return {
     url: dataUrl,
     filename: file.name,
     size: file.size,
+    bytes: compressed.buffer.length,
+    mimeType: compressed.mime,
   };
 }
 /** Vercel caps a serverless request body at ~4.5 MB, so the library uses 4 MB. */

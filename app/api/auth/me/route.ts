@@ -3,6 +3,7 @@ import { requireTenantContext } from '@/src/server/tenant/context';
 import { queryOne } from '@/src/server/db';
 import { getAccessContext, getAuthUser, jsonResponse, unauthorized } from '@/src/server/middleware';
 import { userLocaleColumnAvailable } from '@/src/server/user-locale';
+import { mediaDescriptorFromMeta } from '@/src/server/upload';
 
 async function GETHandler(req: Request) {
   const auth = await getAuthUser(req);
@@ -10,7 +11,10 @@ async function GETHandler(req: Request) {
     return unauthorized('لازم تسجّل الدخول الأول');
   }
 
-  const hasLocale = await userLocaleColumnAvailable();
+  const [hasLocale, access] = await Promise.all([
+    userLocaleColumnAvailable(),
+    getAccessContext(auth),
+  ]);
   const user = await queryOne<{
     id: string;
     name: string;
@@ -18,12 +22,19 @@ async function GETHandler(req: Request) {
     phone: string;
     role: string;
     grades: string[];
-    avatar: string | null;
+    hasAvatar: boolean;
+    avatarUrl: string | null;
+    avatarVersion: string | null;
     createdAt: Date;
     updatedAt: Date;
     locale?: 'ar' | 'en' | null;
   }>(
-    `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "createdAt", "updatedAt"${hasLocale ? ', "locale"' : ''}
+    `SELECT "id", "name", "email", "phone", "role", "grades",
+            ("avatar" IS NOT NULL AND "avatar" <> '') AS "hasAvatar",
+            CASE WHEN "avatar" IS NOT NULL AND "avatar" <> '' AND "avatar" NOT LIKE 'data:%'
+              THEN "avatar" ELSE NULL END AS "avatarUrl",
+            FLOOR(EXTRACT(EPOCH FROM "updatedAt"))::bigint::text AS "avatarVersion",
+            "createdAt", "updatedAt"${hasLocale ? ', "locale"' : ''}
      FROM "users" WHERE "id" = $1 LIMIT 1`,
     [auth.sub],
   );
@@ -32,14 +43,24 @@ async function GETHandler(req: Request) {
     return unauthorized('المستخدم غير موجود');
   }
 
-  const access = await getAccessContext(auth);
   // Identity always comes from the tenant this request was resolved in, never
   // from client-supplied data. The same account id can exist in two churches,
   // so the church payload is re-derived on every refresh.
   const tenant = requireTenantContext();
+  const avatarMeta = mediaDescriptorFromMeta(
+    { hasMedia: user.hasAvatar, externalUrl: user.avatarUrl, version: user.avatarVersion },
+    `/api/users/${user.id}/avatar`,
+  );
+  const { hasAvatar: _h, avatarUrl: _u, avatarVersion: _v, ...restUser } = user;
+  void _h;
+  void _u;
+  void _v;
 
   return jsonResponse({
-    ...user,
+    ...restUser,
+    avatar: avatarMeta.url,
+    hasAvatar: avatarMeta.hasMedia,
+    avatarVersion: avatarMeta.version,
     servantRole: access.servantRole,
     servantId: access.servantId,
     classIds: access.classIds,

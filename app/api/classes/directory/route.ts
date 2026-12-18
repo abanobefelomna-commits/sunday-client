@@ -3,6 +3,7 @@ import { query } from '@/src/server/db';
 import { ensureDefaultClasses } from '@/src/server/classes';
 import { canManageClassStructure } from '@/src/server/access';
 import { requireTenantContext } from '@/src/server/tenant/context';
+import { mediaDescriptorFromMeta } from '@/src/server/upload';
 import {
   canReadClass,
   getAccessContext,
@@ -17,7 +18,9 @@ type DirectoryRow = {
   name: string;
   grade: string;
   description: string | null;
-  image: string | null;
+  hasImage: boolean;
+  imageUrl: string | null;
+  imageVersion: string | null;
   isActive: boolean;
   sortOrder: number;
 };
@@ -45,7 +48,12 @@ async function GETHandler(req: Request) {
     const tenantId = requireTenantContext().churchId;
 
     const rows = await query<DirectoryRow>(
-      `SELECT "id", "name", "grade", "description", "image", "isActive", "sortOrder"
+      `SELECT "id", "name", "grade", "description",
+              ("image" IS NOT NULL AND "image" <> '') AS "hasImage",
+              CASE WHEN "image" IS NOT NULL AND "image" <> '' AND "image" NOT LIKE 'data:%'
+                THEN "image" ELSE NULL END AS "imageUrl",
+              FLOOR(EXTRACT(EPOCH FROM "updatedAt"))::bigint::text AS "imageVersion",
+              "isActive", "sortOrder"
        FROM "classes"
        WHERE "churchId" = $1
          AND "deletedAt" IS NULL
@@ -63,8 +71,20 @@ async function GETHandler(req: Request) {
           canEnter: false as const,
         };
       }
+      const media = mediaDescriptorFromMeta(
+        { hasMedia: row.hasImage, externalUrl: row.imageUrl, version: row.imageVersion },
+        `/api/classes/${row.id}/image`,
+      );
       return {
-        ...row,
+        id: row.id,
+        name: row.name,
+        grade: row.grade,
+        description: row.description,
+        image: media.url,
+        hasImage: media.hasMedia,
+        imageVersion: media.version,
+        isActive: row.isActive,
+        sortOrder: row.sortOrder,
         canEnter: true as const,
       };
     });

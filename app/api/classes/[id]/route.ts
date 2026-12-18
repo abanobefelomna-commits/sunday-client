@@ -25,6 +25,7 @@ import {
 } from '@/src/server/middleware';
 import { isUuid, requiredText } from '@/src/server/validation';
 import { requireSameOrigin } from '@/src/server/security';
+import { mediaDescriptorFromMeta, toMediaDescriptor } from '@/src/server/upload';
 
 function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === '23505';
@@ -75,10 +76,16 @@ async function GETHandler(
       phone: string;
       email: string | null;
       role: string;
-      avatar: string | null;
+      hasAvatar: boolean;
+      avatarUrl: string | null;
+      avatarVersion: string | null;
       isClassLeader: boolean;
     }>(
-      `SELECT s."id", s."name", s."phone", s."email", s."role"::text AS "role", s."avatar",
+      `SELECT s."id", s."name", s."phone", s."email", s."role"::text AS "role",
+              (s."avatar" IS NOT NULL AND s."avatar" <> '') AS "hasAvatar",
+              CASE WHEN s."avatar" IS NOT NULL AND s."avatar" <> '' AND s."avatar" NOT LIKE 'data:%'
+                THEN s."avatar" ELSE NULL END AS "avatarUrl",
+              FLOOR(EXTRACT(EPOCH FROM s."updatedAt"))::bigint::text AS "avatarVersion",
              (c."leadServantId" = s."id") AS "isClassLeader"
        FROM "servants" s
        JOIN "servants_classes" sc ON sc."servantsId" = s."id"
@@ -115,16 +122,27 @@ async function GETHandler(
 
     const isGeneral = cls.grade === 'general';
     const canViewContact = canViewServantContact(access);
-    const visibleServants = canViewContact
-      ? servants
-      : servants.map((servant) => ({
-          id: servant.id,
-          name: servant.name,
-          role: servant.role,
-          avatar: servant.avatar,
-          isClassLeader: servant.isClassLeader,
-        }));
-    let childrenQuery = `SELECT "id", "name", "birthDate", "gender", "parentPhone", "phone", "avatar"
+    const visibleServants = servants.map((servant) => {
+      const media = mediaDescriptorFromMeta(
+        { hasMedia: servant.hasAvatar, externalUrl: servant.avatarUrl, version: servant.avatarVersion },
+        `/api/servants/${servant.id}/avatar`,
+      );
+      return {
+        id: servant.id,
+        name: servant.name,
+        role: servant.role,
+        avatar: media.url,
+        hasAvatar: media.hasMedia,
+        avatarVersion: media.version,
+        isClassLeader: servant.isClassLeader,
+        ...(canViewContact ? { phone: servant.phone, email: servant.email } : {}),
+      };
+    });
+    let childrenQuery = `SELECT "id", "name", "birthDate", "gender", "parentPhone", "phone",
+       ("avatar" IS NOT NULL AND "avatar" <> '') AS "hasAvatar",
+       CASE WHEN "avatar" IS NOT NULL AND "avatar" <> '' AND "avatar" NOT LIKE 'data:%'
+         THEN "avatar" ELSE NULL END AS "avatarUrl",
+       FLOOR(EXTRACT(EPOCH FROM "updatedAt"))::bigint::text AS "avatarVersion"
        FROM "children" WHERE "deletedAt" IS NULL`;
     const childrenParams: unknown[] = [];
 
@@ -143,18 +161,43 @@ async function GETHandler(
     }
     childrenQuery += ` ORDER BY "name" ASC`;
 
-    const children = await query<{
+    const rawChildren = await query<{
       id: string;
       name: string;
       birthDate: string;
       gender: string;
       parentPhone: string | null;
       phone: string | null;
-      avatar: string | null;
+      hasAvatar: boolean;
+      avatarUrl: string | null;
+      avatarVersion: string | null;
     }>(childrenQuery, childrenParams);
+
+    const children = rawChildren.map((child) => {
+      const media = mediaDescriptorFromMeta(
+        { hasMedia: child.hasAvatar, externalUrl: child.avatarUrl, version: child.avatarVersion },
+        `/api/children/${child.id}/avatar`,
+      );
+      return {
+        id: child.id,
+        name: child.name,
+        birthDate: child.birthDate,
+        gender: child.gender,
+        parentPhone: child.parentPhone,
+        phone: child.phone,
+        avatar: media.url,
+        hasAvatar: media.hasMedia,
+        avatarVersion: media.version,
+      };
+    });
+
+    const classImage = toMediaDescriptor(cls.image, `/api/classes/${cls.id}/image`, cls.updatedAt);
 
     return jsonResponse({
       ...cls,
+      image: classImage.url,
+      hasImage: classImage.hasMedia,
+      imageVersion: classImage.version,
       leadServant,
       servants: visibleServants,
       priests,

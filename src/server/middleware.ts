@@ -16,9 +16,12 @@ import { safeDecodeURIComponent } from './security';
 import { emailVerificationAllowsSignIn } from './email-verification';
 import {
   getCachedAccessContext,
+  getCachedAuthStatus,
   setCachedAccessContext,
+  setCachedAuthStatus,
   type CachedTenantAccessContext,
 } from './access-cache';
+import { measureTiming } from './server-timing';
 import {
   loadServiceAccess,
   loadServiceClassIds,
@@ -56,6 +59,7 @@ export { ACCESS_CONTEXT_TTL_MS, invalidateAccessContextCache } from './access-ca
 export type TenantAccessContext = CachedTenantAccessContext;
 
 export async function getAccessContext(user: JwtUserPayload): Promise<TenantAccessContext> {
+  return measureTiming('access', async () => {
   const tenantId = getTenantContext()?.churchId ?? 'unknown';
   const now = Date.now();
   const cached = getCachedAccessContext(tenantId, user.sub, now);
@@ -221,6 +225,7 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
   setCachedAccessContext(tenantId, user.sub, access, now);
 
   return access;
+  });
 }
 
 /**
@@ -253,6 +258,7 @@ export async function authorizeClass(
  * against church B, even if a request parameter is changed.
  */
 export async function getAuthUser(req: Request): Promise<JwtUserPayload | null> {
+  return measureTiming('auth', async () => {
   const token = readCookie(req.headers.get('cookie'), ACCESS_COOKIE);
   if (!token) return null;
 
@@ -270,17 +276,29 @@ export async function getAuthUser(req: Request): Promise<JwtUserPayload | null> 
     return null;
   }
 
-  // Check the database on each authenticated request so disabled accounts
-  // cannot use old tokens.
-  const account = await queryOne<{ emailVerified: boolean; isActive: boolean }>(
-    `SELECT "emailVerified", "isActive" FROM "users" WHERE "id" = $1 LIMIT 1`,
-    [user.sub],
-  );
-  if (!account?.isActive || !emailVerificationAllowsSignIn({ emailVerified: account.emailVerified })) {
+  // Check cached account status (15s TTL, invalidated immediately on this
+  // instance when accounts are updated/disabled) so every request does not
+  // pay a full database round trip before starting route work.
+  const cachedStatus = getCachedAuthStatus(tenant.churchId, user.sub);
+  const account =
+    cachedStatus ??
+    (await queryOne<{ emailVerified: boolean; isActive: boolean }>(
+      `SELECT "emailVerified", "isActive" FROM "users" WHERE "id" = $1 LIMIT 1`,
+      [user.sub],
+    ));
+  if (!account) return null;
+  if (!cachedStatus) {
+    setCachedAuthStatus(tenant.churchId, user.sub, {
+      isActive: Boolean(account.isActive),
+      emailVerified: Boolean(account.emailVerified),
+    });
+  }
+  if (!account.isActive || !emailVerificationAllowsSignIn({ emailVerified: account.emailVerified })) {
     return null;
   }
 
   return user;
+  });
 }
 
 function readCookie(cookieHeader: string | null, name: string): string | null {

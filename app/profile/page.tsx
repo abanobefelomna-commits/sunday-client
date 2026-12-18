@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
+import OfflineDataCard from "../components/OfflineDataCard";
 import {
   getStoredUser,
   getCurrentUser,
@@ -85,7 +86,9 @@ export default function ProfilePage() {
     const toastId = toast.loading(t("profile.photoUploading"));
 
     try {
-      const res = await uploadUserAvatar(user.id, file);
+      const { compressImageFile } = await import("../lib/image-compress");
+      const optimized = await compressImageFile(file, { maxDimension: 256, quality: 0.8, maxBytes: 150 * 1024 });
+      const res = await uploadUserAvatar(user.id, optimized);
       setAvatar(res.avatar);
       setUser((prev) => (prev ? { ...prev, avatar: res.avatar } : null));
       toast.success(t("profile.photoUpdated"), { id: toastId });
@@ -433,6 +436,8 @@ export default function ProfilePage() {
             </button>
           </form>
         </div>
+
+        <OfflineDataCard />
       </main>
 
       <BottomNav />

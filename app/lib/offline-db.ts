@@ -1,4 +1,9 @@
 import { cachePolicyFor, DEFAULT_CACHE_RETENTION_MS } from "./data-cache-core";
+import {
+  clearOfflineEncryptionKeys,
+  decryptPayload,
+  encryptPayload,
+} from "./offline-crypto";
 
 /**
  * Offline database layer — IndexedDB via a minimal typed wrapper (v2).
@@ -807,20 +812,51 @@ export async function getCachedQueryEntry(
   if (!key) return undefined;
   const db = await openDb();
   const tx = db.transaction("query_cache", "readonly");
-  return idbRequest<PersistedQueryEntry | undefined>(
+  const raw = await idbRequest<PersistedQueryEntry | undefined>(
     tx.objectStore("query_cache").get(key),
   );
+  if (!raw) return undefined;
+  const decrypted = await decryptPayload(raw.data, `${raw.tenantId}:${raw.userId}`);
+  if (decrypted === undefined) return undefined;
+  return { ...raw, data: decrypted };
 }
 
 export async function putCachedQueryEntry(entry: PersistedQueryEntry): Promise<void> {
   if (!entry.key || !entry.tenantId || !entry.userId) return;
+  const encryptedData = await encryptPayload(entry.data, `${entry.tenantId}:${entry.userId}`);
   const db = await openDb();
   const tx = db.transaction("query_cache", "readwrite");
   tx.objectStore("query_cache").put({
     ...entry,
+    data: encryptedData,
     schemaVersion: QUERY_CACHE_SCHEMA_VERSION,
   });
   await txComplete(tx);
+}
+
+/**
+ * List and decrypt all retained query-cache entries scoped to a single
+ * (tenantId, userId) pair — used by the zero-PII offline App Shell.
+ */
+export async function listCachedQueryEntriesByScope(
+  tenantId: string,
+  userId: string,
+  now = Date.now(),
+): Promise<PersistedQueryEntry[]> {
+  if (!tenantId || !userId || typeof indexedDB === "undefined") return [];
+  const db = await openDb();
+  const tx = db.transaction("query_cache", "readonly");
+  const rows = await idbRequest<PersistedQueryEntry[]>(
+    tx.objectStore("query_cache").index("tenantId_userId").getAll([tenantId, userId]),
+  );
+  const results: PersistedQueryEntry[] = [];
+  for (const row of rows) {
+    if (!Number.isFinite(row.purgeAfter) || row.purgeAfter <= now) continue;
+    const data = await decryptPayload(row.data, `${tenantId}:${userId}`);
+    if (data === undefined) continue;
+    results.push({ ...row, data });
+  }
+  return results.sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
 export async function deleteCachedQueryEntries(keys: string[]): Promise<void> {
@@ -906,6 +942,7 @@ export async function clearOfflineData(): Promise<void> {
     tx.objectStore(name).clear();
   }
   await txComplete(tx);
+  await clearOfflineEncryptionKeys().catch(() => undefined);
 }
 
 export async function clearUserOfflineData(userId: string): Promise<void> {

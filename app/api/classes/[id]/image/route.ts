@@ -1,9 +1,38 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne } from '@/src/server/db';
 import { authorizeClass, getAuthUser, jsonResponse, notFound, badRequest, forbidden, serverError, unauthorized } from '@/src/server/middleware';
-import { processUploadedImage, UploadValidationError } from '@/src/server/upload';
+import { mediaVersion, processUploadedImage, serveBinaryImage, UploadValidationError } from '@/src/server/upload';
 import { requireTenantContext } from '@/src/server/tenant/context';
 import { recordAudit, requestIp } from '@/src/server/audit';
+import { isUuid } from '@/src/server/validation';
+
+async function GETHandler(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  try {
+    const user = await getAuthUser(req);
+    if (!user) return unauthorized();
+    const { id } = await params;
+    if (!isUuid(id)) return badRequest('معرّف الفصل غير صالح');
+    if (!(await authorizeClass(user, id))) return forbidden();
+    const tenantId = requireTenantContext().churchId;
+
+    const cls = await queryOne<{ image: string | null; updatedAt: Date | null }>(
+      `SELECT "image", "updatedAt" FROM "classes"
+       WHERE "id" = $1 AND "churchId" = $2 AND "deletedAt" IS NULL LIMIT 1`,
+      [id, tenantId],
+    );
+    if (!cls?.image) return notFound('الصورة غير موجودة');
+
+    const response = serveBinaryImage(req, cls.image, mediaVersion(cls.updatedAt));
+    if (!response) return notFound('الصورة غير موجودة');
+    return response;
+  } catch (error: unknown) {
+    console.error('Get class image error:', error instanceof Error ? error.name : 'UnknownError');
+    return serverError('فشل تحميل صورة الفصل');
+  }
+}
 
 async function PATCHHandler(
   req: Request,
@@ -36,19 +65,23 @@ async function PATCHHandler(
       `UPDATE "classes" SET "image" = $1, "updatedAt" = now() WHERE "id" = $2 AND "churchId" = $3`,
       [url, id, tenantId],
     );
+    const version = mediaVersion(Date.now());
+    const versionedUrl = `/api/classes/${id}/image?v=${version}`;
     await recordAudit({
       actorId: user.sub,
       action: 'class.image.update',
       entityType: 'class',
       entityId: id,
-      before: { image: cls.image },
-      after: { image: url },
+      before: { hasImage: Boolean(cls.image) },
+      after: { hasImage: true, imageVersion: version },
       ip: requestIp(req),
     });
 
     return jsonResponse({
       message: 'تم رفع الصورة بنجاح',
-      image: url,
+      image: versionedUrl,
+      hasImage: true,
+      imageVersion: version,
     });
   } catch (error: unknown) {
     if (error instanceof UploadValidationError) {
@@ -99,5 +132,6 @@ async function DELETEHandler(
   }
 }
 
+export const GET = withTenant(GETHandler);
 export const PATCH = withTenant(PATCHHandler);
 export const DELETE = withTenant(DELETEHandler);

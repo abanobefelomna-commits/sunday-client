@@ -26,17 +26,20 @@ export type TenantResolution =
   | { ok: true; tenant: TenantContext }
   | { ok: false; status: number; code: string; message: string };
 
-const CACHE_TTL_MS = 30_000;
+export const TENANT_CACHE_TTL_MS = 3 * 60_000;
 const cache = new Map<string, { tenant: TenantContext; expiresAt: number }>();
+const inflightLookups = new Map<string, Promise<TenantContext | null>>();
 
 export function invalidateTenantCache(churchId?: string): void {
   if (!churchId) {
     cache.clear();
+    inflightLookups.clear();
     return;
   }
   for (const [key, value] of cache.entries()) {
     if (key.includes(churchId) || value.tenant.churchId === churchId) cache.delete(key);
   }
+  inflightLookups.clear();
 }
 
 function normalizeHost(raw: string | null): string | null {
@@ -102,22 +105,34 @@ async function loadBySlug(slug: string): Promise<TenantContext | null> {
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.tenant;
 
-  const row = await platformQueryOne<ChurchConnectionRow>(
-    `SELECT ${SELECT_COLUMNS}
-     FROM "churches" c
-     JOIN "tenant_connections" tc ON tc."churchId" = c."id"
-     WHERE c."slug" = $1 AND c."status" <> 'archived'
-     LIMIT 1`,
-    [slug],
-  );
-  if (!row) return null;
+  const existing = inflightLookups.get(key);
+  if (existing) return existing;
 
-  const tenant = toTenant(row);
-  // Run the identity check inside the tenant's own async context.
-  const { runWithTenant } = await import('./context');
-  await runWithTenant(tenant, () => verifyTenantIdentity(tenant));
-  cache.set(key, { tenant, expiresAt: Date.now() + CACHE_TTL_MS });
-  return tenant;
+  const lookup = (async () => {
+    const row = await platformQueryOne<ChurchConnectionRow>(
+      `SELECT ${SELECT_COLUMNS}
+       FROM "churches" c
+       JOIN "tenant_connections" tc ON tc."churchId" = c."id"
+       WHERE c."slug" = $1 AND c."status" <> 'archived'
+       LIMIT 1`,
+      [slug],
+    );
+    if (!row) return null;
+
+    const tenant = toTenant(row);
+    // Run the identity check inside the tenant's own async context.
+    const { runWithTenant } = await import('./context');
+    await runWithTenant(tenant, () => verifyTenantIdentity(tenant));
+    cache.set(key, { tenant, expiresAt: Date.now() + TENANT_CACHE_TTL_MS });
+    return tenant;
+  })();
+
+  inflightLookups.set(key, lookup);
+  try {
+    return await lookup;
+  } finally {
+    if (inflightLookups.get(key) === lookup) inflightLookups.delete(key);
+  }
 }
 
 async function loadByHost(host: string): Promise<TenantContext | null> {
@@ -125,21 +140,33 @@ async function loadByHost(host: string): Promise<TenantContext | null> {
   const cached = cache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.tenant;
 
-  const row = await platformQueryOne<ChurchConnectionRow>(
-    `SELECT ${SELECT_COLUMNS}
-     FROM "churches" c
-     JOIN "tenant_connections" tc ON tc."churchId" = c."id"
-     WHERE (lower(c."primaryDomain") = $1 OR lower(c."customDomain") = $1)
-       AND c."status" <> 'archived'
-     LIMIT 1`,
-    [host],
-  );
-  if (!row) return null;
-  const tenant = toTenant(row);
-  const { runWithTenant } = await import('./context');
-  await runWithTenant(tenant, () => verifyTenantIdentity(tenant));
-  cache.set(key, { tenant, expiresAt: Date.now() + CACHE_TTL_MS });
-  return tenant;
+  const existing = inflightLookups.get(key);
+  if (existing) return existing;
+
+  const lookup = (async () => {
+    const row = await platformQueryOne<ChurchConnectionRow>(
+      `SELECT ${SELECT_COLUMNS}
+       FROM "churches" c
+       JOIN "tenant_connections" tc ON tc."churchId" = c."id"
+       WHERE (lower(c."primaryDomain") = $1 OR lower(c."customDomain") = $1)
+         AND c."status" <> 'archived'
+       LIMIT 1`,
+      [host],
+    );
+    if (!row) return null;
+    const tenant = toTenant(row);
+    const { runWithTenant } = await import('./context');
+    await runWithTenant(tenant, () => verifyTenantIdentity(tenant));
+    cache.set(key, { tenant, expiresAt: Date.now() + TENANT_CACHE_TTL_MS });
+    return tenant;
+  })();
+
+  inflightLookups.set(key, lookup);
+  try {
+    return await lookup;
+  } finally {
+    if (inflightLookups.get(key) === lookup) inflightLookups.delete(key);
+  }
 }
 
 function hostToTenantSlug(host: string): string | null {

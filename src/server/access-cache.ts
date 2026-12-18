@@ -8,6 +8,7 @@ export type CachedTenantAccessContext = AccessContext & { permissions: string[] 
  * `invalidateAccessContextCache` immediately clears only the current instance.
  */
 export const ACCESS_CONTEXT_TTL_MS = 15_000;
+export const AUTH_STATUS_TTL_MS = 15_000;
 const ACCESS_CONTEXT_MAX_ENTRIES = 500;
 
 interface CachedAccessContextEntry {
@@ -16,7 +17,56 @@ interface CachedAccessContextEntry {
   value: CachedTenantAccessContext;
 }
 
+export interface CachedAuthStatus {
+  isActive: boolean;
+  emailVerified: boolean;
+}
+
+interface CachedAuthStatusEntry {
+  userId: string;
+  expiresAt: number;
+  value: CachedAuthStatus;
+}
+
 const accessContextCache = new Map<string, CachedAccessContextEntry>();
+const authStatusCache = new Map<string, CachedAuthStatusEntry>();
+
+export function getCachedAuthStatus(
+  tenantId: string,
+  userId: string,
+  now = Date.now(),
+): CachedAuthStatus | null {
+  const cacheKey = `${tenantId}:${userId}`;
+  const cached = authStatusCache.get(cacheKey);
+  if (cached && cached.expiresAt > now) {
+    return { ...cached.value };
+  }
+  if (cached) authStatusCache.delete(cacheKey);
+  return null;
+}
+
+export function setCachedAuthStatus(
+  tenantId: string,
+  userId: string,
+  status: CachedAuthStatus,
+  now = Date.now(),
+): void {
+  const cacheKey = `${tenantId}:${userId}`;
+  if (authStatusCache.size >= ACCESS_CONTEXT_MAX_ENTRIES) {
+    for (const [key, entry] of authStatusCache) {
+      if (entry.expiresAt <= now) authStatusCache.delete(key);
+    }
+    if (authStatusCache.size >= ACCESS_CONTEXT_MAX_ENTRIES) {
+      const oldestKey = authStatusCache.keys().next().value;
+      if (oldestKey) authStatusCache.delete(oldestKey);
+    }
+  }
+  authStatusCache.set(cacheKey, {
+    userId,
+    expiresAt: now + AUTH_STATUS_TTL_MS,
+    value: { ...status },
+  });
+}
 
 export function cloneAccessContext<T extends CachedTenantAccessContext>(access: T): T {
   return {
@@ -83,9 +133,13 @@ export function setCachedAccessContext(
 export function invalidateAccessContextCache(userId?: string): void {
   if (!userId) {
     accessContextCache.clear();
+    authStatusCache.clear();
     return;
   }
   for (const [key, entry] of accessContextCache) {
     if (entry.userId === userId) accessContextCache.delete(key);
+  }
+  for (const [key, entry] of authStatusCache) {
+    if (entry.userId === userId) authStatusCache.delete(key);
   }
 }

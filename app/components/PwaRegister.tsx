@@ -14,7 +14,13 @@ export default function PwaRegister({
   productionBuild: boolean;
 }) {
   useEffect(() => {
-    if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
+    if (typeof window === "undefined") return;
+    // Complete any deferred IndexedDB / SW / push cleanup scheduled on logout.
+    void import("../lib/api")
+      .then(({ runPendingPostLogoutCleanup }) => runPendingPostLogoutCleanup())
+      .catch(() => undefined);
+
+    if (!("serviceWorker" in navigator)) return;
 
     const hadController = Boolean(navigator.serviceWorker.controller);
     let reloading = false;

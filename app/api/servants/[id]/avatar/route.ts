@@ -1,9 +1,10 @@
 import { withTenant } from '@/src/server/tenant/route';
-import { query } from '@/src/server/db';
+import { query, queryOne } from '@/src/server/db';
 import {
   getAuthUser,
   getAccessContext,
   canManageServantRecord,
+  forbiddenServiceSelection,
   jsonResponse,
   notFound,
   badRequest,
@@ -12,8 +13,52 @@ import {
   forbidden,
 } from '@/src/server/middleware';
 import { loadServantAccessRecord } from '@/src/server/servants';
-import { processUploadedImage, UploadValidationError } from '@/src/server/upload';
+import { servantBelongsToServices } from '@/src/server/services';
+import {
+  mediaVersion,
+  processUploadedImage,
+  serveBinaryImage,
+  UploadValidationError,
+} from '@/src/server/upload';
 import { isUuid } from '@/src/server/validation';
+
+async function GETHandler(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> },
+) {
+  try {
+    const auth = await getAuthUser(req);
+    if (!auth) return unauthorized();
+    const { id } = await params;
+    if (!isUuid(id)) return badRequest('معرّف الخادم غير صالح');
+
+    const access = await getAccessContext(auth);
+    const serviceDenied = forbiddenServiceSelection(req, access);
+    if (serviceDenied) return serviceDenied;
+    if (
+      access.privileged &&
+      access.serviceScoped &&
+      !access.allServices &&
+      (access.adminServiceIds ?? []).length > 0 &&
+      !(await servantBelongsToServices(id, access.adminServiceIds ?? []))
+    ) {
+      return forbidden('غير مسموح بعرض صورة خادم من خدمة أخرى');
+    }
+
+    const row = await queryOne<{ avatar: string | null; updatedAt: Date | null }>(
+      `SELECT "avatar", "updatedAt" FROM "servants" WHERE "id" = $1 LIMIT 1`,
+      [id],
+    );
+    if (!row?.avatar) return notFound('الصورة غير موجودة');
+
+    const response = serveBinaryImage(req, row.avatar, mediaVersion(row.updatedAt));
+    if (!response) return notFound('الصورة غير موجودة');
+    return response;
+  } catch (error: unknown) {
+    console.error('Get servant avatar error:', error instanceof Error ? error.name : 'UnknownError');
+    return serverError('فشل تحميل صورة الخادم');
+  }
+}
 
 async function loadManagedServant(req: Request, id: string) {
   const auth = await getAuthUser(req);
@@ -50,9 +95,12 @@ async function PATCHHandler(
       [url, id],
     );
 
+    const version = mediaVersion(Date.now());
     return jsonResponse({
       message: 'تم رفع الصورة بنجاح',
-      avatar: url,
+      avatar: `/api/servants/${id}/avatar?v=${version}`,
+      hasAvatar: true,
+      avatarVersion: version,
     });
   } catch (error: unknown) {
     if (error instanceof UploadValidationError) {
@@ -85,5 +133,6 @@ async function DELETEHandler(
   }
 }
 
+export const GET = withTenant(GETHandler);
 export const PATCH = withTenant(PATCHHandler);
 export const DELETE = withTenant(DELETEHandler);

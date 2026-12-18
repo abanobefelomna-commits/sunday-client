@@ -51,6 +51,11 @@ export function proxy(request: NextRequest) {
     }
   }
 
+  // Exact /app-shell is a static zero-PII shell served offline by the SW.
+  if (pathname === "/app-shell" || pathname === "/offline") {
+    return NextResponse.next();
+  }
+
   if (hasSession && AUTH_ENTRY_PATHS.has(pathname)) {
     return NextResponse.redirect(new URL("/dashboard", request.url));
   }

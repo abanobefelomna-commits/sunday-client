@@ -9,6 +9,11 @@ import { runWithTenant, type TenantContext } from './context';
 import { isPlatformConfigurationError } from '../platform/config';
 import { serviceKeyFromRequest } from '../service-selection';
 import { enforceSameOriginForMutation } from '../csrf';
+import {
+  attachServerTiming,
+  measureTiming,
+  runWithServerTiming,
+} from '../server-timing';
 
 function withServiceSelection(req: Request, tenant: TenantContext): TenantContext {
   return { ...tenant, requestedServiceKey: serviceKeyFromRequest(req) };
@@ -95,19 +100,24 @@ export function withTenant<Args extends unknown[]>(
   handler: (req: Request, ...rest: Args) => Promise<Response>,
 ): (req: Request, ...rest: Args) => Promise<Response> {
   return async (req: Request, ...rest: Args) => {
-    const originError = enforceSameOriginForMutation(req);
-    if (originError) return originError;
+    const { result, header } = await runWithServerTiming(async () => {
+      const originError = enforceSameOriginForMutation(req);
+      if (originError) return originError;
 
-    let resolution: TenantResolution;
-    try {
-      resolution = await resolveTenantRequest(req);
-    } catch (error) {
-      unstable_rethrow(error);
-      return platformResolutionErrorResponse(error);
-    }
-    if (!resolution.ok) return tenantErrorResponse(resolution);
-    if (resolution.tenant.status !== 'active') return blockedResponse(resolution.tenant);
-    return runWithTenant(withServiceSelection(req, resolution.tenant), () => handler(req, ...rest));
+      let resolution: TenantResolution;
+      try {
+        resolution = await measureTiming('tenant', () => resolveTenantRequest(req));
+      } catch (error) {
+        unstable_rethrow(error);
+        return platformResolutionErrorResponse(error);
+      }
+      if (!resolution.ok) return tenantErrorResponse(resolution);
+      if (resolution.tenant.status !== 'active') return blockedResponse(resolution.tenant);
+      return runWithTenant(withServiceSelection(req, resolution.tenant), () =>
+        measureTiming('data', () => handler(req, ...rest)),
+      );
+    });
+    return attachServerTiming(result, header);
   };
 }
 

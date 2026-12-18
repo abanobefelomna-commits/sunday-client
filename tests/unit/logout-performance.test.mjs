@@ -13,6 +13,8 @@ test('logout navigates without waiting for push or local cache cleanup', () => {
 
   assert.ok(start >= 0, 'the logout handler exists');
   assert.match(handler, /logoutStarted\.current/);
+  assert.match(handler, /abortAllPendingRequests\(\)/);
+  assert.match(handler, /schedulePostLogoutCleanup/);
   assert.match(handler, /clearStoredAuthAsync\(\)/);
   assert.match(handler, /\.then\(\(\{ disablePushNotifications \}\) => disablePushNotifications/);
   assert.doesNotMatch(handler, /await\s+(?:clearStoredAuthAsync|disablePushNotifications)/);

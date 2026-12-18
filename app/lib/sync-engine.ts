@@ -219,6 +219,15 @@ export async function syncNow(options: { includeFailed?: boolean } = {}): Promis
 
     if (failed === 0 && _pendingCount === 0) {
       setStatus("synced", null);
+      // Warm offline snapshots and flush the generalized outbox in the background.
+      if (tenantId) {
+        void import("./offline-outbox")
+          .then(({ flushOutbox }) => flushOutbox(tenantId, userId))
+          .catch(() => undefined);
+      }
+      void import("./offline-prefetch")
+        .then(({ scheduleBackgroundPrefetch }) => scheduleBackgroundPrefetch())
+        .catch(() => undefined);
     } else if (failed > 0 || _failedCount > 0) {
       const firstErr = remainingFailed[0]?.lastError ?? remaining[0]?.lastError ?? null;
       setStatus("failed", firstErr);

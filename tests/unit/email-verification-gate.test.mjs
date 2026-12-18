@@ -124,7 +124,7 @@ test('tenant selection, role permissions, and secure session cookies remain enfo
   assert.match(login, /withResolvedTenant\(req, explicitSlug/);
   assert.match(register, /upsertUserMembership\(/);
   assert.match(middleware, /user\.tid !== tenant\.churchId/);
-  assert.match(middleware, /!account\?\.isActive/);
+  assert.match(middleware, /!account\.isActive \|\| !emailVerificationAllowsSignIn/);
   assert.match(auth, /httpOnly: true/);
   assert.match(auth, /sameSite: 'strict'/);
   assert.match(auth, /secure: process\.env\.NODE_ENV === 'production'/);
