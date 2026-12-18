@@ -7,6 +7,12 @@ import {
 } from '../../../app/lib/api';
 import { getFirebaseClientApp } from './client';
 import { firebaseWebConfigProblem, readFirebaseWebConfig } from './config';
+import {
+  clearStoredPushToken,
+  PUSH_OWNER_STORAGE_KEY,
+  PUSH_TOKEN_STORAGE_KEY,
+  takeStoredPushTokenForOwner,
+} from '../../../app/lib/push-token-storage';
 
 /**
  * Browser side of Web Push / FCM.
@@ -27,8 +33,6 @@ import { firebaseWebConfigProblem, readFirebaseWebConfig } from './config';
  *    the page must be closed for it to count as a real background test.
  */
 
-const TOKEN_STORAGE_KEY = 'ss_push_token';
-const OWNER_STORAGE_KEY = 'ss_push_owner';
 const DEVICE_STORAGE_KEY = 'ss_push_device';
 const SW_READY_TIMEOUT_MS = 15_000;
 
@@ -245,8 +249,8 @@ export function getPushErrorMessage(
  */
 export function storedPushToken(): string | null {
   try {
-    const token = window.localStorage.getItem(TOKEN_STORAGE_KEY);
-    const owner = window.localStorage.getItem(OWNER_STORAGE_KEY);
+    const token = window.localStorage.getItem(PUSH_TOKEN_STORAGE_KEY);
+    const owner = window.localStorage.getItem(PUSH_OWNER_STORAGE_KEY);
     if (!token || !owner) return null;
     return owner === getStoredUser()?.id ? token : null;
   } catch {
@@ -381,14 +385,7 @@ export function createPushClient(deps: PushClientDeps) {
   let inFlightEnable: Promise<PushEnableResult> | null = null;
 
   function clearStoredTokenState(): void {
-    const store = deps.getStorage();
-    if (!store) return;
-    try {
-      store.removeItem(TOKEN_STORAGE_KEY);
-      store.removeItem(OWNER_STORAGE_KEY);
-    } catch {
-      // ignore storage failures
-    }
+    clearStoredPushToken(deps.getStorage());
   }
 
   async function deleteLocalToken(registration?: ServiceWorkerRegistration | null): Promise<void> {
@@ -553,9 +550,9 @@ export function createPushClient(deps: PushClientDeps) {
         owner = await deps.refreshOwnerId();
       }
       if (store) {
-        store.setItem(TOKEN_STORAGE_KEY, token);
-        if (owner) store.setItem(OWNER_STORAGE_KEY, owner);
-        else store.removeItem(OWNER_STORAGE_KEY);
+        store.setItem(PUSH_TOKEN_STORAGE_KEY, token);
+        if (owner) store.setItem(PUSH_OWNER_STORAGE_KEY, owner);
+        else store.removeItem(PUSH_OWNER_STORAGE_KEY);
       }
     } catch {
       // Storage failure must not fail registration that already succeeded on server.
@@ -580,30 +577,36 @@ export function createPushClient(deps: PushClientDeps) {
       return promise;
     },
 
-    async disablePushNotifications(): Promise<boolean> {
+    async disablePushNotifications(expectedOwnerId?: string | null): Promise<boolean> {
       if (!deps.hasBrowserApis()) return false;
       const store = deps.getStorage();
       const token = (() => {
         try {
-          const rawToken = store?.getItem(TOKEN_STORAGE_KEY);
-          const owner = store?.getItem(OWNER_STORAGE_KEY);
-          if (!rawToken || !owner) return null;
-          return owner === deps.getOwnerId() ? rawToken : null;
+          const ownerId = expectedOwnerId ?? deps.getOwnerId();
+          return ownerId ? takeStoredPushTokenForOwner(ownerId, store) : null;
         } catch {
           return null;
         }
       })();
 
-      let serverOk = true;
+      let unregister: Promise<boolean> = Promise.resolve(true);
       if (token) {
-        try {
-          await deps.unregisterTokenApi(token);
-        } catch (error) {
-          serverOk = false;
-          log('warn', 'stage=unregister_api ok=false', safeErrorMeta(error));
-        }
+        unregister = deps.unregisterTokenApi(token).then(
+          () => true,
+          (error) => {
+            log('warn', 'stage=unregister_api ok=false', safeErrorMeta(error));
+            return false;
+          },
+        );
       }
-      await deleteLocalToken().catch(() => undefined);
+      // Remove the device's cached owner/token before either remote API or
+      // Firebase SDK work can wait. This prevents the next account from
+      // inheriting the prior account's local push registration.
+      clearStoredTokenState();
+      const [serverOk] = await Promise.all([
+        unregister,
+        deleteLocalToken().catch(() => undefined),
+      ]);
       return serverOk;
     },
 
@@ -654,8 +657,8 @@ export function enablePushNotifications(options?: EnablePushOptions): Promise<Pu
   return getDefaultClient().enablePushNotifications(options);
 }
 
-export function disablePushNotifications(): Promise<boolean> {
-  return getDefaultClient().disablePushNotifications();
+export function disablePushNotifications(expectedOwnerId?: string | null): Promise<boolean> {
+  return getDefaultClient().disablePushNotifications(expectedOwnerId);
 }
 
 /**

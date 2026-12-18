@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { X } from "lucide-react";
+import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import { motion, useReducedMotion } from "framer-motion";
 import { MOTION } from "../motion";
 import { useChristmasModeOptional } from "../ChristmasModeProvider";
+import { ChristmasArt } from "../ChristmasArt";
 import { useI18n } from "../../lib/app-i18n";
 import {
   formatCountUpText,
@@ -74,6 +75,8 @@ export function StatCard({
 }) {
   const christmasMode = useChristmasModeOptional();
   const reduceMotion = useReducedMotion();
+  const { direction } = useI18n();
+  const GoArrow = direction === "rtl" ? ArrowLeft : ArrowRight;
   const canAnimate =
     typeof value === "number" ||
     (typeof value === "string" && hasCountUpNumbers(value));
@@ -82,6 +85,13 @@ export function StatCard({
 
   return (
     <article className="kpi" style={{ ["--kpi-color" as string]: color ?? "var(--pri)" }}>
+      {christmasMode?.enabled ? (
+        <>
+          <ChristmasArt name="card-snow-edge" className="xm-kpi-edge" />
+          <ChristmasArt name="pine-corners" className="xm-kpi-pines" />
+          <ChristmasArt name="snowman-gifts" className="xm-kpi-gifts" />
+        </>
+      ) : null}
       <div className="kpi-top">
         <span>{label}</span>
         {icon ? <span className="kpi-icon" aria-hidden="true">{icon}</span> : null}
@@ -95,6 +105,11 @@ export function StatCard({
       </strong>
       {trend ? <span className="trend">{trend}</span> : null}
       {hint ? <small>{hint}</small> : null}
+      {christmasMode?.enabled ? (
+        <span className="kpi-go" aria-hidden="true">
+          <GoArrow className="h-4 w-4" />
+        </span>
+      ) : null}
     </article>
   );
 }

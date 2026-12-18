@@ -116,9 +116,11 @@ export default function FridayPrepPage() {
     <>
       <AppHeader />
       <main className="pg max-w-5xl">
-        <h1 className="mb-6 text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
-          {privileged ? t("fridayPrep.dashboardTitle") : t("fridayPrep.title")}
-        </h1>
+        <div className="xm-hero-banner mb-6">
+          <h1 className="text-2xl font-black text-slate-900 sm:text-3xl dark:text-white">
+            {privileged ? t("fridayPrep.dashboardTitle") : t("fridayPrep.title")}
+          </h1>
+        </div>
 
         {error && (
           <p role="alert" className="mb-4 rounded-lg bg-red-100 p-3 text-red-800">

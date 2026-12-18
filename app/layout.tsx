@@ -10,12 +10,15 @@ import { cookies, headers } from "next/headers";
 import "./globals.css";
 import "./components/public-site/public-site-global.css";
 import "./components/public-site/public-site.css";
+import "./styles/christmas-snowy.css";
 import BibleWidget from "./components/BibleWidget";
 import PwaRegister from "./components/PwaRegister";
 import OnlineStatusBar from "./components/OnlineStatusBar";
 import InstallPrompt from "./components/InstallPrompt";
 import { LocaleProvider } from "./components/LocaleProvider";
 import { ChristmasModeProvider } from "./components/ChristmasModeProvider";
+import { ChristmasArtProvider } from "./components/ChristmasArt";
+import { getChristmasArtManifest } from "./lib/christmas-art-server";
 import { Toaster } from "sonner";
 import {
   LOCALE_COOKIE,
@@ -116,6 +119,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const locale = await requestLocale();
+  const christmasArtManifest = getChristmasArtManifest();
 
   return (
     <html
@@ -134,18 +138,20 @@ export default async function RootLayout({
       </head>
       <body className="antialiased min-h-screen">
         <ChristmasModeProvider>
-          <LocaleProvider initialLocale={locale}>
-            <OnlineStatusBar />
-            {children}
-            <PwaRegister
-              buildId={pwaBuildId}
-              productionBuild={process.env.NODE_ENV === "production"}
-            />
-            <InstallPrompt />
-            <SafeAnalytics />
-            <Toaster position="top-center" richColors closeButton duration={3500} />
-            <BibleWidget />
-          </LocaleProvider>
+          <ChristmasArtProvider manifest={christmasArtManifest}>
+            <LocaleProvider initialLocale={locale}>
+              <OnlineStatusBar />
+              {children}
+              <PwaRegister
+                buildId={pwaBuildId}
+                productionBuild={process.env.NODE_ENV === "production"}
+              />
+              <InstallPrompt />
+              <SafeAnalytics />
+              <Toaster position="top-center" richColors closeButton duration={3500} />
+              <BibleWidget />
+            </LocaleProvider>
+          </ChristmasArtProvider>
         </ChristmasModeProvider>
       </body>
     </html>

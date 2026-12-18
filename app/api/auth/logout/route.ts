@@ -1,5 +1,4 @@
-import { withTenant } from '@/src/server/tenant/route';
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import {
   ACCESS_COOKIE,
@@ -10,6 +9,19 @@ import {
 } from '@/src/server/auth';
 import { requireSameOrigin } from '@/src/server/security';
 import { SESSION_COOKIE, SESSION_COOKIE_PATH } from '@/app/lib/session';
+import { resolveTenantRequest } from '@/src/server/tenant/resolve';
+import { runWithTenant } from '@/src/server/tenant/context';
+
+function appendLegacyCookieExpiry(
+  response: NextResponse,
+  name: string,
+  sameSite: 'Strict' | 'Lax',
+) {
+  response.headers.append(
+    'Set-Cookie',
+    `${name}=; Path=/api/auth; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; HttpOnly; SameSite=${sameSite}${process.env.NODE_ENV === 'production' ? '; Secure' : ''}`,
+  );
+}
 
 async function POSTHandler(req: Request) {
   const originError = requireSameOrigin(req);
@@ -19,11 +31,16 @@ async function POSTHandler(req: Request) {
   const token = cookieStore.get(REFRESH_COOKIE)?.value;
 
   if (token) {
-    try {
-      await revokeRefreshToken(token);
-    } catch {
-      // Logout must always clear local cookies even if token revocation fails.
-    }
+    after(async () => {
+      try {
+        const tenant = await resolveTenantRequest(req);
+        if (tenant.ok) {
+          await runWithTenant(tenant.tenant, () => revokeRefreshToken(token));
+        }
+      } catch {
+        // Cookie clearing and the logout response do not depend on the database.
+      }
+    });
   }
 
   const res = NextResponse.json({ message: 'تم تسجيل الخروج بنجاح' });
@@ -31,12 +48,6 @@ async function POSTHandler(req: Request) {
   // Clear refresh cookie at path /
   const clearOpts = clearRefreshCookieOptions();
   res.cookies.set(REFRESH_COOKIE, '', clearOpts);
-
-  // Clear legacy path /api/auth cookie if present on existing clients
-  res.cookies.set(REFRESH_COOKIE, '', {
-    ...clearOpts,
-    path: '/api/auth',
-  });
 
   // Access tokens are HttpOnly cookies and must be removed on every logout.
   res.cookies.set(ACCESS_COOKIE, '', clearAccessCookieOptions());
@@ -56,8 +67,11 @@ async function POSTHandler(req: Request) {
     path: SESSION_COOKIE_PATH,
     expires: new Date(0),
   });
+  appendLegacyCookieExpiry(res, REFRESH_COOKIE, 'Strict');
+  appendLegacyCookieExpiry(res, ACCESS_COOKIE, 'Strict');
+  appendLegacyCookieExpiry(res, SESSION_COOKIE, 'Lax');
 
   return res;
 }
 
-export const POST = withTenant(POSTHandler);
+export const POST = POSTHandler;

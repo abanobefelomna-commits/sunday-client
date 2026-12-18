@@ -347,7 +347,7 @@ export function NewsFeed({
           </div>
         </div>
       ) : (
-        <div className="flex justify-between items-center mb-4">
+        <div className="flex justify-between items-center mb-4 xm-hero-banner">
           <div>
             <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
               <span>{t("nav.news")}</span>

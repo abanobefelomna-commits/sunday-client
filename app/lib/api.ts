@@ -1,3 +1,5 @@
+import { takeStoredPushTokenForOwner } from "./push-token-storage";
+
 /**
  * Tenant resolution failures are produced by the server before any route
  * handler runs. Keep the raw English text out of the UI.
@@ -1948,7 +1950,16 @@ export async function unregisterPushToken(token: string): Promise<void> {
   await request('/api/push/tokens', {
     method: 'DELETE',
     body: JSON.stringify({ token }),
+    keepalive: true,
   });
+}
+
+/** Start an unload-safe server unregister request before a logout navigation. */
+export function beginPushLogoutCleanup(userId: string | null | undefined): void {
+  if (!userId) return;
+  const token = takeStoredPushTokenForOwner(userId);
+  if (!token) return;
+  void unregisterPushToken(token).catch(() => undefined);
 }
 
 export async function sendTestPush(): Promise<{ ok: boolean; sent: number; failed: number; code?: string; message?: string }> {

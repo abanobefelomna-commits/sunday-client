@@ -222,7 +222,7 @@ export default function PromotionPage() {
         </Link>
 
         <div className="card">
-          <div className="ch">
+          <div className="ch xm-hero-banner">
             <div>
               <h1 className="text-xl font-extrabold text-slate-900 dark:text-slate-100">
                 ترقية الفصول السنوية
@@ -394,7 +394,7 @@ export default function PromotionPage() {
 
         {history.length > 0 && (
           <div className="card">
-            <div className="ch">
+            <div className="ch xm-hero-banner">
               <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">
                 سجل الترقيات
               </h2>

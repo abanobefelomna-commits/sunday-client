@@ -22,6 +22,7 @@ import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
 import OfflineDataNotice from "../components/OfflineDataNotice";
 import { ChurchIdentityCard } from "../components/ChurchIdentityCard";
+import { ChristmasArt } from "../components/ChristmasArt";
 import { NewsFeed } from "../components/NewsFeed";
 import { MotionGroup, MotionInView, MotionItem } from "../components/motion";
 import {
@@ -241,6 +242,9 @@ export default function DashboardPage() {
 
   return (
     <div className="min-h-screen pb-32 dashboard-home">
+      <ChristmasArt name="sky-snow" className="xm-dashboard-scene-art" priority />
+      <ChristmasArt name="santa-sleigh-moon" className="xm-dashboard-sleigh-art" />
+      <ChristmasArt name="church" className="xm-dashboard-church-art" />
       <AppHeader />
 
       <main className="pg dashboard-page">
@@ -343,6 +347,9 @@ export default function DashboardPage() {
         {!isUnassignedServant ? (
           <>
             <MotionInView as="section" className="hero-inner-card" ariaLabel={t("dashboard.summaryAria")}>
+              <ChristmasArt name="pine-garland" className="xm-hero-garland" />
+              <ChristmasArt name="nativity" className="xm-hero-nativity" />
+              <ChristmasArt name="card-snow-edge" className="xm-hero-snow-edge" />
               <span className="eyebrow" style={{ color: "rgba(255,255,255,.82)" }}>
                 {t("dashboard.heroEyebrow")}
               </span>

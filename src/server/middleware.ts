@@ -48,7 +48,7 @@ export type { AccessContext } from './access';
 
 /**
  * Resolve the current user's role, linked servant and class scope.
- * Privileged roles (admin / priest / Ù…Ø³Ø¤ÙˆÙ„ / Ø£Ø¨ ÙƒØ§Ù‡Ù†) can access all classes.
+ * Privileged roles (admin / priest / مسؤول / أب كاهن) can access all classes.
  * Every other user is restricted to the classes explicitly assigned to their
  * servant record or matching their grade list.
  */
@@ -305,11 +305,11 @@ export function badRequest(message: string, code = 'BAD_REQUEST') {
   return NextResponse.json({ message, code, statusCode: 400 }, { status: 400 });
 }
 
-export function unauthorized(message = 'Ù„Ø§Ø²Ù… ØªØ³Ø¬Ù‘Ù„ Ø§Ù„Ø¯Ø®ÙˆÙ„ Ø§Ù„Ø£ÙˆÙ„') {
+export function unauthorized(message = 'لازم تسجّل الدخول الأول') {
   return NextResponse.json({ message, code: 'UNAUTHORIZED', statusCode: 401 }, { status: 401 });
 }
 
-export function forbidden(message = 'Ù…Ø´ Ù…Ø³Ù…ÙˆØ­ Ù„Ùƒ Ø¨Ø§Ù„ÙˆØµÙˆÙ„', code = 'FORBIDDEN') {
+export function forbidden(message = 'مش مسموح لك بالوصول', code = 'FORBIDDEN') {
   return NextResponse.json({ message, code, statusCode: 403 }, { status: 403 });
 }
 
@@ -325,11 +325,11 @@ export function forbiddenServiceSelection(
   const resolution = resolveRequestedServiceId(access, readExplicitServiceKey(req));
   if (resolution.ok) return null;
   return resolution.code === 'SERVICE_UNKNOWN'
-    ? forbidden('Ø§Ù„Ø®Ø¯Ù…Ø© Ø§Ù„Ù…Ø·Ù„ÙˆØ¨Ø© ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯Ø©', 'SERVICE_UNKNOWN')
-    : forbidden('ØºÙŠØ± Ù…Ø³Ù…ÙˆØ­ Ù„Ùƒ Ø¨Ø§Ù„ÙˆØµÙˆÙ„ Ø¥Ù„Ù‰ Ù‡Ø°Ù‡ Ø§Ù„Ø®Ø¯Ù…Ø©', 'SERVICE_NOT_ALLOWED');
+    ? forbidden('الخدمة المطلوبة غير موجودة', 'SERVICE_UNKNOWN')
+    : forbidden('غير مسموح لك بالوصول إلى هذه الخدمة', 'SERVICE_NOT_ALLOWED');
 }
 
-export function notFound(message = 'Ø§Ù„Ø¹Ù†ØµØ± ØºÙŠØ± Ù…ÙˆØ¬ÙˆØ¯') {
+export function notFound(message = 'العنصر غير موجود') {
   return NextResponse.json({ message, code: 'NOT_FOUND', statusCode: 404 }, { status: 404 });
 }
 
@@ -337,7 +337,7 @@ export function conflict(message: string, code = 'CONFLICT') {
   return NextResponse.json({ message, code, statusCode: 409 }, { status: 409 });
 }
 
-export function serverError(message = 'Ø­Ø¯Ø« Ø®Ø·Ø£ ÙÙŠ Ø§Ù„Ø®Ø§Ø¯Ù…') {
+export function serverError(message = 'حدث خطأ في الخادم') {
   return NextResponse.json({ message, code: 'SERVER_ERROR', statusCode: 500 }, { status: 500 });
 }
 

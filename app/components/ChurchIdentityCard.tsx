@@ -5,6 +5,7 @@ import { AlertCircle, Church as ChurchIcon, ShieldCheck } from "lucide-react";
 import { useI18n } from "../lib/app-i18n";
 import { brandFor } from "../lib/branding";
 import type { ChurchIdentity } from "../lib/api";
+import { ChristmasArt } from "./ChristmasArt";
 
 /**
  * Compact church & role context bar for Home.
@@ -78,6 +79,8 @@ export function ChurchIdentityCard({
       <span className="church-identity-brand" dir="ltr">
         {brand.englishName}
       </span>
+      <ChristmasArt name="card-snow-edge" className="xm-identity-snow-edge" />
+      <ChristmasArt name="holly" className="xm-identity-holly" />
     </div>
   );
 }

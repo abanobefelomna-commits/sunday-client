@@ -3,7 +3,7 @@
 import { useEffect } from "react";
 
 const CHRISTMAS_FONTS_HREF =
-  "https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Cairo:wght@400;500;600;700;800&family=Lalezar&display=swap";
+  "https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Cairo:wght@400;500;600;700;800&family=Lalezar&family=Noto+Naskh+Arabic:wght@500;600;700&family=Playfair+Display:wght@600;700;800&display=swap";
 
 const GREETING_CARD_FONTS_HREF =
   "https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@400;700&family=Cairo:wght@400;600;700&family=Caveat:wght@400;600;700&family=Dancing+Script:wght@400;700&family=Great+Vibes&family=Katibeh&family=Lalezar&family=Lateef:wght@400;700&display=swap";

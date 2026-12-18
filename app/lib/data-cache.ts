@@ -20,6 +20,7 @@ import {
   createCacheEntry,
   deleteMemoryEntries,
   isEntryFresh,
+  isEntryRetained,
   matchesInvalidation,
   readMemoryEntry,
   resolveCacheScope,
@@ -553,15 +554,31 @@ export function useCachedQuery<T>(options: UseCachedQueryOptions<T>): CachedQuer
   // Effects run after render. Do not expose the previous query's result during
   // the render where its user, tenant, permissions, or parameters just changed.
   const stateMatchesKey = state.key === key;
+  const immediateMemoryEntry = enabled ? readMemoryEntry<T>(key) : undefined;
+  const visibleState =
+    stateMatchesKey && state.data !== undefined
+      ? state
+      : immediateMemoryEntry && isEntryRetained(immediateMemoryEntry)
+        ? {
+            key,
+            data: immediateMemoryEntry.data,
+            error: null,
+            loading: false,
+            refreshing: isBrowserOnline(),
+            fromCache: true,
+            stale: !isEntryFresh(immediateMemoryEntry),
+            updatedAt: immediateMemoryEntry.updatedAt,
+          }
+        : null;
 
   return {
-    data: stateMatchesKey ? state.data : undefined,
-    error: stateMatchesKey ? state.error : null,
-    loading: enabled ? !stateMatchesKey || state.loading : false,
-    refreshing: enabled && stateMatchesKey ? state.refreshing : false,
-    fromCache: stateMatchesKey && state.fromCache,
-    stale: stateMatchesKey && state.stale,
-    updatedAt: stateMatchesKey ? state.updatedAt : null,
+    data: visibleState?.data,
+    error: visibleState?.error ?? null,
+    loading: enabled ? !visibleState || visibleState.loading : false,
+    refreshing: enabled && (visibleState?.refreshing ?? false),
+    fromCache: visibleState?.fromCache ?? false,
+    stale: visibleState?.stale ?? false,
+    updatedAt: visibleState?.updatedAt ?? null,
     refetch,
   };
 }

@@ -109,18 +109,14 @@ export default function ServantsPage() {
   const longPressTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    let active = true;
-    void Promise.resolve().then(() => {
-      if (!active) return;
+    const syncIdentity = () => {
       setCurrentUser(getStoredUser());
-      if (typeof window !== "undefined") {
-        const queryClass = new URLSearchParams(window.location.search).get("classId");
-        if (queryClass) setFilterClassId(queryClass);
-      }
-    });
-    return () => {
-      active = false;
     };
+    window.addEventListener("ss:identity-change", syncIdentity);
+    queueMicrotask(syncIdentity);
+    const queryClass = new URLSearchParams(window.location.search).get("classId");
+    if (queryClass) queueMicrotask(() => setFilterClassId(queryClass));
+    return () => window.removeEventListener("ss:identity-change", syncIdentity);
   }, []);
 
   useEffect(() => {

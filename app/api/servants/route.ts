@@ -58,8 +58,6 @@ async function GETHandler(req: Request) {
     const access = await getAccessContext(auth);
     const serviceDenied = forbiddenServiceSelection(req, access);
     if (serviceDenied) return serviceDenied;
-    await ensureDefaultClasses();
-
     const { searchParams } = new URL(req.url);
     const rawSearch = searchParams.get('search') || searchParams.get('name') || null;
     const search = rawSearch ? escapeLikePattern(rawSearch) : null;
@@ -69,6 +67,9 @@ async function GETHandler(req: Request) {
     // It is only honoured for accounts allowed to see contact details.
     const rawPhone = canViewContact ? searchParams.get('phone') || null : null;
     const phone = rawPhone ? escapeLikePattern(rawPhone) : null;
+    const contactColumns = canViewContact
+      ? 's."phone", s."email"'
+      : 'NULL::text AS "phone", NULL::text AS "email"';
     const rawClassId = searchParams.get('classId');
     if (rawClassId && !isUuid(rawClassId)) return badRequest('معرّف الفصل غير صالح');
     const classId = rawClassId || null;
@@ -90,11 +91,14 @@ async function GETHandler(req: Request) {
     // working. PostgreSQL resolves every relation while planning the statement,
     // even when the branch would not be evaluated, so the service predicate is
     // omitted entirely when the schema is absent.
-    const serviceFilterClause = servantDirectoryServiceClause(await hasServicesSchema());
+    const serviceFilterClause = servantDirectoryServiceClause(
+      serviceFilterIds ? await hasServicesSchema() : false,
+    );
 
     // Every registered member of the church can browse the servant directory.
     // Contact details are removed below unless the account may view them.
-    const servants = await query<{
+    const [servants, countRow] = await Promise.all([
+      query<{
       id: string;
       name: string;
       phone: string;
@@ -107,8 +111,7 @@ async function GETHandler(req: Request) {
       `SELECT DISTINCT
          s."id",
          s."name",
-         s."phone",
-         s."email",
+         ${contactColumns},
          s."role",
          s."avatar",
          s."createdAt",
@@ -123,9 +126,8 @@ async function GETHandler(req: Request) {
        ORDER BY s."createdAt" DESC
        LIMIT $6 OFFSET $7`,
       [search, role, phone, classId, serviceFilterIds, limit, offset],
-    );
-
-    const countRow = await queryOne<{ total: number }>(
+    ),
+    queryOne<{ total: number }>(
       `SELECT COUNT(DISTINCT s."id")::int AS total
        FROM "servants" s
        LEFT JOIN "servants_classes" sc ON sc."servantsId" = s."id"
@@ -135,7 +137,8 @@ async function GETHandler(req: Request) {
          AND ($4::uuid IS NULL OR sc."classesId" = $4)
          ${serviceFilterClause}`,
       [search, role, phone, classId, serviceFilterIds],
-    );
+    ),
+    ]);
 
     const total = countRow?.total || 0;
 
@@ -143,8 +146,9 @@ async function GETHandler(req: Request) {
     const servantIds = servants.map((s) => s.id);
     const classesMap: Record<string, Array<{ id: string; name: string; grade: string; isClassLeader: boolean }>> = {};
 
-    if (servantIds.length > 0) {
-      const classRows = await query<{
+    const [classRows, transferRows] = servantIds.length > 0
+      ? await Promise.all([
+      query<{
         servantId: string;
         classId: string;
         className: string;
@@ -161,33 +165,8 @@ async function GETHandler(req: Request) {
          JOIN "classes" c ON c."id" = sc."classesId"
          WHERE sc."servantsId" = ANY($1::uuid[])`,
         [servantIds],
-      );
-
-      for (const row of classRows) {
-        if (!classesMap[row.servantId]) {
-          classesMap[row.servantId] = [];
-        }
-        classesMap[row.servantId].push({
-          id: row.classId,
-          name: row.className,
-          grade: row.classGrade,
-          isClassLeader: row.isClassLeader,
-        });
-      }
-    }
-
-    // The latest transfer is part of the servant row so the list can offer
-    // "cancel transfer" without a second round trip. A later cancellation
-    // supersedes the move and hides the action.
-    const lastTransfers = new Map<string, {
-      fromClassId: string;
-      fromClassName: string;
-      toClassId: string;
-      toClassName: string;
-      at: Date;
-    }>();
-    if (servantIds.length > 0) {
-      const transferRows = await query<{
+      ),
+      query<{
         entityId: string;
         action: string;
         before: Record<string, unknown> | null;
@@ -202,8 +181,34 @@ async function GETHandler(req: Request) {
            AND "entityId" = ANY($1::uuid[])
          ORDER BY "entityId", "createdAt" DESC`,
         [servantIds],
-      );
+      ),
+    ])
+      : [[], []] as [
+        Array<{ servantId: string; classId: string; className: string; classGrade: string; isClassLeader: boolean }>,
+        Array<{ entityId: string; action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; createdAt: Date }>,
+      ];
 
+    for (const row of classRows) {
+      if (!classesMap[row.servantId]) classesMap[row.servantId] = [];
+      classesMap[row.servantId].push({
+        id: row.classId,
+        name: row.className,
+        grade: row.classGrade,
+        isClassLeader: row.isClassLeader,
+      });
+    }
+
+    // The latest transfer is part of the servant row so the list can offer
+    // "cancel transfer" without a second round trip. A later cancellation
+    // supersedes the move and hides the action.
+    const lastTransfers = new Map<string, {
+      fromClassId: string;
+      fromClassName: string;
+      toClassId: string;
+      toClassName: string;
+      at: Date;
+    }>();
+    if (servantIds.length > 0) {
       for (const row of transferRows) {
         if (row.action !== 'servant.transferred' && row.action !== 'class_member.transferred') {
           continue;

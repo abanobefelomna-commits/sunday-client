@@ -546,10 +546,14 @@ test('a stored device token is bound to the signed-in account', () => {
 
   const header = read('app/components/AppHeader.tsx');
   assert.match(header, /disablePushNotifications/);
+  const logoutStart = header.indexOf('const handleLogout = () =>');
+  const logoutEnd = header.indexOf('\n  };', logoutStart);
+  const logoutHandler = header.slice(logoutStart, logoutEnd);
   assert.ok(
-    header.indexOf('disablePushNotifications') < header.indexOf('clearStoredAuthAsync()'),
-    'the device must be unregistered before the session is cleared',
+    logoutHandler.indexOf('disablePushNotifications') < logoutHandler.indexOf('clearStoredAuthAsync()'),
+    'push cleanup must start before browser identity cleanup',
   );
+  assert.doesNotMatch(logoutHandler, /await\s+disablePushNotifications/);
 });
 
 test('notification settings API is privileged and validates values', () => {

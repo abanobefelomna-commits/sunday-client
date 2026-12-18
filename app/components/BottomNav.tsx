@@ -13,8 +13,10 @@ import {
   visibleSecondaryNav,
   type NavItem,
 } from "../lib/navigation";
-import { LayoutGrid, X } from "lucide-react";
+import { LayoutGrid, Snowflake, X } from "lucide-react";
 import ChristmasModeToggle from "./ChristmasModeToggle";
+import { ChristmasArt, useChristmasArtAvailable } from "./ChristmasArt";
+import { useChristmasModeOptional } from "./ChristmasModeProvider";
 
 export default function BottomNav() {
   const pathname = usePathname();
@@ -23,6 +25,9 @@ export default function BottomNav() {
   const moreOpen = openedAtPath === pathname;
   const reduceMotion = useReducedMotion();
   const { t } = useI18n();
+  const christmasMode = useChristmasModeOptional();
+  const christmasEnabled = christmasMode?.enabled === true;
+  const hasGoldenCross = useChristmasArtAvailable("golden-cross");
 
   useEffect(() => {
     const sync = () => setUser(getStoredUser());
@@ -30,6 +35,11 @@ export default function BottomNav() {
     window.addEventListener("ss:identity-change", sync);
     return () => window.removeEventListener("ss:identity-change", sync);
   }, []);
+
+  const closeXmasNav = () => {
+    document.documentElement.classList.remove("xmas-nav-open");
+    window.dispatchEvent(new CustomEvent("ss:xmas-nav", { detail: false }));
+  };
 
   // Permission-aware, and deliberately without a notifications entry: the
   // unread bell in the top bar is the single place notifications live.
@@ -49,6 +59,7 @@ export default function BottomNav() {
         href={item.href}
         className={`${secondaryStyle ? "secondary" : ""} ${active ? "on" : ""}`.trim()}
         aria-current={active ? "page" : undefined}
+        onClick={christmasEnabled ? closeXmasNav : undefined}
       >
         {active && (
           <motion.span
@@ -62,14 +73,32 @@ export default function BottomNav() {
           <Icon className={secondaryStyle ? "h-[18px] w-[18px]" : "h-5 w-5"} />
         </span>
         <span className="nav-item-label">{t(item.key)}</span>
+        {active && christmasEnabled ? (
+          <Snowflake className="nav-active-snowflake" aria-hidden="true" />
+        ) : null}
       </Link>
     );
   };
 
   return (
     <>
-      <nav className="tb2" aria-label={t("nav.primaryAria")}>
-        <div className="sidebar-brand" aria-hidden="true">
+      <div
+        className="xmas-nav-backdrop"
+        role="presentation"
+        aria-hidden="true"
+        onClick={closeXmasNav}
+      />
+      <nav className="tb2" id="app-sidebar-nav" aria-label={t("nav.primaryAria")}>
+        {christmasEnabled ? (
+          <>
+            <ChristmasArt name="pine-garland" className="xm-sidebar-garland" />
+            <ChristmasArt name="golden-cross" className="xm-sidebar-cross" />
+            <ChristmasArt name="card-snow-edge" className="xm-sidebar-snow-edge" />
+            <ChristmasArt name="snowy-trees" className="xm-sidebar-trees" />
+            <ChristmasArt name="snowman-gifts" className="xm-sidebar-snowman" />
+          </>
+        ) : null}
+        <div className={`sidebar-brand ${christmasEnabled && hasGoldenCross ? "has-cross-art" : ""}`.trim()} aria-hidden="true">
           <span className="sidebar-brand-mark">✝</span>
           <span>{t("common.appName")}</span>
         </div>

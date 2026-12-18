@@ -158,6 +158,10 @@ export function isEntryFresh(entry: CacheEntry, now = Date.now()): boolean {
   return entry.expiresAt > now;
 }
 
+export function isEntryRetained(entry: CacheEntry, now = Date.now()): boolean {
+  return entry.purgeAfter > now;
+}
+
 export function createCacheEntry<T>(input: {
   type: string;
   params?: unknown;

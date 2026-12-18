@@ -282,7 +282,7 @@ export default function ClassLibraryPage({ params }: { params: Promise<{ id: str
           <ArrowRight size={14} className="rotate-180" aria-hidden="true" />
           {s.back}
         </Link>
-        <div className="mb-4">
+        <div className="mb-4 xm-hero-banner">
           <h1 className="flex items-center gap-2 text-2xl font-extrabold text-slate-900 dark:text-slate-100">
             <BookOpen className="h-6 w-6 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />
             {s.title}

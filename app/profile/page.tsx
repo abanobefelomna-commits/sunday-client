@@ -206,7 +206,7 @@ export default function ProfilePage() {
 
         {/* Profile Card Header with Avatar */}
         <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8 shadow-sm relative overflow-hidden mb-6">
-          <div className="absolute top-0 right-0 left-0 h-28 bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-500 opacity-90"></div>
+          <div className="xm-profile-banner absolute top-0 right-0 left-0 h-28 bg-gradient-to-r from-blue-600 via-indigo-600 to-sky-500 opacity-90"></div>
 
           <div className="relative pt-8 flex flex-col sm:flex-row items-center sm:items-end gap-5">
             {/* Avatar Circle with Upload Trigger */}

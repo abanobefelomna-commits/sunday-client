@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -8,15 +8,18 @@ import {
   Bell,
   Languages,
   LogOut,
+  Menu,
   Moon,
   Search,
   Sun,
   User,
+  X,
 } from "lucide-react";
 import CommandPalette from "./CommandPalette";
 import PushPermissionBanner from "./PushPermissionBanner";
 import { NAV_ICONS } from "./nav-icons";
 import {
+  beginPushLogoutCleanup,
   clearStoredAuthAsync,
   getCurrentUser,
   getImageUrl,
@@ -46,6 +49,9 @@ export default function AppHeader() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [unread, setUnread] = useState(0);
   const [theme, setTheme] = useState<"light" | "dark">("light");
+  const [navOpen, setNavOpen] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  const logoutStarted = useRef(false);
   const pathname = usePathname();
   const { t, locale, setLocale } = useI18n();
   const { enabled: christmasEnabled } = useChristmasMode();
@@ -88,11 +94,55 @@ export default function AppHeader() {
     loadUnread();
     const interval = window.setInterval(loadUnread, 60_000);
     return () => window.clearInterval(interval);
-  }, [loadUnread, pathname]);
+  }, [loadUnread]);
 
   useEffect(() => {
     Promise.resolve().then(() => setMenuOpen(false));
   }, [pathname]);
+
+  // Christmas mode uses an off-canvas snowy sidebar on phones/tablets. The
+  // open state lives on <html> so the nav itself can react and close cleanly.
+  useEffect(() => {
+    const onNavState = (event: Event) => {
+      setNavOpen(Boolean((event as CustomEvent<boolean>).detail));
+    };
+    window.addEventListener("ss:xmas-nav", onNavState);
+    return () => window.removeEventListener("ss:xmas-nav", onNavState);
+  }, []);
+
+  useEffect(() => {
+    if (!christmasEnabled) {
+      Promise.resolve().then(() => {
+        document.documentElement.classList.remove("xmas-nav-open");
+        setNavOpen(false);
+      });
+    }
+  }, [christmasEnabled]);
+
+  useEffect(() => {
+    const close = () => {
+      document.documentElement.classList.remove("xmas-nav-open");
+      window.dispatchEvent(new CustomEvent("ss:xmas-nav", { detail: false }));
+    };
+    Promise.resolve().then(close);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!navOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      document.documentElement.classList.remove("xmas-nav-open");
+      window.dispatchEvent(new CustomEvent("ss:xmas-nav", { detail: false }));
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [navOpen]);
+
+  const toggleXmasNav = () => {
+    const next = !navOpen;
+    document.documentElement.classList.toggle("xmas-nav-open", next);
+    window.dispatchEvent(new CustomEvent("ss:xmas-nav", { detail: next }));
+  };
 
   const toggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
@@ -101,26 +151,29 @@ export default function AppHeader() {
     document.documentElement.setAttribute("data-theme", next);
   };
 
-  const handleLogout = async () => {
-    // Stop this device from receiving further pushes before the session is
-    // cleared. Generic payloads are still a signal on a shared phone, so the
-    // registration is removed rather than left behind for the next account.
-    try {
-      const { disablePushNotifications } = await import("@/src/lib/firebase/messaging");
-      await disablePushNotifications();
-    } catch {
-      // Push is optional; logout must succeed even when it is unavailable.
-    }
-    try {
-      const { getChristmasAudio } = await import("../lib/christmas-audio");
-      getChristmasAudio().stop();
-    } catch {
-      // ignore if audio was never loaded
-    }
-    await clearStoredAuthAsync();
+  const handleLogout = () => {
+    if (logoutStarted.current) return;
+    logoutStarted.current = true;
+    setLoggingOut(true);
+    setMenuOpen(false);
+    const signingOutUserId = getStoredUser()?.id ?? user?.id ?? null;
+
+    // Synchronously remove local token ownership and start the authenticated
+    // keepalive unregister request before the document navigates away.
+    beginPushLogoutCleanup(signingOutUserId);
+    // Start Firebase token and subscription cleanup without waiting for its SDK.
+    void import("@/src/lib/firebase/messaging")
+      .then(({ disablePushNotifications }) => disablePushNotifications(signingOutUserId))
+      .catch(() => undefined);
+    // Clear the browser identity synchronously and start cache cleanup before
+    // leaving. Neither IndexedDB nor push cleanup delays the server cookie clear.
+    void clearStoredAuthAsync().catch(() => undefined);
+    void import("../lib/christmas-audio")
+      .then(({ getChristmasAudio }) => getChristmasAudio().stop())
+      .catch(() => undefined);
     // Server route clears the httpOnly session + refresh cookies, then redirects
     // to the public landing page. This avoids a stale proxy session loop.
-    window.location.assign("/logout");
+    window.location.replace("/logout");
   };
 
   const initial = user?.name ? user.name.replace(/^أ\.\s*/, "").trim().charAt(0) : "؟";
@@ -155,24 +208,41 @@ export default function AppHeader() {
 
   return (
     <>
-      <header className="ab">
+      {loggingOut ? (
+        <div className="fixed inset-0 z-[100] grid place-items-center bg-white/90 text-sm font-semibold text-slate-700 dark:bg-slate-950/90 dark:text-slate-200" role="status" aria-live="polite">
+          {t("nav.logout")}…
+        </div>
+      ) : null}
+      <header className="ab" aria-busy={loggingOut}>
         <Link href="/dashboard" className="abb" aria-label={t("common.appName")}>
           <span className="lg2">✝</span>
           <span className="flex min-w-0 flex-col leading-tight">
             <span className="truncate">{t("common.appName")}</span>
             {locale === "en" ? null : (
-              <small className="truncate max-w-[210px] text-[9px] font-medium opacity-60" dir="ltr">
+              <small className="abb-sub truncate max-w-[210px] text-[9px] font-medium opacity-60" dir="ltr">
                 {brandFor(locale).englishName}
               </small>
             )}
             {user?.church?.name ? (
-              <small className="truncate max-w-[180px] text-[10px] font-semibold opacity-70" dir="auto">
+              <small className="abb-church truncate max-w-[180px] text-[10px] font-semibold opacity-70" dir="auto">
                 {user.church.name}
               </small>
             ) : null}
           </span>
         </Link>
         <div className="tu">
+          {christmasEnabled ? (
+            <button
+              type="button"
+              className="ib xmas-menu-btn"
+              onClick={toggleXmasNav}
+              aria-label={navOpen ? t("nav.menuClose") : t("nav.menuOpen")}
+              aria-expanded={navOpen}
+              aria-controls="app-sidebar-nav"
+            >
+              {navOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            </button>
+          ) : null}
           {switcherServices.length > 1 ? (
             <select
               value={activeServiceKey}
@@ -383,6 +453,7 @@ export default function AppHeader() {
                   <button
                     type="button"
                     onClick={handleLogout}
+                    disabled={loggingOut}
                     className="px-2.5 py-2 text-sm font-medium rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 transition flex items-center gap-2.5 text-red-600 dark:text-red-400 text-start"
                   >
                     <LogOut className="h-4 w-4" aria-hidden="true" />

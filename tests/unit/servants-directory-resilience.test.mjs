@@ -42,7 +42,11 @@ test('service-aware tenants keep the class and membership service scope', () => 
 
 test('the servant directory route guards a missing services schema', () => {
   assert.match(servantsRoute, /hasServicesSchema/);
-  assert.match(servantsRoute, /servantDirectoryServiceClause\(await hasServicesSchema\(\)\)/);
+  assert.match(servantsRoute, /servantDirectoryServiceClause\(/);
+  assert.match(servantsRoute, /serviceFilterIds \? await hasServicesSchema\(\) : false/);
+  assert.match(servantsRoute, /const \[servants, countRow\] = await Promise\.all/);
+  assert.match(servantsRoute, /const \[classRows, transferRows\].*await Promise\.all/s);
+  assert.doesNotMatch(servantsRoute.slice(0, servantsRoute.indexOf('async function POSTHandler')), /await ensureDefaultClasses\(\)/);
 
   // A failure may be logged, but never the full error object (which can carry
   // query parameters, contact details, and row data).

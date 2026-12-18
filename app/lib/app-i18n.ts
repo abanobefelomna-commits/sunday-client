@@ -34,6 +34,11 @@ const ar = {
   "common.childCount": "{count} طفل",
   "common.servantCount": "{count} خادم",
   "common.optional": "اختياري",
+  "common.retry": "إعادة المحاولة",
+  "common.notFoundTitle": "الصفحة غير موجودة",
+  "common.notFoundBody": "الصفحة التي تبحث عنها غير متاحة أو تم نقلها. يمكنك العودة إلى لوحة التحكم أو الصفحة الرئيسية.",
+  "common.errorTitle": "حدث خطأ غير متوقع",
+  "common.errorBody": "تعذر تحميل هذه الصفحة. حاول مرة أخرى، وإن استمرت المشكلة فعُد إلى لوحة التحكم.",
 
   // Navigation and shell
   "nav.dashboard": "لوحة التحكم",
@@ -1711,6 +1716,11 @@ const en: Record<AppMessageKey, string> = {
   "common.childCount": "{count} children",
   "common.servantCount": "{count} servants",
   "common.optional": "optional",
+  "common.retry": "Try again",
+  "common.notFoundTitle": "Page not found",
+  "common.notFoundBody": "The page you are looking for is unavailable or has moved. You can return to the dashboard or the home page.",
+  "common.errorTitle": "Something went wrong",
+  "common.errorBody": "This page could not be loaded. Please try again, or return to the dashboard if the problem continues.",
 
   "nav.dashboard": "Dashboard",
   "nav.children": "Children",
