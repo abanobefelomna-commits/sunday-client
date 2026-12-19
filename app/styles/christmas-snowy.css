@@ -906,6 +906,42 @@ html[data-christmas="true"] .table-wrap {
   -webkit-backdrop-filter: blur(14px);
   color: var(--xm-ink);
 }
+/* Frosted child rows and tiles with a soft, reduced-motion-aware sparkle. */
+html[data-christmas="true"] .listrow-person,
+html[data-christmas="true"] .class-card,
+html[data-christmas="true"] .class-card-locked,
+html[data-christmas="true"] .dashboard-class-card,
+html[data-christmas="true"] .kpi {
+  position: relative;
+  border-color: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 16px 34px -25px rgba(9, 35, 82, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.96);
+  transition: transform 220ms ease, box-shadow 220ms ease, border-color 220ms ease;
+}
+html[data-christmas="true"] .listrow-person::after,
+html[data-christmas="true"] .class-card::after,
+html[data-christmas="true"] .class-card-locked::after,
+html[data-christmas="true"] .dashboard-class-card::after {
+  content: "✦";
+  position: absolute;
+  inset-block-start: 12px;
+  inset-inline-end: 14px;
+  color: rgba(255, 255, 255, 0.94);
+  font-size: 0.72rem;
+  text-shadow: 0 0 10px #fff, 0 0 18px rgba(112, 166, 255, 0.85);
+  pointer-events: none;
+  animation: xm-card-sparkle 3.8s ease-in-out infinite;
+}
+html[data-christmas="true"] .listrow-person:hover,
+html[data-christmas="true"] .class-card:hover,
+html[data-christmas="true"] .dashboard-class-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(232, 182, 76, 0.72);
+  box-shadow: 0 22px 38px -25px rgba(9, 35, 82, 0.7), inset 0 1px 0 #fff;
+}
+@keyframes xm-card-sparkle {
+  0%, 100% { opacity: 0.5; transform: scale(0.82) rotate(-12deg); }
+  50% { opacity: 1; transform: scale(1.18) rotate(12deg); }
+}
 html[data-christmas="true"] .surface-pad {
   padding: clamp(18px, 2.6vw, 26px);
 }
@@ -2448,7 +2484,21 @@ html[data-christmas="true"][dir="rtl"] .dashboard-home > .xm-art--sky-snow {
 @media print {
   html[data-christmas="true"],
   html[data-christmas="true"] body,
-  html[data-christmas="true"] body:has(.dashboard-page) {
+html[data-christmas="true"] body::after {
+  content: "";
+  position: fixed;
+  z-index: 0;
+  inset-inline: 0;
+  inset-block-end: 0;
+  height: clamp(48px, 8vh, 94px);
+  pointer-events: none;
+  background:
+    radial-gradient(90% 100% at 8% 100%, rgba(255,255,255,.98) 0 38%, transparent 70%),
+    radial-gradient(75% 105% at 48% 108%, rgba(246,251,255,.96) 0 35%, transparent 72%),
+    radial-gradient(85% 100% at 92% 105%, rgba(255,255,255,.98) 0 39%, transparent 72%);
+  filter: drop-shadow(0 -8px 18px rgba(255,255,255,.5));
+}
+html[data-christmas="true"] body:has(.dashboard-page) {
     background: #ffffff !important;
     background-image: none !important;
     color: #111111 !important;
