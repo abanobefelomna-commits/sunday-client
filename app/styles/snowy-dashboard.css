@@ -1,0 +1,777 @@
+/* ============================================================================
+   Snowy Christmas Church Dashboard
+   Reference: .stitch/references/winter-church-auth/uploads/snowy-christmas-church-dashboard-e76d39.png
+   Strictly scoped to html:not([data-christmas="true"]) .dashboard-snowy-root so:
+   - It displays immediately on /dashboard year-round (matching the requested design)
+   - It never conflicts with christmas-snowy.css when seasonal mode activates
+   - It never leaks to /, /login, /register, or other routes
+   ============================================================================ */
+
+html:not([data-christmas="true"]) .dashboard-snowy-root {
+  --sd-navy: #0b1f4b;
+  --sd-navy-soft: #243b68;
+  --sd-mute: #3f567f;
+  --sd-red: #c8102e;
+  --sd-red-hi: #e3261f;
+  --sd-red-deep: #9a0a18;
+  --sd-blue: #1d4ed8;
+  --sd-gold: #e8b64c;
+  --sd-gold-deep: #c48c22;
+  --sd-gold-pale: #fde68a;
+  --sd-green: #0f5132;
+  --sd-green-hi: #17623f;
+  --sd-line: rgba(132, 168, 226, 0.36);
+  --sd-serif: var(--font-wca-display), "Libre Baskerville", Georgia, "Times New Roman", serif;
+  --sd-body: var(--font-wca-body), "Lato", var(--font-cairo), system-ui, sans-serif;
+
+  /* Map shared UI tokens on dashboard so buttons, badges & cards match */
+  --ink: #0b1f4b;
+  --mute: #3f567f;
+  --line: rgba(132, 168, 226, 0.34);
+  --card: rgba(255, 255, 255, 0.92);
+  --pri: #c8102e;
+  --pri-hover: #9a0a18;
+  --accent: #1d4ed8;
+  --accent-soft: #e7f0ff;
+  --ok: #0f5132;
+  --ok-soft: #dcf5ed;
+  --warn: #b45309;
+  --warn-soft: #fef3c7;
+  --danger: #c8102e;
+  --danger-soft: #fde8ea;
+
+  position: relative;
+  isolation: isolate;
+  min-height: 100vh;
+  overflow-x: clip;
+  color: var(--sd-navy);
+  font-family: var(--sd-body);
+  background:
+    radial-gradient(56% 32% at 88% 4%, rgba(13, 51, 112, 0.22), transparent 70%),
+    radial-gradient(46% 28% at 18% 0%, rgba(255, 255, 255, 0.85), transparent 72%),
+    linear-gradient(180deg, #dfecfc 0%, #eef4ff 380px, #f4f8ff 64%, #e9f1fd 100%);
+}
+
+html[dir="rtl"]:not([data-christmas="true"]) .dashboard-snowy-root {
+  --sd-serif: var(--font-cairo), "Cairo", Tahoma, sans-serif;
+  --sd-body: var(--font-cairo), "Cairo", Tahoma, sans-serif;
+}
+
+/* Dark theme harmony on dashboard */
+html[data-theme="dark"]:not([data-christmas="true"]) .dashboard-snowy-root {
+  --sd-navy: #eef4ff;
+  --sd-navy-soft: #c7d6f0;
+  --sd-mute: #a8bbd9;
+  --ink: #eef4ff;
+  --mute: #a8bbd9;
+  --line: rgba(140, 175, 235, 0.28);
+  --card: rgba(16, 30, 58, 0.9);
+  background:
+    radial-gradient(60% 34% at 82% 4%, rgba(29, 78, 216, 0.28), transparent 68%),
+    linear-gradient(180deg, #07132c 0%, #0b1b3d 420px, #0c1730 100%);
+}
+
+/* Full-width starry snowy sky backdrop behind header + greeting */
+html:not([data-christmas="true"]) .dashboard-snowy-sky {
+  position: absolute;
+  z-index: 0;
+  inset-block-start: 0;
+  inset-inline: 0;
+  height: 360px;
+  pointer-events: none;
+  overflow: hidden;
+  background-image: url("/images/christmas/sky-snow.webp");
+  background-size: cover;
+  background-position: right 62%;
+  background-repeat: no-repeat;
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 72%, transparent 100%);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-sky::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(241, 247, 255, 0.94) 0%,
+    rgba(235, 244, 255, 0.84) 38%,
+    rgba(235, 244, 255, 0.22) 68%,
+    rgba(11, 31, 75, 0.08) 100%
+  );
+}
+
+html[dir="rtl"]:not([data-christmas="true"]) .dashboard-snowy-sky {
+  background-position: right 62%;
+  transform: scaleX(-1);
+}
+
+html[data-theme="dark"]:not([data-christmas="true"]) .dashboard-snowy-sky::after {
+  background: linear-gradient(
+    90deg,
+    rgba(7, 19, 44, 0.92) 0%,
+    rgba(11, 27, 61, 0.72) 42%,
+    rgba(11, 27, 61, 0.22) 72%,
+    rgba(7, 19, 44, 0.14) 100%
+  );
+}
+
+/* Top header bar (.ab) */
+html:not([data-christmas="true"]) .dashboard-snowy-root .ab {
+  position: relative;
+  z-index: 20;
+  min-height: 78px;
+  padding: 12px 24px;
+  background: linear-gradient(180deg, rgba(241, 247, 255, 0.62), rgba(235, 244, 255, 0.18));
+  border-bottom: 1px solid rgba(255, 255, 255, 0.42);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+html[data-theme="dark"]:not([data-christmas="true"]) .dashboard-snowy-root .ab {
+  background: linear-gradient(180deg, rgba(7, 19, 44, 0.7), rgba(7, 19, 44, 0.22));
+  border-bottom-color: rgba(140, 175, 235, 0.2);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .ab .lg2 {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, #3b82f6, #1d4ed8);
+  color: #ffffff;
+  font-size: 1.25rem;
+  box-shadow: 0 8px 20px -8px rgba(29, 78, 216, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .ab .abb > span:last-child > span {
+  color: var(--sd-navy);
+  font-family: var(--sd-serif);
+  font-weight: 700;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .ab .abb-church {
+  color: var(--sd-red);
+  opacity: 0.95;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .ab .ib {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  color: #0b1f4b;
+  box-shadow: 0 8px 18px -10px rgba(11, 31, 75, 0.42);
+  transition: transform 150ms ease, background-color 150ms ease, color 150ms ease;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .ab .ib:hover {
+  background: #ffffff;
+  color: var(--sd-red);
+  transform: translateY(-1px);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .ab .av {
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  border: 2.5px solid #e8b64c;
+  box-shadow: 0 0 0 2px rgba(200, 16, 46, 0.45), 0 8px 18px -10px rgba(11, 31, 75, 0.55);
+}
+
+/* Main dashboard container */
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page {
+  position: relative;
+  z-index: 2;
+  padding: 18px 20px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Welcome / Greeting & Action Pills */
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .page-head {
+  min-height: 196px;
+  align-content: center;
+  align-items: flex-start;
+  gap: 12px 24px;
+  padding: 8px 8px 4px;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .page-head .eyebrow {
+  color: #1750b5;
+  font-size: 0.94rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+html[data-theme="dark"]:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .page-head .eyebrow {
+  color: var(--sd-gold-pale);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .page-head h1 {
+  color: var(--sd-navy);
+  font-family: var(--sd-serif);
+  font-size: clamp(1.75rem, 3vw, 2.45rem);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.65);
+}
+
+html[data-theme="dark"]:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .page-head h1 {
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.5);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .page-head p {
+  color: var(--sd-navy-soft);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .head-actions {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .head-actions .btn {
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #c8102e 0%, #9a0a18 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  font-size: 0.9rem;
+  font-weight: 700;
+  box-shadow: 0 10px 22px -10px rgba(154, 10, 24, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .head-actions .btn:hover {
+  background: linear-gradient(90deg, #e3261f 0%, #b00e26 100%);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .head-actions .btn.ghost {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.97), rgba(231, 241, 255, 0.92));
+  border: 1px solid rgba(132, 168, 226, 0.55);
+  color: #0b1f4b;
+  box-shadow: 0 8px 18px -12px rgba(11, 31, 75, 0.45);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .head-actions .btn.ghost:hover {
+  background: #ffffff;
+  border-color: rgba(232, 182, 76, 0.85);
+  color: #c8102e;
+}
+
+/* Church Identity Strip */
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .church-identity {
+  position: relative;
+  min-height: 86px;
+  gap: 14px;
+  padding: 14px 24px;
+  padding-inline-end: 96px;
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  border-radius: 24px;
+  background-color: #f8fbff;
+  background-image:
+    url("/images/christmas/holly.svg"),
+    radial-gradient(90% 150% at 6% 0%, rgba(255, 255, 255, 0.95), transparent 60%),
+    linear-gradient(180deg, rgba(251, 253, 255, 0.98), rgba(226, 239, 255, 0.94));
+  background-repeat: no-repeat, no-repeat, no-repeat;
+  background-position: right 18px center, left top, center;
+  background-size: 64px auto, 100% 100%, 100% 100%;
+  box-shadow: 0 18px 34px -24px rgba(11, 31, 75, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  overflow: hidden;
+}
+
+html[dir="rtl"]:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .church-identity {
+  background-position: left 18px center, right top, center;
+}
+
+html[data-theme="dark"]:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .church-identity {
+  background-color: rgba(16, 30, 58, 0.92);
+  background-image:
+    url("/images/christmas/holly.svg"),
+    linear-gradient(180deg, rgba(20, 38, 74, 0.94), rgba(12, 24, 48, 0.94));
+  border-color: rgba(140, 175, 235, 0.3);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .church-identity-mark {
+  width: 54px;
+  height: 54px;
+  border: 3px solid #e8b64c;
+  border-radius: 50%;
+  color: #f7dfa4;
+  background: linear-gradient(145deg, #17623f, #0f5132);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.88), 0 10px 20px -12px rgba(15, 81, 50, 0.72);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .church-identity-eyebrow {
+  color: #0f5132;
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+}
+
+html[data-theme="dark"]:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .church-identity-eyebrow {
+  color: #8fe0b8;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .church-identity-name {
+  color: var(--sd-navy);
+  font-family: var(--sd-serif);
+  font-size: clamp(1.06rem, 2vw, 1.32rem);
+  font-weight: 700;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .church-identity-brand {
+  color: #0f5132;
+  font-weight: 800;
+  font-size: 0.92rem;
+}
+
+html[data-theme="dark"]:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .church-identity-brand {
+  color: #8fe0b8;
+}
+
+/* Midnight Nativity Hero Banner */
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .hero-inner-card {
+  position: relative;
+  min-height: 248px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 30px 36px;
+  padding-inline-end: 28%;
+  border: 1px solid rgba(232, 182, 76, 0.35);
+  border-radius: 26px;
+  overflow: hidden;
+  color: #ffffff;
+  background-color: #06245a;
+  background-image:
+    url("/images/christmas/pine-garland.svg"),
+    linear-gradient(90deg, rgba(2, 23, 65, 0.96) 0%, rgba(6, 36, 90, 0.86) 48%, rgba(6, 36, 90, 0.18) 100%),
+    url("/images/christmas/nativity.webp");
+  background-repeat: no-repeat, no-repeat, no-repeat;
+  background-position: left top, center, right center;
+  background-size: 230px auto, 100% 100%, cover;
+  box-shadow: 0 26px 46px -28px rgba(3, 18, 52, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+html[dir="rtl"]:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .hero-inner-card {
+  background-image:
+    url("/images/christmas/pine-garland.svg"),
+    linear-gradient(270deg, rgba(2, 23, 65, 0.96) 0%, rgba(6, 36, 90, 0.86) 48%, rgba(6, 36, 90, 0.18) 100%),
+    url("/images/christmas/nativity.webp");
+  background-position: right top, center, left center;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .hero-inner-card::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset-block-end: 0;
+  inset-inline: 0;
+  height: 36px;
+  background: url("/images/christmas/card-snow-edge.svg") bottom center / cover no-repeat;
+  opacity: 0.9;
+  pointer-events: none;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .hero-inner-card > * {
+  position: relative;
+  z-index: 2;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .hero-inner-card .eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: flex-start;
+  margin-inline-start: 44px;
+  margin-bottom: 4px;
+  color: #fde68a !important;
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .hero-inner-card .eyebrow::before {
+  content: "★";
+  color: #fde68a;
+  font-size: 1rem;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .hero-inner-card h2 {
+  max-width: 820px;
+  margin: 4px 0 8px;
+  color: #ffffff;
+  font-family: var(--sd-serif);
+  font-size: clamp(1.55rem, 2.4vw, 2rem);
+  font-weight: 700;
+  line-height: 1.24;
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.45);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .hero-inner-card p {
+  max-width: 720px;
+  color: rgba(236, 241, 255, 0.95);
+  font-size: 0.96rem;
+  line-height: 1.65;
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .hero-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .hero-chips span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid rgba(232, 182, 76, 0.85);
+  border-radius: 999px;
+  background: rgba(4, 22, 54, 0.6);
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 700;
+  box-shadow: 0 6px 14px -8px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(6px);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .hero-chips span svg {
+  color: #fde68a;
+}
+
+/* 4 Frosted KPI Cards */
+html:not([data-christmas="true"]) .dashboard-snowy-root .kpi-grid {
+  gap: 16px;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .kpi {
+  position: relative;
+  min-height: 192px;
+  padding: 20px 22px 26px;
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  border-radius: 24px;
+  overflow: hidden;
+  background-color: #ffffff;
+  background-image:
+    url("/images/christmas/pine-corners.svg"),
+    url("/images/christmas/snowman-gifts.svg"),
+    url("/images/christmas/card-snow-edge.svg"),
+    radial-gradient(120% 92% at 50% 108%, rgba(207, 228, 255, 0.96) 0%, rgba(207, 228, 255, 0) 62%),
+    linear-gradient(180deg, #ffffff 0%, #f2f8ff 64%, #e2eeff 100%);
+  background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, no-repeat;
+  background-position: right top, right 8px bottom 2px, bottom center, center, center;
+  background-size: 76px auto, 58px auto, 100% 34px, 100% 100%, 100% 100%;
+  box-shadow: 0 18px 34px -24px rgba(11, 31, 75, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+html[dir="rtl"]:not([data-christmas="true"]) .dashboard-snowy-root .kpi {
+  background-position: left top, left 8px bottom 2px, bottom center, center, center;
+}
+
+html[data-theme="dark"]:not([data-christmas="true"]) .dashboard-snowy-root .kpi {
+  background-color: #102142;
+  background-image:
+    url("/images/christmas/pine-corners.svg"),
+    url("/images/christmas/snowman-gifts.svg"),
+    linear-gradient(180deg, rgba(20, 38, 74, 0.95) 0%, rgba(12, 24, 48, 0.95) 100%);
+  border-color: rgba(140, 175, 235, 0.3);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .kpi:hover {
+  transform: translateY(-2px);
+  border-color: rgba(232, 182, 76, 0.75);
+  box-shadow: 0 24px 42px -24px rgba(11, 31, 75, 0.65);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .kpi::before {
+  content: none;
+  display: none;
+}
+
+/* Circular white arrow button matching reference KPI cards */
+html:not([data-christmas="true"]) .dashboard-snowy-root .kpi::after {
+  content: "→";
+  position: absolute;
+  z-index: 3;
+  inset-block-start: 88px;
+  inset-inline-end: 18px;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #ffffff;
+  color: #0b1f4b;
+  font-size: 1rem;
+  font-weight: 700;
+  border: 1px solid rgba(160, 190, 235, 0.45);
+  box-shadow: 0 8px 16px -8px rgba(11, 31, 75, 0.42);
+  pointer-events: none;
+}
+
+html[dir="rtl"]:not([data-christmas="true"]) .dashboard-snowy-root .kpi::after {
+  content: "←";
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .kpi-grid-item:nth-child(1) .kpi {
+  --kpi-color: #c8102e;
+}
+html:not([data-christmas="true"]) .dashboard-snowy-root .kpi-grid-item:nth-child(2) .kpi {
+  --kpi-color: #1757cf;
+}
+html:not([data-christmas="true"]) .dashboard-snowy-root .kpi-grid-item:nth-child(3) .kpi {
+  --kpi-color: #135e3e;
+}
+html:not([data-christmas="true"]) .dashboard-snowy-root .kpi-grid-item:nth-child(4) .kpi {
+  --kpi-color: #c8102e;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .kpi-top {
+  justify-content: flex-start;
+  gap: 10px;
+  color: var(--sd-navy);
+  font-size: 0.94rem;
+  font-weight: 700;
+  position: relative;
+  z-index: 2;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .kpi-icon {
+  order: -1;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 auto;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  border-radius: 50%;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--kpi-color, #c8102e) 82%, #fff), var(--kpi-color, #c8102e));
+  color: #ffffff;
+  box-shadow: 0 8px 16px -8px color-mix(in srgb, var(--kpi-color, #c8102e) 70%, transparent);
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .kpi strong {
+  position: relative;
+  z-index: 2;
+  margin-top: 8px;
+  color: var(--sd-navy);
+  font-family: var(--sd-serif);
+  font-size: clamp(2rem, 3vw, 2.35rem);
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+html:not([data-christmas="true"]) .dashboard-snowy-root .kpi small {
+  position: relative;
+  z-index: 2;
+  max-width: 72%;
+  color: var(--sd-mute);
+  font-size: 0.84rem;
+  line-height: 1.48;
+}
+
+/* Frost cards below the KPI grid */
+html:not([data-christmas="true"]) .dashboard-snowy-root .surface {
+  border-radius: 24px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 18px 34px -26px rgba(11, 31, 75, 0.45);
+}
+
+html[data-theme="dark"]:not([data-christmas="true"]) .dashboard-snowy-root .surface {
+  background: rgba(16, 30, 58, 0.88);
+  border-color: rgba(140, 175, 235, 0.25);
+}
+
+/* ============================================================================
+   Desktop Frosted Sidebar Layout (>= 1024px)
+   Matches snowy-christmas-church-dashboard-e76d39.png left rail
+   ============================================================================ */
+@media (min-width: 1024px) {
+  html:not([data-christmas="true"]) .dashboard-snowy-sky {
+    inset-inline-start: 272px;
+    width: calc(100% - 272px);
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .ab {
+    margin-inline-start: 272px;
+    padding: 14px 32px;
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page {
+    width: calc(100% - 272px);
+    max-width: none;
+    margin-block: 0;
+    margin-inline: 272px 0;
+    padding: 20px 34px 64px;
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .tb2 {
+    position: fixed;
+    z-index: 30;
+    inset-block: 0;
+    inset-inline: 0 auto;
+    width: 272px;
+    margin: 0;
+    padding: 18px 20px 148px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    border: 0;
+    border-inline-end: 1px solid rgba(151, 184, 232, 0.48);
+    border-radius: 0;
+    background-color: #f4f8ff;
+    background-image:
+      url("/images/christmas/pine-garland.svg"),
+      url("/images/christmas/snowman-gifts.svg"),
+      url("/images/christmas/snowy-trees.svg"),
+      linear-gradient(180deg, #f8fbff 0%, #eaf3ff 54%, #dae8fc 100%);
+    background-repeat: no-repeat, no-repeat, no-repeat, no-repeat;
+    background-position: left top, 12px bottom, center bottom, center;
+    background-size: 255px auto, 134px auto, 100% 145px, 100% 100%;
+    box-shadow: 14px 0 34px -24px rgba(11, 31, 75, 0.45), inset -1px 0 0 rgba(255, 255, 255, 0.75);
+    overflow-y: auto;
+    overflow-x: clip;
+  }
+
+  html[dir="rtl"]:not([data-christmas="true"]) .dashboard-snowy-root .tb2 {
+    background-position: right top, right 12px bottom, center bottom, center;
+  }
+
+  html[data-theme="dark"]:not([data-christmas="true"]) .dashboard-snowy-root .tb2 {
+    background-color: #0b1834;
+    background-image:
+      url("/images/christmas/pine-garland.svg"),
+      url("/images/christmas/snowman-gifts.svg"),
+      linear-gradient(180deg, #0d1d3f 0%, #09142c 100%);
+    background-size: 255px auto, 128px auto, 100% 100%;
+    border-inline-end-color: rgba(140, 175, 235, 0.25);
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .tb2 > .sidebar-brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 196px;
+    margin: -18px -20px 10px;
+    padding: 46px 20px 16px;
+    text-align: center;
+    color: var(--sd-navy);
+    border-bottom: 1px solid rgba(146, 180, 230, 0.38);
+    font-family: var(--sd-serif);
+    font-size: 1.18rem;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .tb2 > .sidebar-brand .sidebar-brand-mark {
+    width: 72px;
+    height: 82px;
+    color: transparent;
+    background: url("/images/christmas/golden-cross.svg") center / contain no-repeat;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .tb2 a {
+    position: relative;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    min-height: 42px;
+    padding: 8px 16px;
+    border-radius: 999px;
+    color: var(--sd-navy-soft);
+    font-size: 0.92rem;
+    font-weight: 600;
+    transition: background-color 150ms ease, color 150ms ease;
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .tb2 a:hover:not(.on) {
+    background: rgba(255, 255, 255, 0.72);
+    color: var(--sd-navy);
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .tb2 a.on {
+    background: linear-gradient(90deg, #c8102e 0%, #9a0a18 100%);
+    color: #ffffff;
+    font-weight: 700;
+    box-shadow: 0 10px 22px -10px rgba(154, 10, 24, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .tb2 a.on .nav-active-indicator {
+    display: none;
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .tb2 a.on::after {
+    content: "❄";
+    margin-inline-start: auto;
+    color: rgba(255, 255, 255, 0.9);
+    font-size: 0.95rem;
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .tb2 .nav-secondary {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 8px;
+    padding-top: 10px;
+    border-top: 1px solid rgba(146, 180, 230, 0.42);
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .tb2 .nav-more {
+    display: none;
+  }
+}
+
+/* Mobile & tablet clean tuning (< 1024px) */
+@media (max-width: 1023px) {
+  html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .hero-inner-card {
+    padding: 24px 20px 38px;
+    padding-inline-end: 20px;
+    background-size: 160px auto, 100% 100%, cover;
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .dashboard-page .church-identity {
+    padding: 14px 16px;
+    padding-inline-end: 68px;
+    background-size: 48px auto, 100% 100%, 100% 100%;
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .kpi::after {
+    display: none;
+  }
+
+  html:not([data-christmas="true"]) .dashboard-snowy-root .kpi small {
+    max-width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-christmas="true"]) .dashboard-snowy-root .kpi,
+  html:not([data-christmas="true"]) .dashboard-snowy-root .ab .ib {
+    transition: none;
+  }
+}

@@ -60,6 +60,7 @@ import {
 import { useI18n, type AppMessageKey } from "../lib/app-i18n";
 import { useCachedQuery } from "../lib/data-cache";
 import { canSeeNavItem } from "../lib/navigation";
+import "../styles/snowy-dashboard.css";
 
 export default function DashboardPage() {
   const { t, number, percent, locale, direction, setLocale } = useI18n();
@@ -241,7 +242,8 @@ export default function DashboardPage() {
   ) : null;
 
   return (
-    <div className="min-h-screen pb-32 dashboard-home">
+    <div className="min-h-screen pb-32 dashboard-home dashboard-snowy-root">
+      <div className="dashboard-snowy-sky" aria-hidden="true" />
       <ChristmasArt name="sky-snow" className="xm-dashboard-scene-art" priority />
       <AppHeader />
 
