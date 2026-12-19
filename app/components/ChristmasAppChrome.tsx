@@ -38,7 +38,7 @@ function SnowLayer({ intensity }: { intensity: SnowIntensity }) {
     };
     const colors = ["#ffffff", "#e7f1ff", "#cfe3fc", "#ffffff"];
     const densityFactor =
-      intensity === "normal" ? 1 : intensity === "gentle" ? 0.72 : 0.48;
+      intensity === "normal" ? 1.15 : intensity === "gentle" ? 0.85 : 0.55;
     let flakes: Flake[] = [];
     let width = 0;
     let height = 0;
@@ -54,7 +54,7 @@ function SnowLayer({ intensity }: { intensity: SnowIntensity }) {
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      const baseCount = Math.min(96, Math.max(32, Math.floor(width / 16)));
+      const baseCount = Math.min(240, Math.max(90, Math.floor(width / 7)));
       const count = Math.max(12, Math.round(baseCount * densityFactor));
       flakes = Array.from({ length: count }, (_, i) => {
         const foreground = i % 3 === 0;

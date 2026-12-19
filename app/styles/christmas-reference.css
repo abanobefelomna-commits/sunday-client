@@ -61,7 +61,7 @@ html[data-christmas="true"][data-season][dir="rtl"] .xm-hero-nativity {
 
 /* ---- sidebar: garland + golden cross (top), snowman + trees + gift (bottom) -- */
 html[data-christmas="true"][data-season] .tb2 {
-  padding-block-end: 210px;
+  padding-block-end: 0;
 }
 html[data-christmas="true"][data-season] .tb2 > .xm-sidebar-garland {
   inset-block-start: 0;
@@ -75,17 +75,26 @@ html[data-christmas="true"][data-season] .tb2 > .xm-sidebar-garland {
   background-size: 100% 100%;
 }
 html[data-christmas="true"][data-season] .tb2 > .xm-sidebar-snowman {
-  inset-block: auto 0;
-  inset-inline: 0 auto;
-  width: 100%;
-  height: auto;
+  display: none; /* replaced by .tb2::after, which sits after the last nav item */
+}
+html[data-christmas="true"][data-season] .tb2::after {
+  content: "";
+  display: block;
+  flex: 0 0 auto;
+  align-self: stretch;
+  margin-block-start: auto;
+  margin-inline: -20px;
+  width: auto;
+  min-height: 150px;
   aspect-ratio: 262 / 219;
   z-index: 1;
-  background-image: url("/images/christmas/ref/sidebar-scene.webp");
-  background-size: 100% 100%;
-  background-position: left bottom;
+  pointer-events: none;
+  background: url("/images/christmas/ref/sidebar-scene.webp") left bottom / 100% 100% no-repeat;
 }
-html[data-christmas="true"][data-season][data-theme="dark"] .tb2 > .xm-sidebar-snowman {
+html[data-christmas="true"][data-season][dir="rtl"] .tb2::after {
+  transform: scaleX(-1);
+}
+html[data-christmas="true"][data-season][data-theme="dark"] .tb2::after {
   filter: brightness(0.46) saturate(0.9) contrast(1.08);
 }
 html[data-christmas="true"][data-season] .tb2::before {
@@ -356,6 +365,105 @@ html[data-christmas="true"][data-season] .surface .card::after {
     margin-inline-start: calc(272px + max(0px, (100% - 272px - 1320px) / 2));
     margin-inline-end: auto;
     padding: 24px 34px 96px;
+  }
+}
+
+/* ============================================================================
+   Deep snow: caps on every card/banner, a ledge under the header, frosted button
+   lips, a thicker ground drift and a slow CSS snow-dust layer over the app.
+   ============================================================================ */
+html[data-christmas="true"][data-season] {
+  --xr-cap:
+    radial-gradient(30px 12px at 50% 0, #ffffff 96%, transparent 100%) 0 0 / 61px 13px repeat-x,
+    radial-gradient(20px 9px at 50% 0, rgba(255, 255, 255, 0.96) 96%, transparent 100%) 19px 0 / 39px 10px repeat-x,
+    radial-gradient(44px 17px at 50% 0, rgba(236, 245, 255, 0.97) 96%, transparent 100%) 11px 0 / 89px 17px repeat-x;
+  --xr-ledge:
+    radial-gradient(30px 11px at 50% 100%, #ffffff 96%, transparent 100%) 0 100% / 67px 11px repeat-x,
+    radial-gradient(42px 15px at 50% 100%, rgba(236, 245, 255, 0.97) 96%, transparent 100%) 23px 100% / 97px 15px repeat-x;
+}
+html[data-christmas="true"][data-season] .surface,
+html[data-christmas="true"][data-season] .card,
+html[data-christmas="true"][data-season] .class-card,
+html[data-christmas="true"][data-season] .class-card-locked {
+  background: var(--xr-cap), linear-gradient(180deg, var(--xm-surface), var(--xm-surface-2));
+}
+html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .kpi {
+  background: var(--xr-cap), var(--xm-kpi-bg);
+}
+html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .hero-inner-card {
+  background: var(--xr-cap), var(--xm-hero-bg);
+}
+html[data-christmas="true"][data-season] .ab,
+html[data-christmas="true"][data-season] body:has(.dashboard-page) .ab {
+  background: var(--xr-ledge), var(--xm-header-bg);
+}
+html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head {
+  background:
+    var(--xr-cap),
+    radial-gradient(circle at 70% 20%, rgba(255, 255, 255, 0.28) 0 1px, transparent 1.6px) 0 0 / 46px 38px,
+    radial-gradient(circle at 30% 70%, rgba(255, 255, 255, 0.22) 0 1px, transparent 1.6px) 0 0 / 58px 52px,
+    radial-gradient(ellipse at 18% 8%, rgba(58, 115, 205, 0.5), transparent 46%),
+    linear-gradient(108deg, #021741 0%, #06245a 40%, #0b2f68 70%, #14407e 100%);
+}
+html[data-christmas="true"][data-season][dir="rtl"] .pg:not(.dashboard-page) > .page-head {
+  background:
+    var(--xr-cap),
+    radial-gradient(circle at 70% 20%, rgba(255, 255, 255, 0.28) 0 1px, transparent 1.6px) 0 0 / 46px 38px,
+    radial-gradient(circle at 30% 70%, rgba(255, 255, 255, 0.22) 0 1px, transparent 1.6px) 0 0 / 58px 52px,
+    radial-gradient(ellipse at 82% 8%, rgba(58, 115, 205, 0.5), transparent 46%),
+    linear-gradient(252deg, #021741 0%, #06245a 40%, #0b2f68 70%, #14407e 100%);
+}
+/* snow lip on buttons and the church identity card */
+html[data-christmas="true"][data-season] .btn,
+html[data-christmas="true"][data-season] button.btn,
+html[data-christmas="true"][data-season] a.btn {
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.82), 0 10px 20px -12px rgba(9, 35, 82, 0.55);
+}
+html[data-christmas="true"][data-season] .church-identity {
+  background: var(--xr-cap), linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(226, 239, 255, 0.92));
+}
+/* snow along the ground (desktop): thicker than before */
+@media (min-width: 1024px) {
+  html[data-christmas="true"][data-season] body:has(.tb2)::after {
+    height: 70px;
+    background:
+      radial-gradient(34% 100% at 6% 100%, #ffffff 0 55%, transparent 74%),
+      radial-gradient(30% 82% at 24% 100%, rgba(236, 245, 255, 0.98) 0 55%, transparent 74%),
+      radial-gradient(36% 100% at 46% 100%, #ffffff 0 55%, transparent 74%),
+      radial-gradient(30% 76% at 66% 100%, rgba(232, 243, 255, 0.98) 0 55%, transparent 74%),
+      radial-gradient(34% 100% at 86% 100%, #ffffff 0 55%, transparent 74%),
+      radial-gradient(26% 70% at 100% 100%, rgba(236, 245, 255, 0.98) 0 55%, transparent 74%);
+    -webkit-mask-image: linear-gradient(to top, #000 22%, transparent 100%);
+    mask-image: linear-gradient(to top, #000 22%, transparent 100%);
+  }
+}
+/* slow snow dust drifting over the whole app (compositor-only animation) */
+html[data-christmas="true"][data-season] body:has(.tb2)::before {
+  content: "";
+  position: fixed;
+  z-index: 1;
+  inset: -600px 0 auto 0;
+  height: calc(100vh + 600px);
+  pointer-events: none;
+  opacity: 0.55;
+  background:
+    radial-gradient(circle at 40px 60px, rgba(255, 255, 255, 0.95) 0 2px, transparent 3.4px) 0 0 / 200px 200px,
+    radial-gradient(circle at 130px 150px, rgba(255, 255, 255, 0.85) 0 1.5px, transparent 3px) 0 0 / 150px 150px,
+    radial-gradient(circle at 90px 40px, rgba(235, 245, 255, 0.95) 0 3px, transparent 4.6px) 0 0 / 300px 300px,
+    radial-gradient(circle at 230px 210px, rgba(255, 255, 255, 0.8) 0 1.8px, transparent 3.2px) 0 0 / 300px 300px,
+    radial-gradient(circle at 400px 120px, rgba(255, 255, 255, 0.9) 0 2.6px, transparent 4px) 0 0 / 600px 600px,
+    radial-gradient(circle at 150px 470px, rgba(235, 245, 255, 0.9) 0 3.4px, transparent 5px) 0 0 / 600px 600px;
+  animation: xr-snow-dust 24s linear infinite;
+  will-change: transform;
+}
+@keyframes xr-snow-dust {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(-40px, 600px, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-christmas="true"][data-season] body:has(.tb2)::before {
+    animation: none;
+    transform: translateY(600px);
   }
 }
 
