@@ -17,6 +17,15 @@ const SONGS = [
     tune: "G4:1 C5:1 C5:.5 D5:.5 C5:.5 B4:.5 A4:1 A4:1 A4:1 D5:1 D5:.5 E5:.5 D5:.5 C5:.5 B4:1 G4:1 G4:1 E5:1 E5:.5 F5:.5 E5:.5 D5:.5 C5:1 A4:1 G4:.5 G4:.5 A4:1 D5:1 B4:1 C5:2 G4:1 C5:1 C5:1 C5:1 B4:2 B4:1 C5:1 B4:1 A4:1 G4:2 D5:1 E5:1 D5:1 C5:1 G5:1 G4:1 G4:.5 G4:.5 A4:1 D5:1 B4:1 C5:2 G4:1 C5:1 C5:.5 D5:.5 C5:.5 B4:.5 A4:1 A4:1 A4:1 D5:1 D5:.5 E5:.5 D5:.5 C5:.5 B4:1 G4:1 G4:1 E5:1 E5:.5 F5:.5 E5:.5 D5:.5 C5:1 A4:1 G4:.5 G4:.5 A4:1 D5:1 B4:1 C5:3",
     chords: "C F D G E A F C C G F C C C G C C F D G E A F C",
   },
+  {
+    // Instrumental arrangement of the traditional carol, played as a soft
+    // bell-like lead over a simple major-key accompaniment.
+    beat: 0.32,
+    bar: 4,
+    pickup: 0,
+    tune: "G4:1 C5:1 C5:1 D5:1 C5:1 B4:1 A4:2 A4:1 A4:1 D5:1 D5:1 E5:1 D5:1 C5:1 B4:2 G4:1 G4:1 G4:1 E5:1 E5:1 F5:1 E5:1 D5:1 C5:2 A4:1 G4:1 G4:1 A4:1 D5:1 B4:1 C5:3",
+    chords: "C C G G C F C G",
+  },
 ] as const;
 
 const CHORDS: Record<string, readonly number[]> = {
