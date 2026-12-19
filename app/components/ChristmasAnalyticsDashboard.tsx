@@ -13,7 +13,7 @@ import {
   TreePine,
   TrendingUp,
 } from "lucide-react";
-import { Badge, EmptyState } from "./ui";
+import { Badge, ChristmasKpiDecor, EmptyState } from "./ui";
 import type { AnalyticsOverview } from "../lib/api";
 import { useI18n } from "../lib/app-i18n";
 import {
@@ -475,6 +475,7 @@ function HarvestTiles({ overview }: { overview: AnalyticsOverview }) {
             className="kpi xmas-harvest-tile"
             style={{ ["--tile-color" as string]: tile.color }}
           >
+            <ChristmasKpiDecor />
             <div className="kpi-top">
               <span>{tile.label}</span>
               <span className="kpi-icon" aria-hidden="true">

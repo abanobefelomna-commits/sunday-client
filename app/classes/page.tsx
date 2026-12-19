@@ -7,7 +7,7 @@ import { toast } from "sonner";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
 import OfflineDataNotice from "../components/OfflineDataNotice";
-import { Modal } from "../components/ui";
+import { ChristmasKpiDecor, Modal } from "../components/ui";
 import { MotionCard, MotionGroup, MotionInView } from "../components/motion";
 import { useChristmasModeOptional } from "../components/ChristmasModeProvider";
 import { useI18n } from "../lib/app-i18n";
@@ -215,9 +215,9 @@ export default function ClassesPage() {
         onRetry={classesQuery.refetch}
       />
       <MotionInView as="section" className="classes-summary" ariaLabel={t("classes.summaryAria")} delay={0.05}>
-        <div><span className="summary-icon blue"><LayoutGrid size={20} /></span><div><strong>{number(activeClasses.length)}</strong><small>{t("classes.active")}</small></div></div>
-        <div><span className="summary-icon gold"><Users size={20} /></span><div><strong>{number(enterableClasses.length)}</strong><small>{t("classes.availableToYou")}</small></div></div>
-        <div><span className="summary-icon green"><CheckCircle2 size={20} /></span><div><strong>{number(classes.filter(item => item.image).length)}</strong><small>{t("classes.withImage")}</small></div></div>
+        <div><ChristmasKpiDecor /><span className="summary-icon blue"><LayoutGrid size={20} /></span><div><strong>{number(activeClasses.length)}</strong><small>{t("classes.active")}</small></div></div>
+        <div><ChristmasKpiDecor /><span className="summary-icon gold"><Users size={20} /></span><div><strong>{number(enterableClasses.length)}</strong><small>{t("classes.availableToYou")}</small></div></div>
+        <div><ChristmasKpiDecor /><span className="summary-icon green"><CheckCircle2 size={20} /></span><div><strong>{number(classes.filter(item => item.image).length)}</strong><small>{t("classes.withImage")}</small></div></div>
       </MotionInView>
       <MotionInView as="section" className="classes-heading" delay={0.08}>
         <div><h2>{t("classes.sectionTitle")}</h2><p>{t("classes.sectionSubtitle")}</p></div>

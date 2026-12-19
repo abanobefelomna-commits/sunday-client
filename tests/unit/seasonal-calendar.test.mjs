@@ -108,8 +108,8 @@ test("Phase B (Coptic Orthodox Nativity): Jan 2 through Jan 7 remove Santa and s
   }
 });
 
-test("Phase C (Extended Winter): Jan 8 through Jan 28 keep subtle snow and winter trees only", () => {
-  for (const dateStr of ["2027-01-08", "2027-01-28"]) {
+test("Phase C (Extended Winter): Jan 8 through Jan 21 keep subtle snow and winter trees only", () => {
+  for (const dateStr of ["2027-01-08", "2027-01-21"]) {
     const state = resolveWinterSeasonState({
       dateProvider: () => cairoMidday(dateStr),
     });
@@ -126,8 +126,8 @@ test("Phase C (Extended Winter): Jan 8 through Jan 28 keep subtle snow and winte
   }
 });
 
-test("Phase D (Automatic Restoration): Jan 29 and non-winter dates restore default theme", () => {
-  for (const dateStr of ["2027-01-29", "2027-06-15", "2026-11-30"]) {
+test("Phase D (Automatic Restoration): Jan 22 and non-winter dates restore default theme", () => {
+  for (const dateStr of ["2027-01-22", "2027-06-15", "2026-11-30"]) {
     const state = resolveWinterSeasonState({
       dateProvider: () => cairoMidday(dateStr),
     });
@@ -148,9 +148,14 @@ test("Africa/Cairo midnight boundary transitions and annual recurrence", () => {
     resolveWinterPhase(new Date("2026-12-24T22:00:00Z"), "Africa/Cairo"),
     "christmas_wonderland",
   );
-  // 2027-01-28 22:00 UTC is 2027-01-29 00:00 in Africa/Cairo (UTC+2)
+  // 2027-01-21 23:59:59 Cairo is still extended winter
   assert.equal(
-    resolveWinterPhase(new Date("2027-01-28T22:00:00Z"), "Africa/Cairo"),
+    resolveWinterPhase(cairoInstant("2027-01-21T23:59:59"), "Africa/Cairo"),
+    "extended_winter",
+  );
+  // 2027-01-21 22:00 UTC is 2027-01-22 00:00 in Africa/Cairo (UTC+2)
+  assert.equal(
+    resolveWinterPhase(new Date("2027-01-21T22:00:00Z"), "Africa/Cairo"),
     "default",
   );
   // Next year: 2027-12-16 19:45 Cairo stays in the normal default theme

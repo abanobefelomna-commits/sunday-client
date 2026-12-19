@@ -17,6 +17,7 @@ import BottomNav from "../components/BottomNav";
 import OfflineDataNotice from "../components/OfflineDataNotice";
 import {
   Badge,
+  ChristmasKpiDecor,
   EmptyState,
   Modal,
   PageHeader,
@@ -693,6 +694,7 @@ export default function ChildrenPage() {
 function MiniStat({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
     <article className="kpi">
+      <ChristmasKpiDecor />
       <div className="kpi-top">
         <span>{label}</span>
         <span className="kpi-icon" aria-hidden="true">

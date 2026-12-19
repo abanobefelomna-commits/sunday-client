@@ -20,6 +20,7 @@ import BottomNav from "../components/BottomNav";
 import OfflineDataNotice from "../components/OfflineDataNotice";
 import {
   Badge,
+  ChristmasKpiDecor,
   EmptyState,
   PageHeader,
   ProgressRing,
@@ -979,22 +980,20 @@ export default function AttendancePage() {
 
             <div className="kpi-grid">
               {STATUS_META.map((item) => (
-                <div key={item.value} className="surface" style={{ padding: "12px 14px", boxShadow: "none" }}>
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: 6,
-                      color: "var(--mute)",
-                      fontSize: ".78rem",
-                      fontWeight: 700,
-                    }}
-                  >
-                    <i style={{ width: 8, height: 8, borderRadius: 3, background: item.color }} aria-hidden="true" />
-                    {t(item.labelKey as Parameters<typeof t>[0])}
-                  </span>
-                  <b style={{ display: "block", fontSize: "1.35rem" }}>{number(counts[item.value])}</b>
-                </div>
+                <article
+                  key={item.value}
+                  className="kpi"
+                  style={{ ["--kpi-color" as string]: item.color }}
+                >
+                  <ChristmasKpiDecor />
+                  <div className="kpi-top">
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                      <i style={{ width: 8, height: 8, borderRadius: 3, background: item.color }} aria-hidden="true" />
+                      {t(item.labelKey as Parameters<typeof t>[0])}
+                    </span>
+                  </div>
+                  <strong>{number(counts[item.value])}</strong>
+                </article>
               ))}
             </div>
           </section>

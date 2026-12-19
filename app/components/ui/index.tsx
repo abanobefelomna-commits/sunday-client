@@ -58,6 +58,18 @@ function CountUpValue({ value }: { value: string | number }) {
   return <>{formatCountUpText(text, progress)}</>;
 }
 
+export function ChristmasKpiDecor() {
+  const christmasMode = useChristmasModeOptional();
+  if (christmasMode?.enabled !== true) return null;
+  return (
+    <>
+      <ChristmasArt name="card-snow-edge" className="xm-kpi-edge" />
+      <ChristmasArt name="pine-corners" className="xm-kpi-pines" />
+      <ChristmasArt name="snowman-gifts" className="xm-kpi-gifts" />
+    </>
+  );
+}
+
 export function StatCard({
   label,
   value,
@@ -85,13 +97,7 @@ export function StatCard({
 
   return (
     <article className="kpi" style={{ ["--kpi-color" as string]: color ?? "var(--pri)" }}>
-      {christmasMode?.enabled ? (
-        <>
-          <ChristmasArt name="card-snow-edge" className="xm-kpi-edge" />
-          <ChristmasArt name="pine-corners" className="xm-kpi-pines" />
-          <ChristmasArt name="snowman-gifts" className="xm-kpi-gifts" />
-        </>
-      ) : null}
+      {christmasMode?.enabled ? <ChristmasKpiDecor /> : null}
       <div className="kpi-top">
         <span>{label}</span>
         {icon ? <span className="kpi-icon" aria-hidden="true">{icon}</span> : null}

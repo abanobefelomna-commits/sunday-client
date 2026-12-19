@@ -1,4 +1,7 @@
-import type { WinterSeasonPhase } from "./seasonal-calendar";
+import {
+  getChristmasSeasonalWindow,
+  type WinterSeasonPhase,
+} from "./seasonal-calendar";
 
 export const CHRISTMAS_TRIAL_DURATION_MS = 24 * 60 * 60 * 1000;
 
@@ -26,19 +29,55 @@ export function resolveChristmasTrialState(input: {
   now: number;
   startAt: number | null;
   isProduction: boolean;
+  isPreview?: boolean;
 }): ChristmasTrialState {
-  const configured = input.isProduction && input.startAt !== null;
-  const expiresAt = configured
+  const trialConfigured =
+    (input.isProduction || input.isPreview === true) && input.startAt !== null;
+  const trialExpiresAt = trialConfigured
     ? input.startAt! + CHRISTMAS_TRIAL_DURATION_MS
     : null;
-  const enabled = configured && input.now >= input.startAt! && input.now < expiresAt!;
+  const trialActive =
+    trialConfigured &&
+    input.now >= input.startAt! &&
+    input.now < trialExpiresAt!;
+
+  const seasonalWindow = input.isProduction
+    ? getChristmasSeasonalWindow(input.now)
+    : null;
+  const seasonalActive = seasonalWindow?.active === true;
+
+  const configured = trialConfigured || seasonalActive;
+  const enabled = trialActive || seasonalActive;
+
+  if (!configured) {
+    return {
+      enabled: false,
+      configured: false,
+      startAt: null,
+      expiresAt: null,
+      serverNow: new Date(input.now).toISOString(),
+      lockedOut: false,
+    };
+  }
+
+  const startAt = trialConfigured ? input.startAt! : seasonalWindow!.startAt;
+  let expiresAt: number;
+  if (enabled) {
+    expiresAt = Math.max(
+      trialActive ? trialExpiresAt! : -Infinity,
+      seasonalActive ? seasonalWindow!.expiresAt : -Infinity,
+    );
+  } else {
+    expiresAt = trialExpiresAt!;
+  }
+
   return {
     enabled,
     configured,
-    startAt: configured ? new Date(input.startAt!).toISOString() : null,
-    expiresAt: configured ? new Date(expiresAt!).toISOString() : null,
+    startAt: new Date(startAt).toISOString(),
+    expiresAt: new Date(expiresAt).toISOString(),
     serverNow: new Date(input.now).toISOString(),
-    lockedOut: configured && input.now >= expiresAt!,
+    lockedOut: configured && !enabled && input.now >= expiresAt,
   };
 }
 
@@ -64,19 +103,10 @@ export function isChristmasModeExcludedPath(pathname: string | null | undefined)
   const normalized = pathname.split("?")[0].split("#")[0] || "/";
   const excluded = [
     "/",
-    "/churches",
     "/demo",
     "/preview",
     "/privacy",
     "/terms",
-    "/login",
-    "/register",
-    "/forgot-password",
-    "/reset-password",
-    "/verify" + "-email",
-    "/verify-otp",
-    "/join",
-    "/offline",
   ];
   return excluded.some((prefix) =>
     normalized === prefix || normalized.startsWith(`${prefix}/`),

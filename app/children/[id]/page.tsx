@@ -20,6 +20,7 @@ import AppHeader from "../../components/AppHeader";
 import BottomNav from "../../components/BottomNav";
 import {
   Badge,
+  ChristmasKpiDecor,
   Modal,
   Notice,
   PageHeader,
@@ -451,10 +452,13 @@ export default function StudentProfilePage({
 
 function MiniMetric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="surface" style={{ padding: "12px 14px", boxShadow: "none" }}>
-      <small style={{ color: "var(--mute)", fontSize: ".76rem", fontWeight: 700 }}>{label}</small>
-      <b style={{ display: "block", fontSize: "1.18rem" }}>{value}</b>
-    </div>
+    <article className="kpi">
+      <ChristmasKpiDecor />
+      <div className="kpi-top">
+        <span>{label}</span>
+      </div>
+      <strong>{value}</strong>
+    </article>
   );
 }
 

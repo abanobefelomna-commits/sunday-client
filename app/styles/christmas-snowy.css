@@ -693,15 +693,13 @@ html[data-christmas="true"] .xmas-nav-backdrop {
    Generic page layout & hero-style page banners
    ---------------------------------------------------------------------------- */
 html[data-christmas="true"] .pg {
-  width: min(1180px, calc(100% - 272px));
+  width: min(1180px, calc(100% - 320px));
   max-width: none;
-  margin-inline: 0 auto;
+  margin-inline-start: 272px;
+  margin-inline-end: auto;
   padding: 30px 32px 96px;
   gap: 20px;
   color: var(--xm-ink);
-}
-html[data-christmas="true"][dir="rtl"] .pg {
-  margin-inline: auto 0;
 }
 html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head {
   position: relative;
@@ -1464,10 +1462,10 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .hero-chip
 }
 
 /* KPI cards */
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi-grid {
+html[data-christmas="true"] .kpi-grid {
   gap: 16px;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi {
+html[data-christmas="true"] .kpi {
   position: relative;
   min-height: 196px;
   padding: 20px 22px;
@@ -1480,16 +1478,16 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi {
   -webkit-backdrop-filter: none;
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi:hover {
+html[data-christmas="true"] .kpi:hover {
   transform: translateY(-2px);
   box-shadow: 0 24px 40px -24px rgba(11, 31, 75, 0.6);
   border-color: rgba(232, 182, 76, 0.65);
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi::before {
+html[data-christmas="true"] .kpi::before {
   content: none;
   display: none;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi::after {
+html[data-christmas="true"] .kpi::after {
   content: "";
   position: absolute;
   z-index: 0;
@@ -1502,24 +1500,24 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi::afte
   box-shadow: 0 -6px 16px rgba(255, 255, 255, 0.85);
   pointer-events: none;
 }
-html[data-christmas="true"][data-theme="dark"] body:has(.dashboard-page) .dashboard-page .kpi::after {
+html[data-christmas="true"][data-theme="dark"] .kpi::after {
   background: radial-gradient(ellipse at 50% 38%, rgba(214, 232, 255, 0.34) 0%, rgba(64, 104, 172, 0.22) 60%, transparent 100%);
   box-shadow: none;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi > :not(.xm-art) {
+html[data-christmas="true"] .kpi > :not(.xm-art) {
   position: relative;
   z-index: 2;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi-grid-item:nth-child(2) .kpi {
+html[data-christmas="true"] .kpi-grid-item:nth-child(2) .kpi {
   --kpi-color: #1757cf;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi-grid-item:nth-child(3) .kpi {
+html[data-christmas="true"] .kpi-grid-item:nth-child(3) .kpi {
   --kpi-color: #135e3e;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi-grid-item:nth-child(4) .kpi {
+html[data-christmas="true"] .kpi-grid-item:nth-child(4) .kpi {
   --kpi-color: #c8102e;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi-top {
+html[data-christmas="true"] .kpi-top {
   justify-content: flex-start;
   gap: 10px;
   color: var(--xm-ink);
@@ -1527,7 +1525,7 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi-top {
   font-size: 0.94rem;
   font-weight: 700;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi-icon {
+html[data-christmas="true"] .kpi-icon {
   order: -1;
   width: 42px;
   height: 42px;
@@ -1539,7 +1537,7 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi-icon 
   color: #ffffff;
   box-shadow: 0 8px 16px -8px color-mix(in srgb, var(--kpi-color, #c8102e) 68%, transparent);
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi strong {
+html[data-christmas="true"] .kpi strong {
   margin-top: 8px;
   color: var(--xm-ink);
   font-family: var(--xm-serif-active);
@@ -1548,7 +1546,7 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi stron
   line-height: 1.1;
   letter-spacing: -0.01em;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi small {
+html[data-christmas="true"] .kpi small {
   position: relative;
   z-index: 2;
   max-width: 78%;
@@ -1556,7 +1554,7 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi small
   font-size: 0.84rem;
   line-height: 1.5;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi-go {
+html[data-christmas="true"] .kpi-go {
   position: absolute;
   z-index: 3;
   inset-block-start: 92px;
@@ -1572,12 +1570,13 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi-go {
   box-shadow: 0 8px 16px -8px rgba(11, 31, 75, 0.45);
   pointer-events: none;
 }
-html[data-christmas="true"][data-theme="dark"] body:has(.dashboard-page) .dashboard-page .kpi-go {
+html[data-christmas="true"][data-theme="dark"] .kpi-go {
   background: #16305c;
   color: #eef4ff;
   border-color: rgba(140, 175, 235, 0.35);
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--card-snow-edge {
+html[data-christmas="true"] .kpi .xm-art--card-snow-edge,
+html[data-christmas="true"] .kpi .xm-kpi-edge {
   position: absolute;
   z-index: 1;
   inset-inline: 0;
@@ -1586,11 +1585,13 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi .xm-a
   height: 44px;
   pointer-events: none;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--card-snow-edge img {
+html[data-christmas="true"] .kpi .xm-art--card-snow-edge img,
+html[data-christmas="true"] .kpi .xm-kpi-edge img {
   object-fit: cover;
   object-position: bottom center;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--pine-corners {
+html[data-christmas="true"] .kpi .xm-art--pine-corners,
+html[data-christmas="true"] .kpi .xm-kpi-pines {
   position: absolute;
   z-index: 1;
   inset-block-start: 0;
@@ -1599,15 +1600,18 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi .xm-a
   height: 70px;
   pointer-events: none;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--pine-corners img {
+html[data-christmas="true"] .kpi .xm-art--pine-corners img,
+html[data-christmas="true"] .kpi .xm-kpi-pines img {
   object-fit: contain;
   object-position: top right;
 }
-html[data-christmas="true"][dir="rtl"] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--pine-corners img {
+html[data-christmas="true"][dir="rtl"] .kpi .xm-art--pine-corners img,
+html[data-christmas="true"][dir="rtl"] .kpi .xm-kpi-pines img {
   object-position: top left;
   transform: scaleX(-1);
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--snowman-gifts {
+html[data-christmas="true"] .kpi .xm-art--snowman-gifts,
+html[data-christmas="true"] .kpi .xm-kpi-gifts {
   position: absolute;
   z-index: 1;
   inset-block-end: 2px;
@@ -1616,16 +1620,26 @@ html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi .xm-a
   height: 50px;
   pointer-events: none;
 }
-html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--snowman-gifts img {
+html[data-christmas="true"] .kpi .xm-art--snowman-gifts img,
+html[data-christmas="true"] .kpi .xm-kpi-gifts img {
   object-fit: contain;
   object-position: bottom right;
 }
-html[data-christmas="true"][dir="rtl"] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--snowman-gifts {
+html[data-christmas="true"][dir="rtl"] .kpi .xm-art--snowman-gifts,
+html[data-christmas="true"][dir="rtl"] .kpi .xm-kpi-gifts {
   inset-inline-end: auto;
   inset-inline-start: 8px;
 }
-html[data-christmas="true"][dir="rtl"] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--snowman-gifts img {
+html[data-christmas="true"][dir="rtl"] .kpi .xm-art--snowman-gifts img,
+html[data-christmas="true"][dir="rtl"] .kpi .xm-kpi-gifts img {
   object-position: bottom left;
+}
+html[data-christmas="true"] .xmas-harvest-tile {
+  --kpi-color: var(--tile-color, #c8102e);
+}
+html[data-christmas="true"] .xmas-harvest-tile strong {
+  color: var(--xm-ink);
+  font-family: var(--xm-serif-active);
 }
 
 /* Dashboard lower panels */

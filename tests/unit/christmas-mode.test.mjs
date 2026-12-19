@@ -9,6 +9,7 @@ import {
   parseChristmasTrialStart,
   resolveChristmasTrialState,
 } from "../../app/lib/christmas-mode.ts";
+import { getChristmasSeasonalWindow } from "../../app/lib/seasonal-calendar.ts";
 
 function makeRoot() {
   const attributes = new Map();
@@ -56,11 +57,56 @@ test("missing configuration and non-production deployments remain off", () => {
   assert.equal(resolveChristmasTrialState({ now: startAt, startAt, isProduction: false }).enabled, false);
 });
 
-test("public and authentication routes do not receive the internal seasonal state", () => {
-  for (const path of ["/", "/churches/st-mark", "/login", "/register", "/forgot-password", "/reset-password", "/verify-email", "/verify-otp", "/join", "/offline", "/privacy", "/terms"]) {
+test("seasonal schedule runs Jan 1 through Jan 21 Cairo time in production", () => {
+  // Cairo is UTC+02:00 in January.
+  const dec31Cairo = Date.parse("2026-12-31T23:59:59+02:00");
+  const jan1Cairo = Date.parse("2027-01-01T00:00:00+02:00");
+  const jan21Cairo = Date.parse("2027-01-21T23:59:59.999+02:00");
+  const jan22Cairo = Date.parse("2027-01-22T00:00:00+02:00");
+
+  assert.equal(getChristmasSeasonalWindow(dec31Cairo).active, false);
+  assert.equal(getChristmasSeasonalWindow(dec31Cairo).startAt, jan1Cairo);
+  assert.equal(getChristmasSeasonalWindow(jan1Cairo).active, true);
+  assert.equal(getChristmasSeasonalWindow(jan1Cairo).expiresAt, jan22Cairo);
+  assert.equal(getChristmasSeasonalWindow(jan21Cairo).active, true);
+  assert.equal(getChristmasSeasonalWindow(jan22Cairo).active, false);
+
+  assert.equal(resolveChristmasTrialState({ now: dec31Cairo, startAt: null, isProduction: true }).enabled, false);
+  const active = resolveChristmasTrialState({ now: jan1Cairo, startAt: null, isProduction: true });
+  assert.equal(active.enabled, true);
+  assert.equal(active.configured, true);
+  assert.equal(active.startAt, new Date(jan1Cairo).toISOString());
+  assert.equal(active.expiresAt, new Date(jan22Cairo).toISOString());
+  assert.equal(active.lockedOut, false);
+  assert.equal(resolveChristmasTrialState({ now: jan21Cairo, startAt: null, isProduction: true }).enabled, true);
+  assert.equal(resolveChristmasTrialState({ now: jan22Cairo, startAt: null, isProduction: true }).enabled, false);
+  // Seasonal schedule never activates outside production.
+  assert.equal(resolveChristmasTrialState({ now: jan1Cairo, startAt: null, isProduction: false }).enabled, false);
+});
+
+test("trial and seasonal window combine to the later end instant", () => {
+  const trialStart = Date.parse("2027-01-21T12:00:00.000Z");
+  const overlapNow = Date.parse("2027-01-21T13:00:00.000Z");
+  const state = resolveChristmasTrialState({ now: overlapNow, startAt: trialStart, isProduction: true });
+  assert.equal(state.enabled, true);
+  assert.equal(state.expiresAt, new Date(trialStart + CHRISTMAS_TRIAL_DURATION_MS).toISOString());
+  assert.equal(resolveChristmasTrialState({ now: trialStart + CHRISTMAS_TRIAL_DURATION_MS, startAt: trialStart, isProduction: true }).enabled, false);
+
+  const decTrialStart = Date.parse("2026-12-18T14:30:00.000Z");
+  const outsideSeason = resolveChristmasTrialState({
+    now: decTrialStart + 1000,
+    startAt: decTrialStart,
+    isProduction: true,
+  });
+  assert.equal(outsideSeason.enabled, true);
+  assert.equal(outsideSeason.expiresAt, new Date(decTrialStart + CHRISTMAS_TRIAL_DURATION_MS).toISOString());
+});
+
+test("the public landing and policy routes stay outside the seasonal app state", () => {
+  for (const path of ["/", "/privacy", "/terms"]) {
     assert.equal(isChristmasModeExcludedPath(path), true, path);
   }
-  for (const path of ["/dashboard", "/children", "/children/123", "/classes", "/assistant", "/notifications", "/profile", "/settings"]) {
+  for (const path of ["/dashboard", "/children", "/children/123", "/classes", "/assistant", "/notifications", "/profile", "/settings", "/churches", "/churches/st-mark", "/login", "/register", "/forgot-password", "/reset-password", "/verify-email", "/verify-otp", "/join", "/offline"]) {
     assert.equal(isChristmasModeExcludedPath(path), false, path);
   }
 });

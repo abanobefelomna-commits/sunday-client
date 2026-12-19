@@ -4,15 +4,14 @@
  * Seasonal date windows (Africa/Cairo):
  * - "christmas_wonderland": Dec 25 – Jan 1
  * - "coptic_nativity":      Jan 2 – Jan 7
- * - "extended_winter":      Jan 8 – Jan 28
- * - "default":              Jan 29 – Dec 24 (normal theme)
+ * - "extended_winter":      Jan 8 – Jan 21
+ * - "default":              Jan 22 – Dec 24 (normal theme)
  *
- * Christmas mode is a personal, opt-in preference and is OFF by default.
- * The calendar only *suggests* it during Dec 25 – Jan 7; it never turns the
- * visual mode on automatically. A church-wide policy set by the Super Admin
- * through a deployment-wide trial schedule; seasonal church settings do not
- * control Christmas mode.
- * (off / optional / on).
+ * The snowy visual mode is scheduled in production from Jan 1 (New Year's Day)
+ * through Jan 21 (Coptic Christmas Jan 7 plus two weeks), Africa/Cairo time.
+ * The calendar still *suggests* it during Dec 25 – Jan 7; it never stores a
+ * per-device preference. A deployment-wide 24-hour trial window can also be
+ * configured with CHRISTMAS_TRIAL_START_AT.
  */
 
 export const SEASONAL_TIMEZONE = "Africa/Cairo";
@@ -119,10 +118,48 @@ export function resolveWinterPhase(
   if (month === 1 && day >= 2 && day <= 7) {
     return "coptic_nativity";
   }
-  if (month === 1 && day >= 8 && day <= 28) {
+  if (month === 1 && day >= 8 && day <= 21) {
     return "extended_winter";
   }
   return "default";
+}
+
+export const CHRISTMAS_SEASONAL_START_MONTH = 1;
+export const CHRISTMAS_SEASONAL_START_DAY = 1;
+export const CHRISTMAS_SEASONAL_END_DAY = 21;
+
+/** Africa/Cairo observes UTC+02:00 throughout January (no DST in winter). */
+const CAIRO_WINTER_OFFSET_MS = 2 * 60 * 60 * 1000;
+
+export interface ChristmasSeasonalWindow {
+  /** Cairo Jan 1 00:00 converted to UTC milliseconds. */
+  startAt: number;
+  /** Cairo Jan 22 00:00 (exclusive end) converted to UTC milliseconds. */
+  expiresAt: number;
+  active: boolean;
+}
+
+/**
+ * Resolve the Christmas seasonal window (Jan 1 – Jan 21 inclusive, Cairo time)
+ * for the relevant year. From December onward this points at the upcoming
+ * January window; during Jan 1–21 it is the active window.
+ */
+export function getChristmasSeasonalWindow(
+  now: number,
+): ChristmasSeasonalWindow {
+  const { year, month } = getLocalDateParts(new Date(now), SEASONAL_TIMEZONE);
+  const windowYear = month === 12 ? year + 1 : year;
+  const startAt =
+    Date.UTC(windowYear, CHRISTMAS_SEASONAL_START_MONTH - 1, CHRISTMAS_SEASONAL_START_DAY) -
+    CAIRO_WINTER_OFFSET_MS;
+  const expiresAt =
+    Date.UTC(windowYear, CHRISTMAS_SEASONAL_START_MONTH - 1, CHRISTMAS_SEASONAL_END_DAY + 1) -
+    CAIRO_WINTER_OFFSET_MS;
+  return {
+    startAt,
+    expiresAt,
+    active: now >= startAt && now < expiresAt,
+  };
 }
 
 /**
