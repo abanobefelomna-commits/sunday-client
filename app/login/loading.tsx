@@ -1,13 +1,20 @@
 export default function LoginLoading() {
   return (
-    <div className="min-h-screen grid place-items-center p-6 bg-slate-50 dark:bg-slate-950">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 text-center animate-pulse">
-        <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-slate-200 dark:bg-slate-800"></div>
-        <div className="h-6 w-32 mx-auto bg-slate-200 dark:bg-slate-800 rounded-full mb-3"></div>
-        <div className="h-4 w-48 mx-auto bg-slate-200 dark:bg-slate-800 rounded-full mb-8"></div>
-        <div className="h-12 w-full bg-slate-200 dark:bg-slate-800 rounded-2xl mb-4"></div>
-        <div className="h-12 w-full bg-slate-200 dark:bg-slate-800 rounded-2xl mb-6"></div>
-        <div className="h-12 w-full bg-blue-400/40 rounded-full"></div>
+    <div className="wca-login-shell flex items-center justify-center p-0 sm:p-6 lg:p-8">
+      <div className="w-full max-w-md lg:max-w-6xl lg:grid lg:grid-cols-12 rounded-none sm:rounded-[24px] overflow-hidden bg-white shadow-2xl animate-pulse">
+        <div className="h-[296px] lg:h-auto lg:min-h-[680px] lg:col-span-5 bg-[#0F2557]/90" />
+        <div className="lg:col-span-7 p-6 sm:p-10 lg:p-12 flex flex-col justify-center gap-6">
+          <div className="h-8 w-44 rounded-full bg-[#E7EEFF]" />
+          <div className="space-y-2.5">
+            <div className="h-9 w-64 rounded-lg bg-[#E7EEFF]" />
+            <div className="h-4 w-72 max-w-full rounded-lg bg-[#F0F3FF]" />
+          </div>
+          <div className="space-y-4">
+            <div className="h-12 w-full rounded-xl bg-[#F0F3FF]" />
+            <div className="h-12 w-full rounded-xl bg-[#F0F3FF]" />
+            <div className="h-12 w-full rounded-full bg-[#B91C1C]/30" />
+          </div>
+        </div>
       </div>
     </div>
   );

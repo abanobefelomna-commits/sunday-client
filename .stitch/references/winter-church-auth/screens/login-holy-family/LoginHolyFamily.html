@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Desktop Login (Holy Family) — Sunday for Coptic Orthodox Churches</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-midnight-sky text-light-on-surface font-body antialiased">
+
+  <main class="min-h-screen w-full bg-midnight-sky flex items-center justify-center p-gutter-md md:p-gutter-lg lg:p-gutter-xl">
+    <div class="w-full max-w-6xl grid grid-cols-1 lg:grid-cols-12 rounded-xl overflow-hidden border border-light-outline-variant/30 shadow-2xl shadow-light-scrim/50 bg-light-surface-container-lowest">
+
+      <!-- Seasonal Holy Family Manger Visual Panel -->
+      <section class="relative lg:col-span-5 min-h-[340px] lg:min-h-[680px] flex flex-col justify-between p-gutter-lg lg:p-gutter-xl bg-midnight-sky overflow-hidden">
+        <img
+          src="../../images/holy_family_only_manger.jpg"
+          alt="The Holy Family — Mary, Joseph, and baby Jesus resting in a warmly lit wooden manger under a snowy starry night sky"
+          class="absolute inset-0 w-full h-full object-cover object-center"
+        >
+        <div class="absolute inset-0 bg-gradient-to-t from-midnight-sky/95 via-midnight-sky/25 to-midnight-sky/75" aria-hidden="true"></div>
+
+        <!-- Top Brand Lockup -->
+        <header class="relative z-10 flex items-center gap-gutter-md">
+          <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-info text-on-info shadow-lg shadow-light-scrim/40 border border-gold-soft/40">
+            <span class="material-symbols-outlined text-[24px]" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">add</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-headline text-title-md text-light-on-primary" data-design-text-token="title-md">Sunday for Coptic Orthodox Churches</span>
+            <span class="font-body text-label-md text-gold-soft" data-design-text-token="label-md" dir="rtl" lang="ar">كنيسة السيدة العذراء مريم</span>
+          </div>
+        </header>
+
+        <!-- Bottom Pastoral Message -->
+        <div class="relative z-10 flex flex-col gap-gutter-md mt-section">
+          <div class="inline-flex w-fit items-center gap-gutter-xs rounded-full bg-midnight-sky/80 border border-gold-soft/40 px-3 py-1.5">
+            <span class="material-symbols-outlined text-[16px] text-gold-soft" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+            <span class="font-label text-label-md text-gold-soft" data-design-text-token="label-md">Nativity Season Ministry</span>
+          </div>
+          <h2 class="font-headline text-headline-md lg:text-headline-lg text-light-on-primary text-balance" data-design-text-token="headline-lg">
+            Every child has a story... and we are here to walk with it.
+          </h2>
+          <p class="font-body text-body-md text-light-inverse-on-surface max-w-prose text-pretty" data-design-text-token="body-md">
+            Attendance, visitation, pastoral follow-up, and learning progress in one place — in clear language and real numbers.
+          </p>
+        </div>
+      </section>
+
+      <!-- Frosted Authentication Card Panel -->
+      <section class="lg:col-span-7 bg-light-surface-container-lowest p-gutter-lg md:p-gutter-xl lg:p-section flex flex-col justify-center">
+        <div class="w-full max-w-md mx-auto flex flex-col gap-gutter-lg">
+
+          <!-- Top Utility Row -->
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <div class="inline-flex items-center gap-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant px-3 py-1.5">
+              <span class="material-symbols-outlined text-[16px] text-candlelight-gold" aria-hidden="true">ac_unit</span>
+              <span class="font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">Parish Servant Portal</span>
+            </div>
+            <button
+              data-component-id="button-secondary"
+              data-component-type="button"
+              data-component-variant="secondary"
+              type="button"
+              aria-label="Switch language"
+              class="inline-flex items-center gap-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant px-3 py-1.5 text-light-on-surface transition-colors duration-state-change ease-state-change hover:bg-light-surface-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary"
+            >
+              <span class="material-symbols-outlined text-[16px] text-light-secondary" aria-hidden="true">translate</span>
+              <span class="font-label text-label-md" data-design-text-token="label-md">EN / عربي</span>
+            </button>
+          </div>
+
+          <!-- Heading -->
+          <header class="flex flex-col gap-gutter-xs">
+            <h1 class="font-headline text-headline-lg text-light-on-surface text-balance" data-design-text-token="headline-lg">
+              Welcome back, servant
+            </h1>
+            <p class="font-body text-body-md text-light-on-surface-variant text-pretty" data-design-text-token="body-md">
+              Sign in to access your church dashboard, record attendance, and care for your class.
+            </p>
+          </header>
+
+          <!-- Login Form -->
+          <form class="flex flex-col gap-gutter-md" onsubmit="event.preventDefault(); document.getElementById('login-holy-family-feedback').hidden = false;">
+
+            <!-- Email Input -->
+            <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-gutter-xs">
+              <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Email address</span>
+              <div class="relative flex items-center">
+                <span class="material-symbols-outlined pointer-events-none absolute left-3.5 text-[20px] text-light-on-surface-variant" aria-hidden="true">mail</span>
+                <input
+                  type="email"
+                  name="email"
+                  required
+                  autocomplete="email"
+                  inputmode="email"
+                  placeholder="phelopateer.mina@stmarycoptic.org"
+                  class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low py-3 pl-11 pr-gutter-md font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/70 transition-colors duration-state-change focus:border-light-secondary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-secondary/25"
+                >
+              </div>
+            </label>
+
+            <!-- Password Input -->
+            <div data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="password" class="flex flex-col gap-gutter-xs">
+              <label for="login-holy-family-password" class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Password</label>
+              <div class="relative flex items-center">
+                <span class="material-symbols-outlined pointer-events-none absolute left-3.5 text-[20px] text-light-on-surface-variant" aria-hidden="true">lock</span>
+                <input
+                  id="login-holy-family-password"
+                  type="password"
+                  name="password"
+                  required
+                  autocomplete="current-password"
+                  placeholder="Enter your password"
+                  class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low py-3 pl-11 pr-12 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/70 transition-colors duration-state-change focus:border-light-secondary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-secondary/25"
+                >
+                <button
+                  data-component-id="button-icon"
+                  data-component-type="button"
+                  data-component-variant="icon"
+                  type="button"
+                  aria-label="Toggle password visibility"
+                  onclick="const p = document.getElementById('login-holy-family-password'); const icon = this.querySelector('.material-symbols-outlined'); if (p.type === 'password') { p.type = 'text'; icon.textContent = 'visibility_off'; } else { p.type = 'password'; icon.textContent = 'visibility'; }"
+                  class="absolute right-2 inline-flex h-8 w-8 items-center justify-center rounded-full text-light-on-surface-variant transition-colors duration-state-change hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary"
+                >
+                  <span class="material-symbols-outlined text-[20px]">visibility</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Remember & Forgot Password -->
+            <div class="flex items-center justify-between gap-gutter-sm pt-gutter-xs">
+              <label class="inline-flex items-center gap-gutter-sm cursor-pointer">
+                <input
+                  type="checkbox"
+                  name="remember"
+                  class="h-4 w-4 rounded-sm border-light-outline-variant text-light-primary-container focus:ring-light-primary/30"
+                >
+                <span class="font-body text-body-md text-light-on-surface-variant" data-design-text-token="body-md">Keep me signed in</span>
+              </label>
+              <a href="#forgot-password" class="font-label text-label-md text-light-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded-sm">
+                <span data-design-text-token="label-md">Forgot password?</span>
+              </a>
+            </div>
+
+            <!-- Interactive Confirmation Feedback (Hidden by default) -->
+            <div id="login-holy-family-feedback" hidden role="status" class="flex items-center gap-gutter-sm rounded-md bg-light-secondary-container/60 border border-light-secondary/30 px-gutter-md py-3 text-light-on-secondary-container">
+              <span class="material-symbols-outlined text-[20px] text-success" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">check_circle</span>
+              <span class="font-body text-body-md" data-design-text-token="body-md">Credentials verified. Opening your parish ministry space...</span>
+            </div>
+
+            <!-- Primary Submit CTA -->
+            <button
+              data-component-id="button-with-icon"
+              data-component-type="button"
+              data-component-variant="with-icon"
+              type="submit"
+              class="mt-gutter-xs w-full inline-flex items-center justify-center gap-gutter-sm rounded-full bg-light-primary-container px-gutter-lg py-3.5 text-light-on-primary-container shadow-md shadow-light-primary/25 transition-colors duration-state-change ease-state-change hover:bg-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 active:scale-[0.99]"
+            >
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">login</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Sign in to ministry space</span>
+            </button>
+
+            <!-- Divider -->
+            <div class="relative flex items-center py-gutter-xs">
+              <div class="flex-grow border-t border-light-outline-variant"></div>
+              <span class="mx-gutter-md shrink-0 font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">or</span>
+              <div class="flex-grow border-t border-light-outline-variant"></div>
+            </div>
+
+            <!-- Secondary Parish SSO Button -->
+            <button
+              data-component-id="button-secondary"
+              data-component-type="button"
+              data-component-variant="secondary"
+              type="button"
+              class="w-full inline-flex items-center justify-center gap-gutter-sm rounded-full bg-light-surface-container-lowest border border-light-outline-variant px-gutter-lg py-3 text-light-on-surface shadow-sm transition-colors duration-state-change ease-state-change hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary focus-visible:ring-offset-2"
+            >
+              <span class="material-symbols-outlined text-[20px] text-light-secondary" aria-hidden="true">groups</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Continue with Parish Directory</span>
+            </button>
+          </form>
+
+          <!-- Footer Navigation to Sign Up -->
+          <footer class="pt-gutter-sm border-t border-light-outline-variant/60 text-center">
+            <p class="font-body text-body-md text-light-on-surface-variant" data-design-text-token="body-md">
+              New to the parish ministry team?
+              <a href="../sign-up/SignUp.html" class="font-label text-label-lg text-light-primary hover:underline ml-1">
+                <span data-design-text-token="label-lg">Create servant account</span>
+              </a>
+            </p>
+          </footer>
+
+        </div>
+      </section>
+
+    </div>
+  </main>
+
+</body>
+</html>

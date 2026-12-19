@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign Up — Sunday for Coptic Orthodox Churches</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Spline+Sans+Mono:wght@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface-container-low text-light-on-surface font-body antialiased">
+
+  <!-- Subtle Falling Snow Overlay -->
+  <div class="pointer-events-none fixed inset-0 z-30 overflow-hidden" aria-hidden="true">
+    <span class="absolute top-6 left-[8%] text-light-surface-container-lowest/80 text-[14px] select-none">❄</span>
+    <span class="absolute top-16 left-[24%] text-light-surface-container-lowest/70 text-[10px] select-none">❄</span>
+    <span class="absolute top-10 left-[46%] text-light-surface-container-lowest/80 text-[12px] select-none">❄</span>
+    <span class="absolute top-20 left-[68%] text-light-surface-container-lowest/75 text-[16px] select-none">❄</span>
+    <span class="absolute top-8 left-[88%] text-light-surface-container-lowest/80 text-[12px] select-none">❄</span>
+    <span class="absolute top-1/3 left-[14%] text-light-surface-container-lowest/60 text-[12px] select-none">❄</span>
+    <span class="absolute top-1/2 left-[82%] text-light-surface-container-lowest/60 text-[14px] select-none">❄</span>
+  </div>
+
+  <div class="min-h-screen w-full bg-gradient-to-br from-light-secondary-container/40 via-light-surface to-light-surface-container-low flex flex-col lg:flex-row">
+
+    <!-- Frosted Left Sidebar (matching reference aesthetic) -->
+    <aside class="relative hidden lg:flex lg:w-64 xl:w-72 shrink-0 flex-col justify-between bg-light-surface-container-lowest/85 backdrop-blur-md border-r border-light-outline-variant/50 p-gutter-md shadow-lg shadow-light-shadow/10 overflow-hidden">
+      <!-- Top Holly & Pine Garland Accent -->
+      <div class="pointer-events-none absolute top-0 left-0 right-0 h-16 overflow-hidden" aria-hidden="true">
+        <svg viewBox="0 0 280 64" class="w-full h-full" fill="none">
+          <path d="M0 0 C50 28, 100 18, 145 8 C190 22, 235 28, 280 4 L280 0 L0 0 Z" fill="#15803D" opacity="0.22"/>
+          <path d="M-10 8 Q30 34 75 18 Q110 28 140 12" stroke="#15803D" stroke-width="6" stroke-linecap="round" opacity="0.65"/>
+          <path d="M140 12 Q185 32 230 16 Q255 24 285 6" stroke="#15803D" stroke-width="5" stroke-linecap="round" opacity="0.55"/>
+          <circle cx="38" cy="22" r="4.5" fill="#B91C1C"/>
+          <circle cx="48" cy="26" r="4" fill="#DC2626"/>
+          <circle cx="43" cy="16" r="3.5" fill="#991B1B"/>
+          <circle cx="220" cy="18" r="4" fill="#B91C1C"/>
+          <circle cx="229" cy="22" r="3.5" fill="#DC2626"/>
+        </svg>
+      </div>
+
+      <div class="relative z-10 flex flex-col gap-gutter-lg pt-gutter-md">
+        <!-- Golden Cross & Ministry Title -->
+        <div class="flex flex-col items-center text-center gap-gutter-xs pt-gutter-sm">
+          <div class="flex h-12 w-12 items-center justify-center rounded-full bg-gold-soft/30 border border-candlelight-gold/40 shadow-sm">
+            <span class="material-symbols-outlined text-[28px] text-candlelight-gold" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">add</span>
+          </div>
+          <span class="font-headline text-title-md text-midnight-sky leading-snug" data-design-text-token="title-md">Sunday for Coptic Orthodox Churches</span>
+        </div>
+
+        <!-- Navigation Links -->
+        <nav aria-label="Ministry navigation" class="flex flex-col gap-gutter-xs">
+          <a href="#" aria-current="page" class="flex items-center justify-between rounded-full bg-gradient-to-r from-light-primary-container to-light-primary px-gutter-md py-2.5 text-light-on-primary-container shadow-md shadow-light-primary/25">
+            <span class="flex items-center gap-gutter-sm">
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">person_add</span>
+              <span class="font-label text-label-lg" data-design-text-token="label-lg">Servant Sign Up</span>
+            </span>
+            <span class="material-symbols-outlined text-[18px] text-gold-soft" aria-hidden="true">ac_unit</span>
+          </a>
+
+          <a href="../login/Login.html" class="flex items-center gap-gutter-sm rounded-full px-gutter-md py-2.5 text-light-on-surface-variant transition-colors duration-state-change hover:bg-light-surface-container-low hover:text-light-on-surface">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">login</span>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Sign In</span>
+          </a>
+
+          <a href="../christmas-dashboard/ChristmasDashboard.html" class="flex items-center gap-gutter-sm rounded-full px-gutter-md py-2.5 text-light-on-surface-variant transition-colors duration-state-change hover:bg-light-surface-container-low hover:text-light-on-surface">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Christmas Dashboard</span>
+          </a>
+
+          <a href="../snowy-christmas-dashboard/SnowyChristmasDashboard.html" class="flex items-center gap-gutter-sm rounded-full px-gutter-md py-2.5 text-light-on-surface-variant transition-colors duration-state-change hover:bg-light-surface-container-low hover:text-light-on-surface">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">church</span>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Parish Overview</span>
+          </a>
+
+          <div class="my-gutter-xs border-t border-light-outline-variant/60"></div>
+
+          <div class="flex items-center gap-gutter-sm px-gutter-md py-2 text-light-on-surface-variant">
+            <span class="material-symbols-outlined text-[20px] text-candlelight-gold" aria-hidden="true">verified_user</span>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Coordinator Approval</span>
+          </div>
+
+          <div class="flex items-center gap-gutter-sm px-gutter-md py-2 text-light-on-surface-variant">
+            <span class="material-symbols-outlined text-[20px] text-info" aria-hidden="true">auto_awesome</span>
+            <span class="font-body text-body-md" data-design-text-token="body-md">Nativity Season 2026</span>
+          </div>
+        </nav>
+      </div>
+
+      <!-- Bottom Snowman & Gift Boxes Illustration -->
+      <div class="relative z-10 mt-gutter-lg pt-gutter-md flex items-end justify-between" aria-hidden="true">
+        <svg viewBox="0 0 180 90" class="w-full h-24" fill="none">
+          <!-- Snow bank -->
+          <path d="M0 72 Q45 58 95 70 Q140 78 180 65 L180 90 L0 90 Z" fill="#DBE1FF" opacity="0.7"/>
+          <!-- Snowman -->
+          <circle cx="48" cy="64" r="16" fill="#FFFFFF" stroke="#BCC7DE" stroke-width="1.5"/>
+          <circle cx="48" cy="42" r="11" fill="#FFFFFF" stroke="#BCC7DE" stroke-width="1.5"/>
+          <rect x="38" y="29" width="20" height="3" rx="1.5" fill="#111C2D"/>
+          <rect x="41" y="19" width="14" height="11" rx="2" fill="#111C2D"/>
+          <rect x="41" y="26" width="14" height="2.5" fill="#B91C1C"/>
+          <path d="M38 50 Q48 55 58 50" stroke="#B91C1C" stroke-width="4" stroke-linecap="round"/>
+          <circle cx="44" cy="40" r="1.4" fill="#111C2D"/>
+          <circle cx="52" cy="40" r="1.4" fill="#111C2D"/>
+          <polygon points="48,42 55,44 48,45" fill="#D97706"/>
+          <!-- Gift Box 1 -->
+          <rect x="88" y="54" width="26" height="22" rx="3" fill="#B91C1C"/>
+          <rect x="98" y="54" width="6" height="22" fill="#FDE68A"/>
+          <rect x="88" y="62" width="26" height="5" fill="#FDE68A"/>
+          <circle cx="101" cy="52" r="3" fill="#FDE68A"/>
+          <!-- Gift Box 2 -->
+          <rect x="118" y="60" width="20" height="16" rx="2.5" fill="#15803D"/>
+          <rect x="126" y="60" width="4" height="16" fill="#FDE68A"/>
+          <rect x="118" y="66" width="20" height="4" fill="#FDE68A"/>
+          <!-- Snowy Pine -->
+          <polygon points="158,22 142,56 174,56" fill="#15803D" opacity="0.8"/>
+          <polygon points="158,14 146,38 170,38" fill="#15803D"/>
+          <polygon points="158,14 152,26 164,26" fill="#FFFFFF" opacity="0.85"/>
+        </svg>
+      </div>
+    </aside>
+
+    <!-- Main Frosted Canvas -->
+    <div class="flex-1 flex flex-col min-w-0">
+
+      <!-- Top Header Bar (matching reference bilingual lockup + circular utility buttons) -->
+      <header class="relative z-20 flex flex-wrap items-center justify-between gap-gutter-md px-gutter-md md:px-gutter-xl py-gutter-md bg-light-surface-container-lowest/75 backdrop-blur-md border-b border-light-outline-variant/50">
+        <div class="flex items-center gap-gutter-md">
+          <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-info text-on-info shadow-md shadow-info/25">
+            <span class="material-symbols-outlined text-[24px]" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">add</span>
+          </div>
+          <div class="flex flex-col">
+            <span class="font-headline text-title-md md:text-title-lg text-midnight-sky" data-design-text-token="title-lg">Sunday for Coptic Orthodox Churches</span>
+            <span class="font-body text-label-md text-light-primary" data-design-text-token="label-md" dir="rtl" lang="ar">كنيسة السيدة العذراء مريم</span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-gutter-sm">
+          <button
+            data-component-id="button-icon"
+            data-component-type="button"
+            data-component-variant="icon"
+            type="button"
+            aria-label="Switch language"
+            class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-light-surface-container-lowest border border-light-outline-variant/70 text-light-on-surface shadow-sm transition-colors duration-state-change hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary"
+          >
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">translate</span>
+          </button>
+          <button
+            data-component-id="button-icon"
+            data-component-type="button"
+            data-component-variant="icon"
+            type="button"
+            aria-label="Toggle night view"
+            class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-light-surface-container-lowest border border-light-outline-variant/70 text-light-on-surface shadow-sm transition-colors duration-state-change hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary"
+          >
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">dark_mode</span>
+          </button>
+          <a
+            data-component-id="button-secondary"
+            data-component-type="button"
+            data-component-variant="secondary"
+            href="../login/Login.html"
+            class="inline-flex h-10 items-center gap-gutter-xs rounded-full bg-light-surface-container-lowest border border-light-outline-variant/70 px-gutter-md font-label text-label-md text-light-on-surface shadow-sm transition-colors duration-state-change hover:bg-light-surface-container-low focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary"
+          >
+            <span class="material-symbols-outlined text-[18px] text-light-primary" aria-hidden="true">login</span>
+            <span data-design-text-token="label-md">Sign in</span>
+          </a>
+        </div>
+      </header>
+
+      <!-- Main Scrollable Content -->
+      <main class="flex-1 px-gutter-md md:px-gutter-xl py-gutter-lg flex flex-col gap-gutter-lg max-w-6xl w-full mx-auto">
+
+        <!-- Snowy Coptic Church & Santa Sleigh Starry Hero (matching reference hero) -->
+        <section class="relative rounded-2xl overflow-hidden border border-light-outline-variant/60 bg-light-surface-container-lowest shadow-lg shadow-light-shadow/10 min-h-[240px] flex items-center">
+          <img
+            src="../../images/snowy_coptic_church_night.jpg"
+            alt="Snowy Coptic Orthodox church lit with warm golden candlelight under a starry Christmas sky"
+            class="absolute inset-0 w-full h-full object-cover object-right"
+          >
+          <div class="absolute inset-0 bg-gradient-to-r from-light-surface-container-lowest via-light-surface-container-lowest/95 to-midnight-sky/10" aria-hidden="true"></div>
+
+          <!-- Moon & Santa Sleigh Silhouette in Upper Right Sky -->
+          <div class="pointer-events-none absolute top-3 right-8 hidden md:flex items-center gap-2 opacity-90" aria-hidden="true">
+            <svg viewBox="0 0 180 56" class="w-44 h-14" fill="none">
+              <circle cx="34" cy="26" r="16" fill="#ECF1FF" opacity="0.9"/>
+              <path d="M52 28 C85 38, 125 32, 168 18" stroke="#FDE68A" stroke-width="1.2" stroke-dasharray="2 3" opacity="0.8"/>
+              <!-- Sleigh -->
+              <path d="M62 24 L82 24 L86 18 L76 18 L72 14 L64 14 Z" fill="#B91C1C"/>
+              <path d="M60 27 L86 27" stroke="#FDE68A" stroke-width="2" stroke-linecap="round"/>
+              <!-- Reindeer silhouettes -->
+              <circle cx="104" cy="21" r="2.5" fill="#111C2D"/>
+              <circle cx="122" cy="18" r="2.5" fill="#111C2D"/>
+              <circle cx="140" cy="15" r="2.5" fill="#111C2D"/>
+            </svg>
+          </div>
+
+          <div class="relative z-10 w-full grid grid-cols-1 lg:grid-cols-12 gap-gutter-md p-gutter-lg md:p-gutter-xl items-center">
+            <div class="lg:col-span-7 flex flex-col gap-gutter-sm">
+              <div class="inline-flex items-center gap-gutter-xs text-info">
+                <span class="material-symbols-outlined text-[18px]" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">auto_awesome</span>
+                <span class="font-label text-label-md" data-design-text-token="label-md">Your ministry space</span>
+              </div>
+              <h1 class="font-headline text-headline-lg md:text-display-lg text-midnight-sky text-balance" data-design-text-token="display-lg">
+                Join your parish ministry
+              </h1>
+              <p class="font-body text-body-md text-light-on-surface max-w-xl text-pretty" data-design-text-token="body-md">
+                Create your servant account to manage attendance, follow-ups, and Sunday School preparation during this blessed Nativity season.
+              </p>
+              <div class="flex flex-wrap items-center gap-gutter-sm pt-gutter-xs">
+                <a
+                  href="#registration-form"
+                  data-component-id="button-with-icon"
+                  data-component-type="button"
+                  data-component-variant="with-icon"
+                  class="inline-flex items-center gap-gutter-xs rounded-full bg-gradient-to-r from-light-primary-container to-light-primary px-gutter-md py-2.5 text-light-on-primary-container shadow-md shadow-light-primary/25 transition-colors duration-state-change hover:bg-light-primary"
+                >
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">person_add</span>
+                  <span class="font-label text-label-md" data-design-text-token="label-md">Complete registration</span>
+                </a>
+                <a
+                  href="../login/Login.html"
+                  data-component-id="button-secondary"
+                  data-component-type="button"
+                  data-component-variant="secondary"
+                  class="inline-flex items-center gap-gutter-xs rounded-full bg-light-surface-container-lowest/95 border border-light-outline-variant/70 px-gutter-md py-2.5 text-light-on-surface shadow-sm transition-colors duration-state-change hover:bg-light-surface-container-low"
+                >
+                  <span class="material-symbols-outlined text-[18px] text-light-secondary" aria-hidden="true">favorite</span>
+                  <span class="font-label text-label-md" data-design-text-token="label-md">Already registered? Sign in</span>
+                </a>
+              </div>
+            </div>
+
+            <!-- Nativity Manger Vignette Inset (matching right corner of hero) -->
+            <div class="hidden lg:flex lg:col-span-5 justify-end items-end">
+              <div class="relative w-56 h-36 rounded-xl overflow-hidden border-2 border-gold-soft/70 shadow-xl shadow-midnight-sky/30">
+                <img
+                  src="../../images/holy_family_sheep_manger.jpg"
+                  alt="Warmly lit Nativity manger with Mary, Joseph, baby Jesus, and sheep"
+                  class="w-full h-full object-cover"
+                >
+                <div class="absolute inset-0 bg-gradient-to-t from-midnight-sky/60 via-transparent to-transparent" aria-hidden="true"></div>
+                <span class="absolute bottom-2 left-3 font-label text-label-sm text-gold-soft" data-design-text-token="label-sm">Nativity Manger</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Parish Context Strip (matching "YOU ARE CURRENTLY AT" frosted pill bar) -->
+        <section aria-label="Parish context" class="relative rounded-2xl bg-light-surface-container-lowest/90 backdrop-blur-md border border-light-outline-variant/60 px-gutter-md py-gutter-sm shadow-sm flex flex-wrap items-center justify-between gap-gutter-md overflow-hidden">
+          <div class="flex items-center gap-gutter-sm">
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-success text-on-success shadow-sm">
+              <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">church</span>
+            </div>
+            <div class="flex flex-col">
+              <span class="font-label text-label-sm uppercase tracking-wider text-light-on-surface-variant" data-design-text-token="label-sm">Registering for parish</span>
+              <span class="font-title text-title-md text-midnight-sky" data-design-text-token="title-md">St. Mary Coptic Orthodox Church (كنيسة السيدة العذراء مريم)</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-gutter-sm pr-gutter-xs">
+            <span class="font-label text-label-md text-success" data-design-text-token="label-md">Sunday for Coptic Orthodox Churches</span>
+            <!-- Holly sprig icon -->
+            <svg viewBox="0 0 36 28" class="w-8 h-6 shrink-0" fill="none" aria-hidden="true">
+              <path d="M18 14 C10 6, 4 10, 2 16 C8 18, 13 17, 18 14 Z" fill="#15803D"/>
+              <path d="M18 14 C26 6, 32 10, 34 16 C28 18, 23 17, 18 14 Z" fill="#15803D"/>
+              <circle cx="16" cy="14" r="3" fill="#B91C1C"/>
+              <circle cx="21" cy="14" r="3" fill="#DC2626"/>
+              <circle cx="18.5" cy="10" r="2.5" fill="#991B1B"/>
+            </svg>
+          </div>
+        </section>
+
+        <!-- Midnight Starry Nativity Banner (matching "The student journey" banner) -->
+        <section class="relative rounded-2xl overflow-hidden bg-midnight-sky border border-gold-soft/30 shadow-xl shadow-light-shadow/20">
+          <img
+            src="../../images/nativity_snowy_church.jpg"
+            alt="Starry Nativity scene with snowy Coptic church and warm manger light"
+            class="absolute inset-0 w-full h-full object-cover object-right opacity-55"
+          >
+          <div class="absolute inset-0 bg-gradient-to-r from-midnight-sky via-midnight-sky/85 to-midnight-sky/25" aria-hidden="true"></div>
+
+          <!-- Top-left Holly & Red Bow Corner -->
+          <div class="pointer-events-none absolute top-0 left-0 w-24 h-20" aria-hidden="true">
+            <svg viewBox="0 0 96 80" class="w-full h-full" fill="none">
+              <path d="M0 0 L68 0 C45 20, 24 36, 0 56 Z" fill="#15803D" opacity="0.45"/>
+              <circle cx="26" cy="20" r="5" fill="#B91C1C"/>
+              <circle cx="34" cy="24" r="4.5" fill="#DC2626"/>
+              <circle cx="20" cy="27" r="4" fill="#991B1B"/>
+            </svg>
+          </div>
+
+          <div class="relative z-10 p-gutter-lg md:p-gutter-xl flex flex-col gap-gutter-sm max-w-2xl">
+            <div class="inline-flex items-center gap-gutter-xs">
+              <span class="material-symbols-outlined text-[18px] text-gold-soft" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">star</span>
+              <span class="font-label text-label-md text-gold-soft" data-design-text-token="label-md">Nativity Season Ministry</span>
+            </div>
+            <h2 class="font-headline text-headline-md md:text-headline-lg text-light-on-primary text-balance" data-design-text-token="headline-lg">
+              Serve together with clarity, warmth, and care.
+            </h2>
+            <p class="font-body text-body-md text-light-inverse-on-surface text-pretty" data-design-text-token="body-md">
+              Connect with your parish classes, organize Friday prep, and walk alongside every child throughout the liturgical year.
+            </p>
+            <div class="flex flex-wrap items-center gap-gutter-sm pt-gutter-xs">
+              <span class="inline-flex items-center gap-1.5 rounded-full bg-midnight-sky/80 border border-gold-soft/50 px-3 py-1 font-label text-label-md text-gold-soft" data-design-text-token="label-md">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">groups</span>
+                Servant Community
+              </span>
+              <span class="inline-flex items-center gap-1.5 rounded-full bg-midnight-sky/80 border border-gold-soft/50 px-3 py-1 font-label text-label-md text-gold-soft" data-design-text-token="label-md">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">menu_book</span>
+                Friday Lesson Prep
+              </span>
+              <span class="inline-flex items-center gap-1.5 rounded-full bg-midnight-sky/80 border border-gold-soft/50 px-3 py-1 font-label text-label-md text-gold-soft" data-design-text-token="label-md">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">favorite</span>
+                Pastoral Follow-ups
+              </span>
+            </div>
+          </div>
+        </section>
+
+        <!-- Frosted Registration Card + Festive KPI/Guide Cards -->
+        <div id="registration-form" class="grid grid-cols-1 lg:grid-cols-12 gap-gutter-lg items-start">
+
+          <!-- Main Frosted Snow-White Registration Card (8 cols) -->
+          <section class="relative lg:col-span-8 rounded-2xl bg-light-surface-container-lowest/95 backdrop-blur-md border border-light-outline-variant/60 p-gutter-lg md:p-gutter-xl shadow-lg shadow-light-shadow/10 overflow-hidden">
+            <!-- Top-right Holly Accent -->
+            <div class="pointer-events-none absolute top-2 right-3 opacity-85" aria-hidden="true">
+              <svg viewBox="0 0 48 36" class="w-12 h-9" fill="none">
+                <path d="M24 18 C14 8, 6 12, 4 20 C12 22, 18 20, 24 18 Z" fill="#15803D"/>
+                <path d="M24 18 C34 8, 42 12, 44 20 C36 22, 30 20, 24 18 Z" fill="#15803D"/>
+                <circle cx="22" cy="18" r="3.5" fill="#B91C1C"/>
+                <circle cx="27" cy="17" r="3" fill="#DC2626"/>
+              </svg>
+            </div>
+
+            <div class="relative z-10 flex flex-col gap-gutter-md">
+              <header class="flex flex-col gap-gutter-xs pr-gutter-xl">
+                <div class="inline-flex w-fit items-center gap-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant/70 px-3 py-1">
+                  <span class="material-symbols-outlined text-[16px] text-candlelight-gold" aria-hidden="true">ac_unit</span>
+                  <span class="font-label text-label-md text-light-on-surface-variant" data-design-text-token="label-md">Servant Registration</span>
+                </div>
+                <h2 class="font-headline text-headline-md text-midnight-sky" data-design-text-token="headline-md">
+                  Create your servant account
+                </h2>
+                <p class="font-body text-body-md text-light-on-surface-variant" data-design-text-token="body-md">
+                  Enter your parish details and invite code to get started.
+                </p>
+              </header>
+
+              <!-- Sign Up Form -->
+              <form class="flex flex-col gap-gutter-md" onsubmit="event.preventDefault(); document.getElementById('signup-feedback').hidden = false;">
+
+                <!-- Name Row -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                  <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+                    <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">First name</span>
+                    <input
+                      type="text"
+                      name="first_name"
+                      required
+                      autocomplete="given-name"
+                      placeholder="Phelopateer"
+                      class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low px-gutter-md py-3 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/70 transition-colors duration-state-change focus:border-light-secondary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-secondary/25"
+                    >
+                  </label>
+
+                  <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+                    <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Last name</span>
+                    <input
+                      type="text"
+                      name="last_name"
+                      required
+                      autocomplete="family-name"
+                      placeholder="Mina"
+                      class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low px-gutter-md py-3 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/70 transition-colors duration-state-change focus:border-light-secondary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-secondary/25"
+                    >
+                  </label>
+                </div>
+
+                <!-- Email Input -->
+                <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-gutter-xs">
+                  <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Email address</span>
+                  <div class="relative flex items-center">
+                    <span class="material-symbols-outlined pointer-events-none absolute left-3.5 text-[20px] text-light-on-surface-variant" aria-hidden="true">mail</span>
+                    <input
+                      type="email"
+                      name="email"
+                      required
+                      autocomplete="email"
+                      inputmode="email"
+                      placeholder="servant@stmarycoptic.org"
+                      class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low py-3 pl-11 pr-gutter-md font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/70 transition-colors duration-state-change focus:border-light-secondary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-secondary/25"
+                    >
+                  </div>
+                </label>
+
+                <!-- Parish Selection -->
+                <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-gutter-xs">
+                  <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Church / Parish</span>
+                  <div class="relative flex items-center">
+                    <span class="material-symbols-outlined pointer-events-none absolute left-3.5 text-[20px] text-light-on-surface-variant" aria-hidden="true">church</span>
+                    <select
+                      name="parish"
+                      required
+                      class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low py-3 pl-11 pr-gutter-lg font-body text-body-md text-light-on-surface transition-colors duration-state-change focus:border-light-secondary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-secondary/25"
+                    >
+                      <option value="st-mary">St. Mary Coptic Orthodox Church (كنيسة السيدة العذراء مريم)</option>
+                      <option value="st-mark">St. Mark Coptic Orthodox Church</option>
+                      <option value="archangel-michael">Archangel Michael Coptic Orthodox Church</option>
+                    </select>
+                  </div>
+                </label>
+
+                <!-- Role & Parish Code Row -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-gutter-md">
+                  <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+                    <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Ministry role</span>
+                    <select
+                      name="role"
+                      required
+                      class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low px-gutter-md py-3 font-body text-body-md text-light-on-surface transition-colors duration-state-change focus:border-light-secondary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-secondary/25"
+                    >
+                      <option value="servant">Sunday School Servant</option>
+                      <option value="coordinator">Class Coordinator</option>
+                      <option value="visitation">Visitation Servant</option>
+                      <option value="clergy">Priest / Clergy</option>
+                    </select>
+                  </label>
+
+                  <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-gutter-xs">
+                    <span class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Parish invite code</span>
+                    <input
+                      type="text"
+                      name="invite_code"
+                      required
+                      placeholder="SM-2026"
+                      class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low px-gutter-md py-3 font-mono text-mono-md text-light-on-surface placeholder:text-light-on-surface-variant/70 transition-colors duration-state-change focus:border-light-secondary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-secondary/25"
+                    >
+                  </label>
+                </div>
+
+                <!-- Password Input -->
+                <div data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="password" class="flex flex-col gap-gutter-xs">
+                  <label for="signup-password" class="font-label text-label-md text-light-on-surface" data-design-text-token="label-md">Create password</label>
+                  <div class="relative flex items-center">
+                    <span class="material-symbols-outlined pointer-events-none absolute left-3.5 text-[20px] text-light-on-surface-variant" aria-hidden="true">lock</span>
+                    <input
+                      id="signup-password"
+                      type="password"
+                      name="password"
+                      required
+                      minlength="8"
+                      autocomplete="new-password"
+                      placeholder="At least 8 characters"
+                      aria-describedby="signup-password-hint"
+                      class="w-full rounded-md border border-light-outline-variant bg-light-surface-container-low py-3 pl-11 pr-12 font-body text-body-md text-light-on-surface placeholder:text-light-on-surface-variant/70 transition-colors duration-state-change focus:border-light-secondary focus:bg-light-surface-container-lowest focus:outline-none focus:ring-2 focus:ring-light-secondary/25"
+                    >
+                    <button
+                      data-component-id="button-icon"
+                      data-component-type="button"
+                      data-component-variant="icon"
+                      type="button"
+                      aria-label="Toggle password visibility"
+                      onclick="const p = document.getElementById('signup-password'); const icon = this.querySelector('.material-symbols-outlined'); if (p.type === 'password') { p.type = 'text'; icon.textContent = 'visibility_off'; } else { p.type = 'password'; icon.textContent = 'visibility'; }"
+                      class="absolute right-2 inline-flex h-8 w-8 items-center justify-center rounded-full text-light-on-surface-variant transition-colors duration-state-change hover:bg-light-surface-container hover:text-light-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-secondary"
+                    >
+                      <span class="material-symbols-outlined text-[20px]">visibility</span>
+                    </button>
+                  </div>
+                  <span id="signup-password-hint" class="font-body text-label-md text-light-on-surface-variant" data-design-text-token="label-md">Use 8 or more characters with a mix of letters and numbers</span>
+                </div>
+
+                <!-- Interactive Confirmation Feedback (Hidden by default) -->
+                <div id="signup-feedback" hidden role="status" class="flex items-center gap-gutter-sm rounded-md bg-light-secondary-container/60 border border-light-secondary/30 px-gutter-md py-3 text-light-on-secondary-container">
+                  <span class="material-symbols-outlined text-[20px] text-success" style="font-variation-settings: 'FILL' 1;" aria-hidden="true">check_circle</span>
+                  <span class="font-body text-body-md" data-design-text-token="body-md">Account request submitted. Your parish coordinator will confirm access shortly.</span>
+                </div>
+
+                <!-- Primary Submit CTA -->
+                <button
+                  data-component-id="button-with-icon"
+                  data-component-type="button"
+                  data-component-variant="with-icon"
+                  type="submit"
+                  class="mt-gutter-xs w-full inline-flex items-center justify-center gap-gutter-sm rounded-full bg-gradient-to-r from-light-primary-container to-light-primary px-gutter-lg py-3.5 text-light-on-primary-container shadow-md shadow-light-primary/25 transition-colors duration-state-change ease-state-change hover:bg-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 active:scale-[0.99]"
+                >
+                  <span class="material-symbols-outlined text-[20px]" aria-hidden="true">person_add</span>
+                  <span class="font-label text-label-lg" data-design-text-token="label-lg">Create servant account</span>
+                </button>
+
+              </form>
+
+              <!-- Footer Navigation to Login -->
+              <footer class="pt-gutter-sm border-t border-light-outline-variant/60 text-center">
+                <p class="font-body text-body-md text-light-on-surface-variant" data-design-text-token="body-md">
+                  Already serving with an account?
+                  <a href="../login/Login.html" class="font-label text-label-lg text-light-primary hover:underline ml-1">
+                    <span data-design-text-token="label-lg">Sign in</span>
+                  </a>
+                </p>
+              </footer>
+            </div>
+          </section>
+
+          <!-- Right Frosted Info Cards (matching the bottom KPI cards with holly & gift accents) -->
+          <div class="lg:col-span-4 flex flex-col gap-gutter-md">
+
+            <!-- Card 1: Parish Invite Code -->
+            <article class="relative rounded-2xl bg-light-surface-container-lowest/95 backdrop-blur-md border border-light-outline-variant/60 p-gutter-lg shadow-lg shadow-light-shadow/10 overflow-hidden">
+              <div class="flex items-center justify-between gap-gutter-sm mb-gutter-sm">
+                <div class="flex items-center gap-gutter-sm">
+                  <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-info text-on-info shadow-sm">
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">key</span>
+                  </div>
+                  <h3 class="font-title text-title-md text-midnight-sky" data-design-text-token="title-md">Parish invite code</h3>
+                </div>
+              </div>
+              <p class="font-body text-body-md text-light-on-surface-variant pb-gutter-md" data-design-text-token="body-md">
+                Ask your Sunday School coordinator for your church code (such as <span class="font-mono text-mono-md text-midnight-sky" data-design-text-token="mono-md">SM-2026</span>) to verify your servant role.
+              </p>
+              <!-- Bottom Holly & Gift Corner -->
+              <div class="pointer-events-none absolute bottom-1 right-2 opacity-90" aria-hidden="true">
+                <svg viewBox="0 0 64 28" class="w-16 h-7" fill="none">
+                  <path d="M6 26 Q18 14 32 24" stroke="#15803D" stroke-width="4" stroke-linecap="round"/>
+                  <circle cx="14" cy="20" r="2.5" fill="#B91C1C"/>
+                  <rect x="40" y="10" width="16" height="14" rx="2" fill="#B91C1C"/>
+                  <rect x="46" y="10" width="4" height="14" fill="#FDE68A"/>
+                  <rect x="40" y="15" width="16" height="3.5" fill="#FDE68A"/>
+                </svg>
+              </div>
+            </article>
+
+            <!-- Card 2: Onboarding Steps -->
+            <article class="relative rounded-2xl bg-light-surface-container-lowest/95 backdrop-blur-md border border-light-outline-variant/60 p-gutter-lg shadow-lg shadow-light-shadow/10 overflow-hidden">
+              <div class="flex items-center gap-gutter-sm mb-gutter-sm">
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-success text-on-success shadow-sm">
+                  <span class="material-symbols-outlined text-[18px]" aria-hidden="true">check_circle</span>
+                </div>
+                <h3 class="font-title text-title-md text-midnight-sky" data-design-text-token="title-md">Servant onboarding</h3>
+              </div>
+              <ul class="flex flex-col gap-gutter-xs pb-gutter-md font-body text-body-md text-light-on-surface-variant">
+                <li class="flex items-center gap-gutter-xs">
+                  <span class="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">looks_one</span>
+                  <span data-design-text-token="body-md">Submit your servant registration</span>
+                </li>
+                <li class="flex items-center gap-gutter-xs">
+                  <span class="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">looks_two</span>
+                  <span data-design-text-token="body-md">Coordinator confirms your parish</span>
+                </li>
+                <li class="flex items-center gap-gutter-xs">
+                  <span class="material-symbols-outlined text-[16px] text-light-primary" aria-hidden="true">looks_3</span>
+                  <span data-design-text-token="body-md">Access classes, attendance &amp; prep</span>
+                </li>
+              </ul>
+              <!-- Bottom Holly & Gift Corner -->
+              <div class="pointer-events-none absolute bottom-1 right-2 opacity-90" aria-hidden="true">
+                <svg viewBox="0 0 64 28" class="w-16 h-7" fill="none">
+                  <path d="M6 26 Q18 14 32 24" stroke="#15803D" stroke-width="4" stroke-linecap="round"/>
+                  <circle cx="14" cy="20" r="2.5" fill="#B91C1C"/>
+                  <rect x="40" y="10" width="16" height="14" rx="2" fill="#15803D"/>
+                  <rect x="46" y="10" width="4" height="14" fill="#FDE68A"/>
+                  <rect x="40" y="15" width="16" height="3.5" fill="#FDE68A"/>
+                </svg>
+              </div>
+            </article>
+
+          </div>
+        </div>
+
+      </main>
+    </div>
+  </div>
+
+</body>
+</html>

@@ -1,0 +1,390 @@
+/* ============================================================================
+   Winter Church Auth Pages — Design Tokens & Scoped Styles
+   Source: Stitch Project "Winter Church Auth Pages" (ID: 9170653740945233615)
+   Applies strictly to /login and standalone /register (.wca-root).
+   Dashboard routes are untouched.
+   ============================================================================ */
+
+.wca-root {
+  color-scheme: light;
+
+  /* Stitch tailwind.config.js palette */
+  --wca-crimson-brand: #B91C1C;
+  --wca-midnight-sky: #0F2557;
+  --wca-candlelight-gold: #D97706;
+  --wca-gold-soft: #FDE68A;
+  --wca-success: #15803D;
+  --wca-warning: #B45309;
+  --wca-info: #1D4ED8;
+
+  --wca-primary: #93000B;
+  --wca-on-primary: #FFFFFF;
+  --wca-primary-container: #B91C1C;
+  --wca-on-primary-container: #FFFFFF;
+  --wca-secondary: #4A5D91;
+  --wca-secondary-container: #DBE1FF;
+  --wca-on-secondary-container: #001849;
+  --wca-error: #BA1A1A;
+  --wca-error-container: #FFDAD6;
+  --wca-on-error-container: #93000A;
+
+  --wca-surface: #F9F9FF;
+  --wca-surface-lowest: #FFFFFF;
+  --wca-surface-low: #F0F3FF;
+  --wca-surface-container: #E7EEFF;
+  --wca-surface-high: #DEE8FF;
+  --wca-on-surface: #111C2D;
+  --wca-on-surface-variant: #3C475A;
+  --wca-outline: #6C778D;
+  --wca-outline-variant: #BCC7DE;
+  --wca-inverse-on-surface: #ECF1FF;
+  --wca-scrim: #081425;
+
+  /* Typography */
+  --wca-font-display: var(--font-wca-display), "Libre Baskerville", Georgia, serif;
+  --wca-font-body: var(--font-wca-body), "Lato", var(--font-cairo), system-ui, sans-serif;
+  --wca-font-mono: var(--font-wca-mono), "Spline Sans Mono", ui-monospace, monospace;
+
+  font-family: var(--wca-font-body);
+  color: var(--wca-on-surface);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Keep crisp Arabic rendering when dir="rtl" */
+html[dir="rtl"] .wca-root {
+  --wca-font-display: var(--font-cairo), "Cairo", Tahoma, sans-serif;
+  --wca-font-body: var(--font-cairo), "Cairo", Tahoma, sans-serif;
+}
+
+.wca-font-display {
+  font-family: var(--wca-font-display);
+}
+
+.wca-font-body {
+  font-family: var(--wca-font-body);
+}
+
+.wca-font-mono {
+  font-family: var(--wca-font-mono);
+}
+
+/* Login shell backdrop (Desktop LoginHolyFamily & Mobile MobileLoginHolyFamily) */
+.wca-login-shell {
+  min-height: 100vh;
+  background-color: var(--wca-midnight-sky);
+  background-image:
+    radial-gradient(60% 45% at 85% 10%, rgba(253, 230, 138, 0.08), transparent 60%),
+    radial-gradient(50% 40% at 15% 90%, rgba(29, 78, 216, 0.22), transparent 65%);
+}
+
+/* Desktop split card */
+.wca-login-split-card {
+  background: var(--wca-surface-lowest);
+  border: 1px solid rgba(188, 199, 222, 0.3);
+  border-radius: 24px;
+  box-shadow: 0 28px 64px -20px rgba(8, 20, 37, 0.6);
+  overflow: hidden;
+}
+
+/* Mobile bottom sheet */
+.wca-mobile-sheet {
+  border-top-left-radius: 24px;
+  border-top-right-radius: 24px;
+  background: var(--wca-surface-lowest);
+  box-shadow: 0 -10px 30px -12px rgba(15, 37, 87, 0.25);
+}
+
+/* Sign-up canvas background */
+.wca-signup-shell {
+  min-height: 100vh;
+  background: linear-gradient(
+    135deg,
+    rgba(219, 225, 255, 0.45) 0%,
+    #F9F9FF 48%,
+    #F0F3FF 100%
+  );
+}
+
+/* Inputs matching Stitch input-field-icon / input-field-text */
+.wca-input {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--wca-outline-variant);
+  background-color: var(--wca-surface-low);
+  color: var(--wca-on-surface);
+  font-size: 14px;
+  line-height: 20px;
+  transition: border-color 150ms ease-out, background-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+
+.wca-input::placeholder {
+  color: rgba(60, 71, 90, 0.65);
+}
+
+.wca-input:focus {
+  outline: none;
+  border-color: var(--wca-secondary);
+  background-color: var(--wca-surface-lowest);
+  box-shadow: 0 0 0 3px rgba(74, 93, 145, 0.2);
+}
+
+.wca-input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+@media (max-width: 1023px) {
+  .wca-login-input {
+    min-height: 56px;
+    font-size: 16px;
+    line-height: 24px;
+  }
+}
+
+/* Buttons matching Stitch primary/secondary pills */
+.wca-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 9999px;
+  background: linear-gradient(90deg, var(--wca-primary-container), var(--wca-primary));
+  color: var(--wca-on-primary-container);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 20px;
+  box-shadow: 0 8px 20px -8px rgba(147, 0, 11, 0.55);
+  transition: background 150ms ease-out, transform 150ms ease-out, box-shadow 150ms ease-out;
+  cursor: pointer;
+}
+
+.wca-btn-primary:hover:not(:disabled) {
+  background: linear-gradient(90deg, var(--wca-primary), #7a0009);
+  box-shadow: 0 10px 24px -8px rgba(147, 0, 11, 0.65);
+}
+
+.wca-btn-primary:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.wca-btn-primary:focus-visible {
+  outline: 2px solid var(--wca-primary);
+  outline-offset: 2px;
+}
+
+.wca-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.wca-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 9999px;
+  background: var(--wca-surface-lowest);
+  border: 1px solid var(--wca-outline-variant);
+  color: var(--wca-on-surface);
+  font-weight: 700;
+  font-size: 14px;
+  line-height: 20px;
+  box-shadow: 0 1px 2px rgba(15, 37, 87, 0.06);
+  transition: background-color 150ms ease-out, border-color 150ms ease-out;
+  cursor: pointer;
+}
+
+.wca-btn-secondary:hover:not(:disabled) {
+  background: var(--wca-surface-low);
+  border-color: rgba(74, 93, 145, 0.45);
+}
+
+.wca-btn-secondary:focus-visible {
+  outline: 2px solid var(--wca-secondary);
+  outline-offset: 2px;
+}
+
+/* Error / status containers */
+.wca-error-box {
+  border-radius: 12px;
+  background-color: var(--wca-error-container);
+  border: 1px solid rgba(186, 26, 26, 0.25);
+  color: var(--wca-on-error-container);
+}
+
+.wca-success-box {
+  border-radius: 12px;
+  background-color: rgba(219, 225, 255, 0.6);
+  border: 1px solid rgba(74, 93, 145, 0.3);
+  color: var(--wca-on-secondary-container);
+}
+
+/* ChurchContextBar and ChooseChurchCard overrides inside .wca-root */
+.wca-root .auth-churchBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  margin-bottom: 0;
+  padding: 10px 14px;
+  border: 1px solid rgba(188, 199, 222, 0.85);
+  border-radius: 9999px;
+  background: var(--wca-surface-low);
+  color: var(--wca-on-surface-variant);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: start;
+}
+
+.wca-root .auth-churchBarName {
+  color: var(--wca-midnight-sky);
+  font-weight: 700;
+}
+
+.wca-root .auth-churchBarChange {
+  color: var(--wca-primary);
+  font-weight: 700;
+}
+
+.wca-root .auth-churchPicker {
+  margin-top: 0;
+  padding: 16px;
+  border: 1px dashed rgba(188, 199, 222, 0.95);
+  border-radius: 16px;
+  background: rgba(240, 243, 255, 0.7);
+  text-align: center;
+}
+
+.wca-root .auth-churchPicker h2 {
+  color: var(--wca-midnight-sky);
+}
+
+.wca-root .auth-churchPicker p {
+  color: var(--wca-on-surface-variant);
+}
+
+.wca-root .auth-churchPicker .btn.ghost.sm {
+  border-radius: 9999px;
+  border: 1px solid var(--wca-outline-variant);
+  background: var(--wca-surface-lowest);
+  color: var(--wca-midnight-sky);
+  font-weight: 700;
+  padding: 6px 14px;
+}
+
+/* Adapt FloatingLabelInput cleanly inside standalone SignUp (.wca-signup-shell) */
+.wca-signup-shell .floating-fld {
+  margin-top: 0;
+}
+
+.wca-signup-shell .floating-input {
+  border-radius: 12px;
+  border: 1px solid var(--wca-outline-variant);
+  background-color: var(--wca-surface-low);
+  color: var(--wca-on-surface);
+  font-family: var(--wca-font-body);
+}
+
+.wca-signup-shell .floating-input:focus {
+  border-color: var(--wca-secondary);
+  background-color: var(--wca-surface-lowest);
+  box-shadow: 0 0 0 3px rgba(74, 93, 145, 0.2);
+}
+
+.wca-signup-shell .floating-label {
+  color: var(--wca-on-surface-variant);
+}
+
+.wca-signup-shell .floating-fld.is-focused .floating-label,
+.wca-signup-shell .floating-fld.is-floating .floating-label {
+  color: var(--wca-secondary);
+  background: var(--wca-surface-lowest);
+}
+
+.wca-signup-shell .floating-start-icon {
+  color: var(--wca-on-surface-variant);
+}
+
+/* Subtle falling snowflakes on SignUp matching SignUp.html */
+.wca-snow-layer {
+  pointer-events: none;
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+}
+
+.wca-snowflake {
+  position: absolute;
+  color: rgba(255, 255, 255, 0.85);
+  text-shadow: 0 0 6px rgba(15, 37, 87, 0.2);
+  user-select: none;
+  animation: wca-snow-drift 14s linear infinite;
+}
+
+@keyframes wca-snow-drift {
+  0% {
+    transform: translateY(-20px) rotate(0deg);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.85;
+  }
+  90% {
+    opacity: 0.65;
+  }
+  100% {
+    transform: translateY(105vh) rotate(120deg);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wca-snowflake {
+    animation: none;
+    transform: none;
+    opacity: 0.65;
+  }
+}
+
+/* Hero image gradient adapts cleanly between LTR and RTL */
+.wca-hero-fade {
+  background: linear-gradient(
+    90deg,
+    #FFFFFF 0%,
+    rgba(255, 255, 255, 0.94) 48%,
+    rgba(15, 37, 87, 0.14) 100%
+  );
+}
+
+html[dir="rtl"] .wca-hero-fade {
+  background: linear-gradient(
+    270deg,
+    #FFFFFF 0%,
+    rgba(255, 255, 255, 0.94) 48%,
+    rgba(15, 37, 87, 0.14) 100%
+  );
+}
+
+.wca-nativity-fade {
+  background: linear-gradient(
+    90deg,
+    #0F2557 0%,
+    rgba(15, 37, 87, 0.85) 55%,
+    rgba(15, 37, 87, 0.25) 100%
+  );
+}
+
+html[dir="rtl"] .wca-nativity-fade {
+  background: linear-gradient(
+    270deg,
+    #0F2557 0%,
+    rgba(15, 37, 87, 0.85) 55%,
+    rgba(15, 37, 87, 0.25) 100%
+  );
+}
+
+/* Keep checkbox accent crimson */
+.wca-checkbox {
+  accent-color: var(--wca-primary-container);
+}
