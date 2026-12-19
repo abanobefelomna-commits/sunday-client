@@ -1,0 +1,405 @@
+/* ============================================================================
+   Christmas "reference look" layer
+   Loaded after christmas-snowy.css. Everything is scoped to
+   html[data-christmas="true"][data-season] so normal mode never matches.
+
+   The art slots rendered by <ChristmasArt /> are painted here through
+   `background-image` using the files in /images/christmas/ref/, and the <img>
+   inside each repainted slot is hidden. No component changes are needed, art
+   never intercepts pointer events, and every placement uses logical
+   properties so RTL (Arabic) mirrors automatically (+ scaleX(-1) on the art).
+   ============================================================================ */
+
+html[data-christmas="true"][data-season] {
+  --xr-art: "/images/christmas/ref";
+  --xr-gold: #e2b04a;
+  --xr-gold-hi: #f6d98a;
+  --xr-red: #c8102e;
+}
+
+/* ---- shared: repainted slots ------------------------------------------------ */
+html[data-christmas="true"][data-season] .xm-sidebar-garland,
+html[data-christmas="true"][data-season] .xm-sidebar-snowman,
+html[data-christmas="true"][data-season] .xm-identity-holly,
+html[data-christmas="true"][data-season] .xm-kpi-edge,
+html[data-christmas="true"][data-season] .xm-kpi-pines,
+html[data-christmas="true"][data-season] .xm-kpi-gifts,
+html[data-christmas="true"][data-season] .xm-hero-garland,
+html[data-christmas="true"][data-season] .xm-hero-nativity {
+  background-repeat: no-repeat;
+  pointer-events: none;
+}
+html[data-christmas="true"][data-season] .xm-sidebar-garland img,
+html[data-christmas="true"][data-season] .xm-sidebar-snowman img,
+html[data-christmas="true"][data-season] .xm-identity-holly img,
+html[data-christmas="true"][data-season] .xm-kpi-edge img,
+html[data-christmas="true"][data-season] .xm-kpi-pines img,
+html[data-christmas="true"][data-season] .xm-kpi-gifts img,
+html[data-christmas="true"][data-season] .xm-hero-garland img,
+html[data-christmas="true"][data-season] .xm-hero-nativity img {
+  display: none;
+}
+/* Slots that the reference does not use. */
+html[data-christmas="true"][data-season] .xm-sidebar-cross,
+html[data-christmas="true"][data-season] .xm-sidebar-snow-edge,
+html[data-christmas="true"][data-season] .xm-sidebar-trees,
+html[data-christmas="true"][data-season] .xm-identity-snow-edge,
+html[data-christmas="true"][data-season] .xm-hero-snow-edge {
+  display: none;
+}
+/* RTL: mirror the painted art (none of it contains text). */
+html[data-christmas="true"][data-season][dir="rtl"] .xm-sidebar-garland,
+html[data-christmas="true"][data-season][dir="rtl"] .xm-sidebar-snowman,
+html[data-christmas="true"][data-season][dir="rtl"] .xm-identity-holly,
+html[data-christmas="true"][data-season][dir="rtl"] .xm-kpi-edge,
+html[data-christmas="true"][data-season][dir="rtl"] .xm-kpi-pines,
+html[data-christmas="true"][data-season][dir="rtl"] .xm-kpi-gifts,
+html[data-christmas="true"][data-season][dir="rtl"] .xm-hero-garland,
+html[data-christmas="true"][data-season][dir="rtl"] .xm-hero-nativity {
+  transform: scaleX(-1);
+}
+
+/* ---- sidebar: garland + golden cross (top), snowman + trees + gift (bottom) -- */
+html[data-christmas="true"][data-season] .tb2 {
+  padding-block-end: 210px;
+}
+html[data-christmas="true"][data-season] .tb2 > .xm-sidebar-garland {
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: min(100%, 284px);
+  height: auto;
+  aspect-ratio: 284 / 200;
+  opacity: 1;
+  z-index: 1;
+  background-image: url("/images/christmas/ref/sidebar-garland.webp");
+  background-size: 100% 100%;
+}
+html[data-christmas="true"][data-season] .tb2 > .xm-sidebar-snowman {
+  inset-block: auto 0;
+  inset-inline: 0 auto;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 262 / 219;
+  z-index: 1;
+  background-image: url("/images/christmas/ref/sidebar-scene.webp");
+  background-size: 100% 100%;
+  background-position: left bottom;
+}
+html[data-christmas="true"][data-season][data-theme="dark"] .tb2 > .xm-sidebar-snowman {
+  filter: brightness(0.46) saturate(0.9) contrast(1.08);
+}
+html[data-christmas="true"][data-season] .tb2::before {
+  /* soft snow mound behind the scene instead of a hard white ellipse */
+  height: 120px;
+  opacity: 0.8;
+}
+/* make room for the cross: brand title sits under the garland like the reference */
+html[data-christmas="true"][data-season] .tb2 > .sidebar-brand {
+  padding-block-start: 118px;
+}
+html[data-christmas="true"][data-season] .tb2 > .sidebar-brand .sidebar-brand-mark {
+  display: none; /* the golden cross is part of the garland art */
+}
+
+/* ---- church identity card: holly on the far end ------------------------------ */
+html[data-christmas="true"][data-season] .xm-identity-holly {
+  position: static;
+  flex: 0 0 auto;
+  width: 78px;
+  height: 64px;
+  margin-inline: 4px -6px;
+  background-image: url("/images/christmas/ref/identity-holly.webp");
+  background-size: contain;
+  background-position: center;
+}
+
+/* ---- hero banner (the student journey) -------------------------------------- */
+html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .hero-inner-card::after {
+  display: none; /* old snow-drift band: the painted scene already has snow ground */
+}
+html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .hero-inner-card .xm-art--pine-garland {
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: 280px;
+  height: auto;
+  aspect-ratio: 280 / 130;
+  z-index: 2;
+  background-image: url("/images/christmas/ref/hero-garland.webp");
+  background-size: 100% 100%;
+}
+html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .hero-inner-card .xm-art--nativity {
+  inset-block: 0;
+  inset-inline: auto 0;
+  width: min(701px, 64%);
+  height: 100%;
+  z-index: 1;
+  -webkit-mask-image: none;
+  mask-image: none;
+  background-image: url("/images/christmas/ref/hero-scene.webp");
+  background-size: auto 100%;
+  background-position: right bottom;
+}
+html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .hero-inner-card {
+  padding-inline-start: 70px;
+}
+html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .hero-inner-card .eyebrow {
+  margin-inline-start: 48px;
+}
+html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .hero-inner-card .hero-chips > span {
+  background: linear-gradient(180deg, rgba(6, 22, 62, 0.78), rgba(4, 16, 46, 0.86));
+  border: 1.5px solid var(--xr-gold);
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(246, 217, 138, 0.18), 0 8px 18px -10px rgba(0, 0, 0, 0.7);
+}
+html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .hero-inner-card .hero-chips > span svg {
+  color: var(--xr-gold-hi);
+}
+
+/* ---- KPI cards: holly (top end), pine sprig (bottom start), gifts (bottom end) - */
+html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--card-snow-edge {
+  inset-block: auto 2px;
+  inset-inline: 4px auto;
+  width: 108px;
+  height: 58px;
+  opacity: 1;
+  z-index: 1;
+  background-image: url("/images/christmas/ref/kpi-pine.webp");
+  background-size: 100% 100%;
+}
+html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--pine-corners {
+  inset-block: -2px auto;
+  inset-inline: auto -2px;
+  width: 62px;
+  height: 62px;
+  z-index: 1;
+  background-image: url("/images/christmas/ref/kpi-holly.webp");
+  background-size: 100% 100%;
+}
+html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--snowman-gifts {
+  inset-block: auto 2px;
+  inset-inline: auto 4px;
+  width: 92px;
+  height: 98px;
+  z-index: 1;
+  background-image: url("/images/christmas/ref/kpi-gifts.webp");
+  background-size: 100% 100%;
+}
+
+/* ---- header scene (moon + Santa + snowy church), anchored like the reference -- */
+html[data-christmas="true"][data-season] .dashboard-home > .xm-art--sky-snow {
+  width: min(72%, 1180px);
+  height: 430px;
+}
+html[data-christmas="true"][data-season] .dashboard-home > .xm-art--sky-snow img {
+  object-fit: cover;
+  object-position: right 38%;
+}
+
+/* ============================================================================
+   All other routes (children, attendance, follow-ups, classes, servants, ...)
+   Same language as the dashboard: starry navy banner with the garland + bow on
+   the start side and the nativity/church scene on the end side, gold-outlined
+   actions, frosted cards with holly / gift corners, snow drift on the ground.
+   ============================================================================ */
+html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head {
+  background-color: #031a48;
+  background-image:
+    radial-gradient(circle at 70% 20%, rgba(255, 255, 255, 0.28) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 30% 70%, rgba(255, 255, 255, 0.22) 0 1px, transparent 1.6px),
+    radial-gradient(ellipse at 18% 8%, rgba(58, 115, 205, 0.5), transparent 46%),
+    linear-gradient(108deg, #021741 0%, #06245a 40%, #0b2f68 70%, #14407e 100%);
+  background-size: 46px 38px, 58px 52px, auto, auto;
+  background-position: 0 0, 0 0, 0 0, 0 0;
+  padding-inline: 96px 34px;
+  min-height: 176px;
+}
+html[data-christmas="true"][data-season][dir="rtl"] .pg:not(.dashboard-page) > .page-head {
+  background-image:
+    radial-gradient(circle at 70% 20%, rgba(255, 255, 255, 0.28) 0 1px, transparent 1.6px),
+    radial-gradient(circle at 30% 70%, rgba(255, 255, 255, 0.22) 0 1px, transparent 1.6px),
+    radial-gradient(ellipse at 82% 8%, rgba(58, 115, 205, 0.5), transparent 46%),
+    linear-gradient(252deg, #021741 0%, #06245a 40%, #0b2f68 70%, #14407e 100%);
+  background-position: 0 0, 0 0, 0 0, 0 0;
+}
+/* end side: nativity + snowy church scene */
+html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head::before {
+  inset: 0 0 0 auto;
+  width: min(520px, 50%);
+  z-index: 0;
+  background: url("/images/christmas/ref/hero-scene.webp") right bottom / auto 100% no-repeat;
+  opacity: 0.95;
+}
+html[data-christmas="true"][data-season][dir="rtl"] .pg:not(.dashboard-page) > .page-head::before {
+  inset: 0 auto 0 0;
+  transform: scaleX(-1);
+}
+/* start side: garland with bow */
+html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 250px;
+  aspect-ratio: 280 / 130;
+  z-index: 0;
+  background: url("/images/christmas/ref/hero-garland.webp") left top / 100% 100% no-repeat;
+  pointer-events: none;
+}
+html[data-christmas="true"][data-season][dir="rtl"] .pg:not(.dashboard-page) > .page-head::after {
+  inset: 0 0 auto auto;
+  transform: scaleX(-1);
+}
+html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head > * {
+  position: relative;
+  z-index: 2;
+}
+html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head .head-actions .btn.ghost {
+  background: linear-gradient(180deg, rgba(6, 22, 62, 0.78), rgba(4, 16, 46, 0.86));
+  border: 1.5px solid var(--xr-gold);
+}
+/* Classes page custom hero follows the same recipe */
+html[data-christmas="true"][data-season] .classes-hero {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(108deg, #021741 0%, #06245a 40%, #0b2f68 70%, #14407e 100%);
+  color: #ffffff;
+}
+
+/* frosted cards: holly on the end corner, gift + pine on the bottom corner */
+html[data-christmas="true"][data-season] .surface,
+html[data-christmas="true"][data-season] .card,
+html[data-christmas="true"][data-season] .class-card {
+  position: relative;
+}
+html[data-christmas="true"][data-season] .surface::before,
+html[data-christmas="true"][data-season] .card::before,
+html[data-christmas="true"][data-season] .class-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px -1px auto auto;
+  width: 54px;
+  height: 42px;
+  background: url("/images/christmas/ref/kpi-holly.webp") right top / 100% 100% no-repeat;
+  pointer-events: none;
+  z-index: 0;
+}
+html[data-christmas="true"][data-season] .surface::after,
+html[data-christmas="true"][data-season] .card::after,
+html[data-christmas="true"][data-season] .class-card::after {
+  content: "";
+  position: absolute;
+  inset: auto 4px 3px auto;
+  width: 56px;
+  height: 61px;
+  background: url("/images/christmas/ref/kpi-gifts.webp") right bottom / 100% 100% no-repeat;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.95;
+}
+html[data-christmas="true"][data-season][dir="rtl"] .surface::before,
+html[data-christmas="true"][data-season][dir="rtl"] .card::before,
+html[data-christmas="true"][data-season][dir="rtl"] .class-card::before {
+  inset: -1px auto auto -1px;
+  transform: scaleX(-1);
+}
+html[data-christmas="true"][data-season][dir="rtl"] .surface::after,
+html[data-christmas="true"][data-season][dir="rtl"] .card::after,
+html[data-christmas="true"][data-season][dir="rtl"] .class-card::after {
+  inset: auto auto 3px 4px;
+  transform: scaleX(-1);
+}
+/* keep real content above the corner art */
+html[data-christmas="true"][data-season] .surface > *,
+html[data-christmas="true"][data-season] .card > *,
+html[data-christmas="true"][data-season] .class-card > * {
+  position: relative;
+  z-index: 1;
+}
+/* tiny nested cards (inside a surface) do not get corner art */
+html[data-christmas="true"][data-season] .surface .surface::before,
+html[data-christmas="true"][data-season] .surface .surface::after,
+html[data-christmas="true"][data-season] .surface .card::before,
+html[data-christmas="true"][data-season] .surface .card::after {
+  display: none;
+}
+
+/* snow drift along the bottom of every authenticated page (desktop) */
+@media (min-width: 1024px) {
+  html[data-christmas="true"][data-season] body:has(.tb2)::after {
+    content: "";
+    position: fixed;
+    z-index: 1;
+    inset: auto 0 0 272px;
+    height: 54px;
+    pointer-events: none;
+    background:
+      radial-gradient(60% 100% at 8% 100%, rgba(255, 255, 255, 0.95), transparent 72%),
+      radial-gradient(48% 90% at 36% 100%, rgba(236, 245, 255, 0.92), transparent 72%),
+      radial-gradient(56% 100% at 64% 100%, rgba(255, 255, 255, 0.95), transparent 72%),
+      radial-gradient(46% 86% at 92% 100%, rgba(232, 243, 255, 0.92), transparent 72%);
+    -webkit-mask-image: linear-gradient(to top, #000 40%, transparent 100%);
+    mask-image: linear-gradient(to top, #000 40%, transparent 100%);
+  }
+  html[data-christmas="true"][data-season][dir="rtl"] body:has(.tb2)::after {
+    inset: auto 272px 0 0;
+  }
+  html[data-christmas="true"][data-season][data-theme="dark"] body:has(.tb2)::after {
+    opacity: 0.18;
+  }
+}
+
+/* Desktop: inner pages sit beside the 272px sidebar (they used to start under it). */
+@media (min-width: 1024px) {
+  html[data-christmas="true"][data-season] .pg:not(.dashboard-page),
+  html[data-christmas="true"][data-season][dir="rtl"] .pg:not(.dashboard-page) {
+    width: min(1320px, calc(100% - 272px));
+    max-width: none;
+    margin-inline-start: calc(272px + max(0px, (100% - 272px - 1320px) / 2));
+    margin-inline-end: auto;
+    padding: 24px 34px 96px;
+  }
+}
+
+/* ---- small screens: keep the art, drop the weight ---------------------------- */
+@media (max-width: 1023px) {
+  html[data-christmas="true"][data-season] .tb2 > .xm-sidebar-snowman {
+    max-width: 300px;
+  }
+}
+@media (max-width: 720px) {
+  html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .hero-inner-card .xm-art--nativity {
+    width: 78%;
+    opacity: 0.5;
+  }
+  html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .hero-inner-card .xm-art--pine-garland {
+    width: 190px;
+  }
+  html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .hero-inner-card .eyebrow {
+    margin-inline-start: 44px;
+  }
+  html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head::after {
+    width: 170px;
+  }
+  html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head {
+    padding-inline: 56px 20px;
+  }
+  html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head::before {
+    opacity: 0.4;
+  }
+  html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--pine-corners {
+    width: 46px;
+    height: 46px;
+  }
+  html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--snowman-gifts {
+    width: 64px;
+    height: 68px;
+  }
+  html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--card-snow-edge {
+    width: 76px;
+    height: 41px;
+  }
+}
+@media (prefers-reduced-data: reduce) {
+  html[data-christmas="true"][data-season] .xm-art {
+    background-image: none !important;
+  }
+}
