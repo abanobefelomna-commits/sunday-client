@@ -1,0 +1,95 @@
+/* ============================================================================
+   Section contrast layer (year-round, default look)
+   Goal: cards and sections read as distinct blocks instead of white on white.
+   - Deeper page tint behind the cards, stronger edges and softer lift.
+   - Surfaces get a coloured top edge, KPI cards pick up their own colour.
+   - Page headers on inner routes become a tinted band.
+   Scoped to the default look only, so Christmas mode keeps its own styles.
+   Loaded after globals.css. Only touches colours, borders and shadows.
+   ============================================================================ */
+
+html[data-theme="light"]:not([data-christmas="true"]) {
+  --bg: #eaf0fa;
+  --line: #cfd8ea;
+  --shadow-sm: 0 1px 2px rgba(20, 33, 61, 0.06), 0 10px 22px -14px rgba(20, 33, 61, 0.4);
+  --shadow-md: 0 2px 5px rgba(20, 33, 61, 0.07), 0 20px 44px -26px rgba(20, 33, 61, 0.5);
+}
+
+@media (prefers-color-scheme: light) {
+  html:not([data-theme]):not([data-christmas="true"]) {
+    --bg: #eaf0fa;
+    --line: #cfd8ea;
+    --shadow-sm: 0 1px 2px rgba(20, 33, 61, 0.06), 0 10px 22px -14px rgba(20, 33, 61, 0.4);
+    --shadow-md: 0 2px 5px rgba(20, 33, 61, 0.07), 0 20px 44px -26px rgba(20, 33, 61, 0.5);
+  }
+}
+
+html[data-theme="dark"]:not([data-christmas="true"]) {
+  --line: #2f3856;
+  --card: #172038;
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]):not([data-christmas="true"]) {
+    --line: #2f3856;
+    --card: #172038;
+  }
+}
+
+html:not([data-christmas="true"]) .surface {
+  border-top: 3px solid color-mix(in srgb, var(--pri) 55%, var(--line));
+  box-shadow: var(--shadow-md);
+}
+
+html:not([data-christmas="true"]) .surface-head {
+  padding-bottom: 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+
+html:not([data-christmas="true"]) .surface-head h2,
+html:not([data-christmas="true"]) .surface-head h3 {
+  color: color-mix(in srgb, var(--ink) 88%, var(--pri));
+}
+
+html:not([data-christmas="true"]) .kpi {
+  background:
+    linear-gradient(160deg, color-mix(in srgb, var(--kpi-color, var(--pri)) 11%, var(--card)) 0%, var(--card) 72%);
+  border-color: color-mix(in srgb, var(--kpi-color, var(--pri)) 22%, var(--line));
+  border-inline-start: 4px solid var(--kpi-color, var(--pri));
+  box-shadow: var(--shadow-md);
+}
+
+html:not([data-christmas="true"]) .kpi:hover {
+  box-shadow: 0 2px 5px rgba(20, 33, 61, 0.08), 0 24px 46px -26px color-mix(in srgb, var(--kpi-color, var(--pri)) 55%, transparent);
+}
+
+html:not([data-christmas="true"]) .pg:not(.dashboard-page) > .page-head {
+  padding: 18px 22px;
+  border: 1px solid color-mix(in srgb, var(--pri) 22%, var(--line));
+  border-inline-start: 5px solid var(--pri);
+  border-radius: var(--r-lg);
+  background: linear-gradient(120deg, color-mix(in srgb, var(--pri) 12%, var(--card)) 0%, var(--card) 80%);
+  box-shadow: var(--shadow-sm);
+}
+
+html:not([data-christmas="true"]) .card {
+  border-color: color-mix(in srgb, var(--line) 100%, var(--ink) 4%);
+  box-shadow: var(--shadow-sm);
+}
+
+html:not([data-christmas="true"]) .empty {
+  border: 1.5px dashed color-mix(in srgb, var(--pri) 35%, var(--line));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--pri) 6%, var(--card)), var(--card));
+}
+
+html:not([data-christmas="true"]) .empty .empty-icon {
+  box-shadow: 0 0 0 6px color-mix(in srgb, var(--pri) 8%, transparent);
+}
+
+@media (prefers-contrast: more) {
+  html:not([data-christmas="true"]) .surface,
+  html:not([data-christmas="true"]) .kpi,
+  html:not([data-christmas="true"]) .card {
+    border-color: color-mix(in srgb, var(--ink) 35%, var(--line));
+  }
+}

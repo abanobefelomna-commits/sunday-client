@@ -8,6 +8,7 @@ import { Cairo } from "next/font/google";
 import SafeAnalytics from "./components/SafeAnalytics";
 import { cookies, headers } from "next/headers";
 import "./globals.css";
+import "./styles/section-contrast.css";
 import "./components/public-site/public-site-global.css";
 import "./components/public-site/public-site.css";
 import BibleWidget from "./components/BibleWidget";
