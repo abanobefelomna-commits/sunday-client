@@ -263,14 +263,17 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
         currentStep: string;
         attempts: number;
         maxAttempts: number;
+        stale: boolean;
       }>(
-        `SELECT "status", "currentStep", "attempts", "maxAttempts" FROM "provisioning_jobs"
+        `SELECT "status", "currentStep", "attempts", "maxAttempts",
+                ("status" = 'running' AND "lockedAt" < now() - interval '15 minutes') AS "stale"
+         FROM "provisioning_jobs"
          WHERE "id" = $1 AND "provisioningTokenHash" = $2 LIMIT 1`,
         [jobId, sha256Hex(provisioningToken)],
       );
       if (!job) return NextResponse.json({ code: "NOT_FOUND" }, { status: 404 });
       const canRetry = job.status === "failed" && job.attempts < job.maxAttempts;
-      if (canRetry) {
+      if (canRetry || (job.stale && job.attempts < job.maxAttempts)) {
         // A failed attempt used to wait for the daily cron. The registering
         // user is already polling this endpoint, so use it to retry as soon
         // as the job's backoff has elapsed. claimJob is atomic, so concurrent

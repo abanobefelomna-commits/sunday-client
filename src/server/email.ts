@@ -1,5 +1,33 @@
 import { Resend } from 'resend';
 
+const EMAIL_SEND_TIMEOUT_MS = 15_000;
+
+/**
+ * The Resend SDK has no request timeout, so a stalled provider would hold the
+ * caller (church registration, login verification) until the platform kills
+ * the function. Fail fast instead; callers already treat a failed send as a
+ * delivery failure and show a retry message.
+ */
+function sendWithTimeout(resend: Resend, payload: Parameters<Resend['emails']['send']>[0]) {
+  return new Promise<Awaited<ReturnType<Resend['emails']['send']>>>((resolve, reject) => {
+    const timer = setTimeout(
+      () => reject(Object.assign(new Error('Email provider timed out'), { name: 'EmailTimeout' })),
+      EMAIL_SEND_TIMEOUT_MS,
+    );
+    resend.emails.send(payload).then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
+
 export type EmailPurpose = 'password_reset' | 'email_verification' | 'login_2fa';
 
 export function isEmailDeliveryConfigured(): boolean {
@@ -97,7 +125,7 @@ export async function sendOtpEmail(
 
   try {
     const resend = new Resend(apiKey);
-    const { error } = await resend.emails.send({
+    const { error } = await sendWithTimeout(resend, {
       from,
       to: toEmail,
       subject: `${heading} - مدارس الأحد`,
@@ -175,7 +203,7 @@ export async function sendChurchRegistrationVerificationEmail(input: {
 
   try {
     const resend = new Resend(apiKey);
-    const { error } = await resend.emails.send({
+    const { error } = await sendWithTimeout(resend, {
       from,
       to: input.toEmail,
       subject: 'تأكيد تسجيل الكنيسة - مدارس الأحد',
@@ -225,7 +253,7 @@ export async function sendSuperAdminLoginAlert(input: {
 
   try {
     const resend = new Resend(apiKey);
-    const { error } = await resend.emails.send({
+    const { error } = await sendWithTimeout(resend, {
       from,
       to,
       subject: 'تنبيه: تسجيل دخول جديد للمدير العام - مدارس الأحد',

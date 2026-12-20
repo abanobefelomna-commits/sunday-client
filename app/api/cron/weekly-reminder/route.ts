@@ -4,6 +4,9 @@ import { listActiveTenants } from '@/src/server/tenant/resolve';
 import { safeEqual } from '@/src/server/platform/crypto';
 import { isPushDeliveryConfigured, pushDeps } from '@/src/server/push/runtime';
 import { sendWeeklyReminder } from '@/src/server/push/service';
+import { mapWithConcurrency } from '@/src/server/concurrency';
+
+export const maxDuration = 300;
 
 /**
  * GET /api/cron/weekly-reminder
@@ -44,6 +47,7 @@ export async function GET(req: Request) {
   const rawLimit = Number.parseInt(url.searchParams.get('limit') || '', 10);
   const limit = Number.isFinite(rawLimit) ? Math.min(500, Math.max(1, rawLimit)) : 200;
 
+  const startedAt = Date.now();
   try {
     const allTenants = await listActiveTenants();
     const tenants = allTenants.slice(0, limit);
@@ -55,31 +59,41 @@ export async function GET(req: Request) {
       reason?: string;
     }> = [];
 
-    for (const tenant of tenants) {
-      try {
-        const result = await runWithTenant(tenant, async () =>
-          sendWeeklyReminder({ churchId: tenant.churchId }, await pushDeps()),
-        );
-        results.push({
-          slug: tenant.slug,
-          status: result.status,
-          sent: result.sent,
-          failed: result.failed,
-          reason: result.reason,
-        });
-      } catch (error) {
-        // One broken tenant must not stop the rest; the error is logged without
-        // any user data and the next hourly run retries only the not-yet-sent.
-        console.warn(`[weekly-reminder] tenant ${tenant.slug} skipped:`, error instanceof Error ? error.message : 'error');
-        results.push({ slug: tenant.slug, status: 'failed', sent: 0, failed: 0, reason: 'tenant_error' });
-      }
+    // Several churches at a time, and stop starting new ones before the
+    // function limit. Delivery is deduplicated per church per local day, so a
+    // second invocation only picks up the churches that were skipped.
+    const { skipped } = await mapWithConcurrency(
+      tenants,
+      4,
+      async (tenant) => {
+        try {
+          const result = await runWithTenant(tenant, async () =>
+            sendWeeklyReminder({ churchId: tenant.churchId }, await pushDeps()),
+          );
+          results.push({
+            slug: tenant.slug,
+            status: result.status,
+            sent: result.sent,
+            failed: result.failed,
+            reason: result.reason,
+          });
+        } catch (error) {
+          // One broken tenant must not stop the rest; no user data is logged.
+          console.warn(`[weekly-reminder] tenant ${tenant.slug} skipped:`, error instanceof Error ? error.message : 'error');
+          results.push({ slug: tenant.slug, status: 'failed', sent: 0, failed: 0, reason: 'tenant_error' });
+        }
+      },
+      startedAt + 240_000,
+    );
+    for (const tenant of skipped) {
+      results.push({ slug: tenant.slug, status: 'skipped', sent: 0, failed: 0, reason: 'time_budget' });
     }
 
     return NextResponse.json(
       {
         ok: true,
         processed: results.length,
-        truncated: allTenants.length > tenants.length,
+        truncated: allTenants.length > tenants.length || skipped.length > 0,
         sent: results.filter((row) => row.status === 'sent' || row.status === 'partial').length,
         results,
       },

@@ -15,6 +15,9 @@ const base = (args.find((a) => /^https?:\/\//.test(a)) || 'http://localhost:3000
 const samplesIdx = args.indexOf('--samples');
 const samples = Math.max(3, Math.min(30, Number(samplesIdx >= 0 ? args[samplesIdx + 1] : 10) || 10));
 
+const expectIdx = args.indexOf('--expect-sha');
+const expectSha = expectIdx >= 0 ? String(args[expectIdx + 1] || '').slice(0, 7) : '';
+
 const targets = [
   ['health', '/api/health'],
   ['login page', '/login'],
@@ -45,6 +48,19 @@ async function hit(path) {
 
 console.log(`Target: ${base}   samples per endpoint: ${samples}\n`);
 const problems = [];
+
+// Which commit is the live site running? (use --expect-sha <git short sha>)
+try {
+  const res = await fetch(`${base}/api/version`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+  const info = await res.json();
+  console.log(`Deployed commit: ${info.sha || 'unknown'}   built: ${info.builtAt || '-'}`);
+  if (expectSha && info.sha !== expectSha) {
+    problems.push(`live site runs ${info.sha || 'unknown'} but you expected ${expectSha}: the deploy is not finished or failed`);
+  }
+} catch {
+  console.log('Deployed commit: could not read /api/version');
+}
+console.log('');
 for (const [name, path] of targets) {
   const results = [];
   for (let i = 0; i < samples; i += 1) {

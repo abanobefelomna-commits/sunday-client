@@ -5,6 +5,8 @@ import { rateLimitDurable } from '@/src/server/rate-limit';
 import { safeEqual } from '@/src/server/platform/crypto';
 import { getSuperAdminAuth } from '@/src/server/super-admin/guard';
 
+export const maxDuration = 300;
+
 /**
  * POST /api/super-admin/provision
  *

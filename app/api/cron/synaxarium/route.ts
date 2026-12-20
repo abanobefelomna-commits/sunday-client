@@ -8,6 +8,8 @@ import { getSynaxariumForDate } from '@/src/server/synaxarium';
 import { notifySynaxariumDaily } from '@/src/server/notifications';
 import { formatCopticDate } from '@/app/lib/coptic-date';
 
+export const maxDuration = 300;
+
 /**
  * GET /api/cron/synaxarium
  *
