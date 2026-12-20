@@ -151,7 +151,7 @@ await platformSql.query(`
   EXISTING_CHURCH_NAME,
   EXISTING_CHURCH_NAME,
   'EG',
-  'القاهرة',
+  'قرية نزلة فرج الله',
   adminUser.name,
   adminUser.email,
   adminUser.phone,
