@@ -77,7 +77,24 @@ export function getProvider(): TenantDatabaseProvider {
 export async function runTenantMigrations(connectionString: string): Promise<void> {
   const sql = neon(connectionString);
   for (const file of TENANT_MIGRATIONS) {
-    for (const statement of splitStatements(file.sql)) {
+    const statements = splitStatements(file.sql);
+    // One HTTP round trip per migration file instead of one per statement
+    // (about 25 requests instead of 300 for a new church). Files that cannot
+    // run inside a transaction fall back to the sequential path, and so does
+    // any file whose batch fails, so the real error is still reported there.
+    const canBatch =
+      statements.length > 1 && !/\bADD\s+VALUE\b/i.test(file.sql) && !/\bCONCURRENTLY\b/i.test(file.sql);
+    if (canBatch) {
+      try {
+        await (sql as unknown as { transaction: (queries: unknown[]) => Promise<unknown> }).transaction(
+          statements.map((statement) => sql.query(statement)),
+        );
+        continue;
+      } catch {
+        // fall through to the sequential path below
+      }
+    }
+    for (const statement of statements) {
       await sql.query(statement);
     }
   }

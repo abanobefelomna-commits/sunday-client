@@ -251,20 +251,46 @@ async function proxy(request: Request, context: RouteContext): Promise<Response>
     if (request.method === "GET" && matchStatus) {
       const { platformQueryOne } = await import("@/src/server/platform/db");
       const { sha256Hex } = await import("@/src/server/platform/crypto");
+      const { getRequestIp } = await import("@/src/server/security");
       const jobId = matchStatus[1];
       const provisioningToken = (request.headers.get("x-provisioning-token") || "").trim();
       if (!provisioningToken) {
         return NextResponse.json({ code: "PROVISIONING_TOKEN_REQUIRED" }, { status: 401 });
       }
       // The token hash binds provisioning status to the caller that started the job.
-      const job = await platformQueryOne<{ status: string; currentStep: string }>(
-        `SELECT "status", "currentStep" FROM "provisioning_jobs"
+      const job = await platformQueryOne<{
+        status: string;
+        currentStep: string;
+        attempts: number;
+        maxAttempts: number;
+      }>(
+        `SELECT "status", "currentStep", "attempts", "maxAttempts" FROM "provisioning_jobs"
          WHERE "id" = $1 AND "provisioningTokenHash" = $2 LIMIT 1`,
         [jobId, sha256Hex(provisioningToken)],
       );
       if (!job) return NextResponse.json({ code: "NOT_FOUND" }, { status: 404 });
+      const canRetry = job.status === "failed" && job.attempts < job.maxAttempts;
+      if (canRetry) {
+        // A failed attempt used to wait for the daily cron. The registering
+        // user is already polling this endpoint, so use it to retry as soon
+        // as the job's backoff has elapsed. claimJob is atomic, so concurrent
+        // polls cannot start the same job twice.
+        const retryIp = getRequestIp(request);
+        after(async () => {
+          try {
+            const { provisionChurch } = await import("@/src/server/platform/provisioning");
+            await provisionChurch(jobId, { type: "public", ip: retryIp });
+          } catch (error: unknown) {
+            console.error(
+              "[Provisioning] retry start failed:",
+              error instanceof Error ? error.name : "UnknownError",
+            );
+          }
+        });
+      }
       return NextResponse.json({
         status: job.status,
+        canRetry,
         progress: job.status === "succeeded" ? 100 : job.status === "running" ? 50 : 20,
       });
     }

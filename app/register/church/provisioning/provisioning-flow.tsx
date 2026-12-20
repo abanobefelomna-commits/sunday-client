@@ -9,6 +9,7 @@ import { usePublicLocale } from "@/app/components/public-site/use-public-locale"
 type ProvisionStatus = {
   status?: "queued" | "running" | "succeeded" | "failed" | "canceled";
   progress?: number;
+  canRetry?: boolean;
   error?: { code?: string; message?: string } | null;
 };
 
@@ -33,7 +34,7 @@ export default function ChurchProvisioningFlow() {
   }, []);
 
   useEffect(() => {
-    if (!jobId || !token || status?.status === "succeeded" || status?.status === "failed") return;
+    if (!jobId || !token || status?.status === "succeeded" || (status?.status === "failed" && !status.canRetry)) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
@@ -57,7 +58,7 @@ export default function ChurchProvisioningFlow() {
   }, [jobId, token, status?.status]);
 
   const completed = status?.status === "succeeded";
-  const failed = status?.status === "failed" || status?.status === "canceled";
+  const failed = (status?.status === "failed" && !status.canRetry) || status?.status === "canceled";
   const progress = Math.max(0, Math.min(100, status?.progress ?? 8));
 
   return <PublicFlowShell>

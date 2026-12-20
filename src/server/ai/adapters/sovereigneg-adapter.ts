@@ -99,6 +99,7 @@ export class SovereignEGAdapter implements AiProviderAdapter {
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(45_000),
     });
 
     const durationMs = Date.now() - start;
@@ -161,6 +162,7 @@ export class SovereignEGAdapter implements AiProviderAdapter {
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(45_000),
     });
 
     if (!response.ok || !response.body) {

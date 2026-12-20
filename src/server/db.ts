@@ -30,6 +30,17 @@ function isRetryable(error: unknown): boolean {
 }
 
 /**
+ * A statement is safe to resend after an ambiguous network failure only when it
+ * cannot change data. A timed-out INSERT/UPDATE may already have been applied,
+ * so resending it could create duplicates; writes are therefore not retried
+ * unless the caller explicitly passes `retries`.
+ */
+export function isReadOnlyStatement(sqlText: string): boolean {
+  if (/^\s*(select|show|explain)\b/i.test(sqlText)) return true;
+  return /^\s*with\b/i.test(sqlText) && !/\b(insert|update|delete|merge)\b/i.test(sqlText);
+}
+
+/**
  * Execute a parameterized SQL query against the authenticated tenant database.
  * The tenant connection is resolved by the route wrapper and stored in
  * AsyncLocalStorage; callers cannot select a church through query parameters.
@@ -37,7 +48,7 @@ function isRetryable(error: unknown): boolean {
 export async function query<T = Record<string, unknown>>(
   sqlText: string,
   params: unknown[] = [],
-  retries = 2,
+  retries: number = isReadOnlyStatement(sqlText) ? 2 : 0,
 ): Promise<T[]> {
   const sql = getDb();
   let attempt = 0;
