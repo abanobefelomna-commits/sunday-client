@@ -285,6 +285,23 @@
   font-size: 12px;
   line-height: 16px;
   color: var(--auth-muted);
+  flex-wrap: wrap;
+  justify-content: center;
+  text-align: center;
+}
+
+.auth-footerChurch {
+  color: var(--auth-muted);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 500;
+  text-align: center;
+  unicode-bidi: isolate;
+}
+
+.auth-cardFooter .auth-footerChurch {
+  flex-basis: 100%;
+  padding-top: 2px;
 }
 
 .auth-footerMeta a {

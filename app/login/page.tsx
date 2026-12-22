@@ -392,6 +392,9 @@ function LoginForm() {
             >
               {copy.registerCta}
             </Link>
+            <span className="auth-footerChurch" lang="ar" dir="rtl">
+              كنيسة السيدة العذراء مريم والأنبا كاراس بنزلة فرج الله
+            </span>
           </footer>
         </article>
       </div>
@@ -410,7 +413,9 @@ function LoginForm() {
         <div className="auth-footerMeta">
           <Link href="/">{t("common.backHome")}</Link>
           <span aria-hidden="true">·</span>
-          <span>{brand.englishName}</span>
+          <span className="auth-footerChurch" lang="ar" dir="rtl">
+            كنيسة السيدة العذراء مريم والأنبا كاراس بنزلة فرج الله
+          </span>
         </div>
       </footer>
     </main>
