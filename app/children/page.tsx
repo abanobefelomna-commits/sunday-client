@@ -39,7 +39,7 @@ import {
   type ClassItem,
   type ServantItem,
 } from "../lib/api";
-import { formatDateFor, initials } from "../lib/format";
+import { formatDateFor, initials, todayIso } from "../lib/format";
 import { useI18n } from "../lib/app-i18n";
 import { useOnlineStatus } from "../lib/use-online-status";
 import {
@@ -218,7 +218,7 @@ export default function ChildrenPage() {
     setFormName("");
     const preferredClass = writableClasses.find((item) => item.id === selectedClassId);
     setFormClassId(preferredClass?.id || writableClasses[0]?.id || "");
-    setFormBirthDate("");
+    setFormBirthDate(todayIso());
     setFormPhone("");
     setFormParentName("");
     setFormAddress("");

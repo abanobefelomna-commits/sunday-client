@@ -2,7 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getStoredUser, type AuthUser } from "../../lib/api";
 import {
   ArrowDown,
   ArrowUpRight,
@@ -44,13 +45,57 @@ function supportPhoneNumber(phone: string): string {
   return digits.length === 10 ? `${SUPPORT_COUNTRY_CODE}${digits}` : digits;
 }
 
+function roleStartLabel(
+  locale: Locale,
+  user: AuthUser | null,
+  fallback: string,
+  withNow = false,
+): string {
+  if (!user) return fallback;
+  const servantRole = user.servantRole?.trim();
+  const isPriest = user.role === "priest" || servantRole === "أب كاهن";
+  const isAdmin = user.role === "admin" || servantRole === "مسؤول";
+  const isSupervisor = servantRole === "مشرف";
+  const isClassLeader = servantRole === "قائد فصل";
+
+  if (locale === "ar") {
+    const roleWord = isPriest
+      ? "أب كاهن"
+      : isAdmin
+        ? "مسؤول"
+        : isSupervisor
+          ? "مشرف"
+          : isClassLeader
+            ? "قائد فصل"
+            : "خادم";
+    return withNow ? `ابدأ حسابك ك${roleWord} الآن` : `ابدأ حسابك ك${roleWord}`;
+  }
+
+  if (locale === "en") {
+    const rolePhrase = isPriest
+      ? "a priest"
+      : isAdmin
+        ? "an admin"
+        : isSupervisor
+          ? "a supervisor"
+          : isClassLeader
+            ? "a class leader"
+            : "a servant";
+    return `Create ${rolePhrase} account`;
+  }
+
+  return fallback;
+}
+
 function PublicHeader({
   locale,
   messages,
+  startLabel,
   onLocaleChange,
 }: {
   locale: Locale;
   messages: LandingMessages;
+  startLabel: string;
   onLocaleChange: (value: string) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -84,7 +129,7 @@ function PublicHeader({
           <Link href="#contact" onClick={closeMenu}>{messages.nav.contact}</Link>
           <div className={"ps-mobileActions"}>
             <Link className={"ps-loginButton"} href="/login" onClick={closeMenu}>{messages.login}</Link>
-            <Link className={"ps-primaryButton"} href="/churches" onClick={closeMenu}>{messages.start}<ArrowUpRight size={17} /></Link>
+            <Link className={"ps-primaryButton"} href="/churches" onClick={closeMenu}>{startLabel}<ArrowUpRight size={17} /></Link>
           </div>
         </nav>
 
@@ -98,7 +143,7 @@ function PublicHeader({
             <ChevronDown aria-hidden="true" size={15} />
           </label>
           <Link className={"ps-loginButton"} href="/login">{messages.login}</Link>
-          <Link className={`${"ps-primaryButton"} ${"ps-headerCta"}`} href="/churches">{messages.start}<ArrowUpRight size={17} /></Link>
+          <Link className={`${"ps-primaryButton"} ${"ps-headerCta"}`} href="/churches">{startLabel}<ArrowUpRight size={17} /></Link>
         </div>
       </div>
     </header>
@@ -194,13 +239,27 @@ function PublicFooter({ messages }: { messages: LandingMessages }) {
 export default function PublicLanding() {
   const { locale, direction, messages, setLocale: changeLocale } = usePublicLocale();
   const sharedCopy = sharedPublicCopy[locale];
+  const [storedUser, setStoredUser] = useState<AuthUser | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) setStoredUser(getStoredUser());
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const startLabel = roleStartLabel(locale, storedUser, messages.start, false);
+  const heroStartLabel = roleStartLabel(locale, storedUser, messages.heroStart, true);
 
   const featureIcons = [UsersRound, BookOpenCheck, ClipboardCheck, BarChart3, Church, Globe2];
 
   return (
     <div className={"ps-publicSite"} dir={direction}>
       <a className={"ps-skipLink"} href="#main-content">{sharedCopy.skipToContent}</a>
-      <PublicHeader locale={locale} messages={messages} onLocaleChange={changeLocale} />
+      <PublicHeader locale={locale} messages={messages} startLabel={startLabel} onLocaleChange={changeLocale} />
       <main id="main-content">
         <section className={"ps-hero"} id="home">
           <div className={"ps-heroGlow"} aria-hidden="true" />
@@ -210,7 +269,7 @@ export default function PublicLanding() {
               <h1>{messages.heroTitle}</h1>
               <p className={"ps-heroLead"}>{messages.heroLead}</p>
               <div className={"ps-heroActions"}>
-                <Link className={"ps-primaryButton"} href="/churches">{messages.heroStart}<ArrowUpRight size={18} /></Link>
+                <Link className={"ps-primaryButton"} href="/churches">{heroStartLabel}<ArrowUpRight size={18} /></Link>
                 <a className={"ps-secondaryButton"} href="#showcase">{messages.heroExplore}<ArrowDown size={17} /></a>
               </div>
               <p className={"ps-heroNote"}><HeartHandshake size={17} />{messages.heroNote}</p>
@@ -242,7 +301,7 @@ export default function PublicLanding() {
               <h2>{messages.showcaseTitle}</h2>
               <p>{messages.showcaseLead}</p>
               <ul className={"ps-checkList"}>{messages.showcasePoints.map((point) => <li key={point}><Check size={16} />{point}</li>)}</ul>
-              <Link className={"ps-primaryButton"} href="/churches">{messages.start}<ArrowUpRight size={17} /></Link>
+              <Link className={"ps-primaryButton"} href="/churches">{startLabel}<ArrowUpRight size={17} /></Link>
             </div>
           </div>
         </MotionInView>

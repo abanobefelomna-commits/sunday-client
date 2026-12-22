@@ -22,16 +22,7 @@ import {
   UsersRound,
   Church,
   Loader2,
-  BookOpen,
   CheckCircle2,
-  Heart,
-  Home,
-  KeyRound,
-  LogIn,
-  Plus,
-  Snowflake,
-  Sparkles,
-  Star,
   UserPlus,
   Users,
   type LucideIcon,
@@ -44,15 +35,6 @@ import {
   ChurchContextBar,
   useChurchContext,
 } from "./ChurchContextBar";
-import {
-  HollyCardAccentSvg,
-  HollyCornerBannerSvg,
-  HollyGarlandSvg,
-  HollyGiftCornerSvg,
-  HollySprigSvg,
-  SantaSleighMoonSvg,
-  SnowmanGiftsSvg,
-} from "./WinterAuthArtwork";
 import { withChurchParam } from "../../lib/church-context";
 import { brandFor } from "../../lib/branding";
 import christmasStyles from "./christmas-login-styles";
@@ -550,45 +532,56 @@ export function RegistrationExperience({
   const parishDisplayName =
     church.state === "ready" && church.name
       ? church.name
-      : churchName || (isAr ? "كنيسة السيدة العذراء مريم" : "St. Mary Coptic Orthodox Church (كنيسة السيدة العذراء مريم)");
+      : churchName || (isAr ? "كنيسة السيدة العذراء مريم" : "St. Mary Coptic Orthodox Church");
+
+  const activeRoleKey = registration?.role ?? selectedRole;
+  const activeRoleDisplay =
+    activeRoleKey === "admin"
+      ? t("register.roleAdmin")
+      : activeRoleKey === "priest"
+        ? t("register.rolePriest")
+        : activeRoleKey === "class_leader"
+          ? t("register.roleClassLeader")
+          : activeRoleKey === "servant"
+            ? t("register.roleServant")
+            : null;
 
   const copy = {
-    sidebarSignUp: isAr ? "تسجيل خادم جديد" : "Servant Sign Up",
-    sidebarSignIn: isAr ? "تسجيل الدخول" : "Sign In",
-    sidebarDirectory: isAr ? "دليل الكنائس" : "Parish Directory",
-    sidebarHome: isAr ? "الصفحة الرئيسية" : "Home",
-    sidebarApproval: isAr ? "موافقة مسؤول الخدمة" : "Coordinator Approval",
-    sidebarSeason: isAr ? "موسم الميلاد 2026" : "Nativity Season 2026",
-    heroEyebrow: isAr ? "مساحة خدمتك" : "Your ministry space",
-    heroTitle: isAr ? "انضم إلى خدمة كنيستك" : "Join your parish ministry",
+    brandTitle: isAr ? "مدارس الأحد" : "Sunday School",
+    mobileBadge: activeRoleDisplay
+      ? isAr
+        ? `حساب ${activeRoleDisplay}`
+        : `${activeRoleDisplay} Account`
+      : isAr
+        ? "حساب جديد"
+        : "New Account",
+    heroTitle: isAr ? "انضم إلى مجتمع مدارس الأحد" : "Join the Sunday School community",
     heroBody: isAr
-      ? "أنشئ حساب الخادم الخاص بك لمتابعة الحضور، الافتقاد، وتحضير مدارس الأحد في موسم الميلاد المبارك."
-      : "Create your servant account to manage attendance, follow-ups, and Sunday School preparation during this blessed Nativity season.",
-    heroPrimaryCta: isAr ? "أكمل التسجيل" : "Complete registration",
-    heroSecondaryCta: isAr ? "لديك حساب؟ سجّل دخول" : "Already registered? Sign in",
-    vignetteCaption: isAr ? "مذود الميلاد" : "Nativity Manger",
-    parishStripLabel: isAr ? "التسجيل لكنيسة" : "Registering for parish",
-    bannerEyebrow: isAr ? "خدمة موسم الميلاد" : "Nativity Season Ministry",
-    bannerTitle: isAr
-      ? "نخدم معًا بوضوح ودفء ورعاية."
-      : "Serve together with clarity, warmth, and care.",
-    bannerBody: isAr
-      ? "تواصل مع فصول كنيستك، نظّم تحضير الجمعة، ورافق كل طفل طوال السنة الليتورجية."
-      : "Connect with your parish classes, organize Friday prep, and walk alongside every child throughout the liturgical year.",
-    pillCommunity: isAr ? "مجتمع الخدام" : "Servant Community",
-    pillPrep: isAr ? "تحضير دروس الجمعة" : "Friday Lesson Prep",
-    pillFollowUps: isAr ? "المتابعات الرعوية" : "Pastoral Follow-ups",
-    formBadge: isAr ? "تسجيل الخدام" : "Servant Registration",
-    infoCard1Title: isAr ? "أدوار الكنيسة والأكواد" : "Parish roles & codes",
-    infoCard1Body: isAr
-      ? "الخدام وقادة الفصول يختارون دورهم مباشرةً دون الحاجة إلى كود. أما المسؤولون والآباء الكهنة فيستخدمون كود الكنيسة المخصص."
-      : "Servants and class leaders choose their role directly without an invite code. Admins and clergy verify their role with the parish code.",
-    infoCard2Title: isAr ? "خطوات الانضمام" : "Servant onboarding",
-    step1: isAr ? "أرسل طلب تسجيلك كخادم" : "Submit your servant registration",
-    step2: isAr ? "يؤكد المسؤول كنيستك وفصلك" : "Coordinator confirms your parish",
-    step3: isAr ? "ابدأ متابعة الفصول والحضور والتحضير" : "Access classes, attendance & prep",
-    signInShort: isAr ? "دخول" : "Sign in",
-    switchLangLabel: isAr ? "Switch to English" : "التبديل إلى العربية",
+      ? "أنشئ حسابك لمتابعة الحضور، وتنظيم الافتقاد الرعوي، والتواصل المستمر مع كنيستك."
+      : "Create your account to track attendance, organize pastoral visitation, and stay connected with your parish.",
+    check1: isAr
+      ? "ربط مباشر بفصول الكنيسة ومتابعة الحضور"
+      : "Direct connection to parish classes and attendance",
+    check2: isAr
+      ? "إشعارات فورية لمتابعة الافتقاد والأخبار"
+      : "Instant notifications for visitations and parish news",
+    formBadge: activeRoleDisplay
+      ? isAr
+        ? `تسجيل ${activeRoleDisplay}`
+        : `${activeRoleDisplay} Registration`
+      : isAr
+        ? "حساب جديد"
+        : "New Account",
+    parishDirectory: isAr ? "دليل الكنائس" : "Parish Directory",
+    switchLangLabel: isAr ? "EN" : "عربي",
+    namePlaceholder: t("register.namePlaceholder"),
+    emailPlaceholder: "servant@church.org",
+    phonePlaceholder: "01xxxxxxxxx",
+    passwordPlaceholder: isAr
+      ? "١٠ أحرف على الأقل، حرف ورقم"
+      : "At least 10 characters, letter and number",
+    confirmPasswordPlaceholder: isAr ? "أعد كتابة كلمة المرور" : "Re-enter your password",
+    passwordMismatch: t("register.passwordMismatch"),
   };
 
   const registrationHeaderAndForm = (
@@ -598,11 +591,14 @@ export function RegistrationExperience({
         <ChooseChurchCard />
       ) : null}
       {churchCodeError && !showCodeEntry && !showRoleSelection && (
-        <p className="mb-4 text-xs font-bold text-[#93000A]" role="alert">
+        <p
+          className={embedded ? "mb-4 text-xs font-bold text-[#93000A]" : "auth-fieldError"}
+          role="alert"
+        >
           {churchCodeError}
         </p>
       )}
-      <div className={embedded ? "text-start mb-6" : "text-start mb-6 flex flex-col gap-1.5"}>
+      <header className={embedded ? "text-start mb-6" : "auth-cardHeader"}>
         {embedded ? (
           <div className="flex items-center gap-2 mb-2">
             <span className="inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold tracking-wide text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/60 dark:border-indigo-800/60">
@@ -610,12 +606,7 @@ export function RegistrationExperience({
             </span>
           </div>
         ) : (
-          <div className="inline-flex w-fit items-center gap-1.5 rounded-full bg-[#F0F3FF] border border-[#BCC7DE]/70 px-3 py-1 mb-1">
-            <Snowflake className="h-4 w-4 text-[#D97706]" aria-hidden="true" />
-            <span className="text-[12px] leading-[16px] font-bold text-[#3C475A]">
-              {copy.formBadge}
-            </span>
-          </div>
+          <span className="auth-headerBadge auth-desktopBadge">{copy.formBadge}</span>
         )}
         {embedded && locale !== "en" ? (
           <p
@@ -629,7 +620,7 @@ export function RegistrationExperience({
           className={
             embedded
               ? "text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-slate-100 mb-1 tracking-tight"
-              : "wca-font-display text-[24px] leading-[32px] font-bold text-[#0F2557] tracking-tight"
+              : "auth-heading"
           }
         >
           {showServiceSelection
@@ -642,7 +633,7 @@ export function RegistrationExperience({
           className={
             embedded
               ? "text-sm text-slate-500 dark:text-slate-400 font-medium"
-              : "text-[14px] leading-[20px] text-[#3C475A]"
+              : "auth-subtitle"
           }
         >
           {showServiceSelection
@@ -651,15 +642,19 @@ export function RegistrationExperience({
               ? t("register.chooseRoleSubtitle")
               : t("register.subtitle")}
         </p>
-      </div>
+      </header>
 
-      <form onSubmit={handleSubmit} className="text-start space-y-4">
+      <form onSubmit={handleSubmit} className={embedded ? "text-start space-y-4" : "auth-form"}>
         {showServiceSelection && (
-          <section className="space-y-3" aria-labelledby="registration-service-title" data-christmas-field>
+          <section
+            className={embedded ? "space-y-3" : "auth-stepSection"}
+            aria-labelledby="registration-service-title"
+            data-christmas-field
+          >
             <h2 id="registration-service-title" className="sr-only">
               {t("register.chooseServiceTitle")}
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className={embedded ? "grid grid-cols-1 sm:grid-cols-2 gap-3" : "auth-choiceGrid"}>
               {services.map((service) => (
                 <button
                   key={service.id}
@@ -675,14 +670,14 @@ export function RegistrationExperience({
                   className={
                     embedded
                       ? "min-h-24 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-800/50 p-4 text-start transition hover:border-indigo-400 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                      : "min-h-24 rounded-xl border border-[#BCC7DE] bg-[#F0F3FF] p-4 text-start transition-colors hover:border-[#4A5D91] hover:bg-[#E7EEFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A5D91]"
+                      : "auth-choiceCard"
                   }
                 >
                   <span
                     className={
                       embedded
                         ? "block text-base font-bold text-slate-900 dark:text-slate-100"
-                        : "block text-[15px] font-bold text-[#0F2557]"
+                        : "auth-choiceTitle"
                     }
                   >
                     {serviceLabel(service.key)}
@@ -691,7 +686,7 @@ export function RegistrationExperience({
                     className={
                       embedded
                         ? "mt-1 block text-xs leading-5 text-slate-500 dark:text-slate-400"
-                        : "mt-1 block text-xs leading-5 text-[#3C475A]"
+                        : "auth-choiceDesc"
                     }
                   >
                     {serviceHint(service.key)}
@@ -700,8 +695,14 @@ export function RegistrationExperience({
               ))}
             </div>
             {classesLoading ? (
-              <p className="flex items-center gap-2 text-xs font-semibold text-[#3C475A]">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              <p
+                className={
+                  embedded
+                    ? "flex items-center gap-2 text-xs font-semibold text-[#3C475A]"
+                    : "auth-loadingLine"
+                }
+              >
+                <Loader2 aria-hidden="true" />
                 {t("register.servicesLoading")}
               </p>
             ) : null}
@@ -709,7 +710,11 @@ export function RegistrationExperience({
         )}
 
         {showRoleSelection && (
-          <section className="space-y-3" aria-labelledby="registration-role-title" data-christmas-field>
+          <section
+            className={embedded ? "space-y-3" : "auth-stepSection"}
+            aria-labelledby="registration-role-title"
+            data-christmas-field
+          >
             {needsServiceChoice && selectedServiceKey ? (
               <button
                 type="button"
@@ -717,17 +722,17 @@ export function RegistrationExperience({
                 className={
                   embedded
                     ? "text-sm font-semibold text-indigo-600 underline dark:text-indigo-300"
-                    : "text-sm font-bold text-[#93000B] hover:underline"
+                    : "auth-backLink"
                 }
               >
-                <BackIcon className="me-1 inline h-4 w-4" aria-hidden="true" />
+                <BackIcon aria-hidden="true" />
                 {t("register.changeService")}
               </button>
             ) : null}
             <h2 id="registration-role-title" className="sr-only">
               {t("register.chooseRoleTitle")}
             </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className={embedded ? "grid grid-cols-1 sm:grid-cols-2 gap-3" : "auth-choiceGrid"}>
               {ROLE_OPTIONS.map(({ role, title, description, Icon }) => (
                 <button
                   key={role}
@@ -737,14 +742,14 @@ export function RegistrationExperience({
                   className={
                     embedded
                       ? "min-h-32 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-800/50 p-4 text-start transition hover:border-indigo-400 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                      : "min-h-32 rounded-xl border border-[#BCC7DE] bg-[#F0F3FF] p-4 text-start transition-colors hover:border-[#4A5D91] hover:bg-[#E7EEFF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A5D91]"
+                      : "auth-choiceCard auth-choiceCard--role"
                   }
                 >
                   <Icon
                     className={
                       embedded
                         ? "mb-2 h-6 w-6 text-indigo-600 dark:text-indigo-400"
-                        : "mb-2 h-6 w-6 text-[#B91C1C]"
+                        : "auth-choiceIcon"
                     }
                     aria-hidden="true"
                   />
@@ -752,7 +757,7 @@ export function RegistrationExperience({
                     className={
                       embedded
                         ? "block text-base font-bold text-slate-900 dark:text-slate-100"
-                        : "block text-[15px] font-bold text-[#0F2557]"
+                        : "auth-choiceTitle"
                     }
                   >
                     {t(title)}
@@ -761,7 +766,7 @@ export function RegistrationExperience({
                     className={
                       embedded
                         ? "mt-1 block text-xs leading-5 text-slate-500 dark:text-slate-400"
-                        : "mt-1 block text-xs leading-5 text-[#3C475A]"
+                        : "auth-choiceDesc"
                     }
                   >
                     {t(description)}
@@ -770,7 +775,10 @@ export function RegistrationExperience({
               ))}
             </div>
             {churchCodeError && (
-              <p className="text-xs font-bold text-[#93000A]" role="alert">
+              <p
+                className={embedded ? "text-xs font-bold text-[#93000A]" : "auth-fieldError"}
+                role="alert"
+              >
                 {churchCodeError}
               </p>
             )}
@@ -782,7 +790,7 @@ export function RegistrationExperience({
             className={
               embedded
                 ? "rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-4 space-y-3"
-                : "rounded-xl border border-[#BCC7DE] bg-[#F0F3FF] p-4 space-y-3"
+                : "auth-codeBox"
             }
             data-christmas-field
           >
@@ -792,22 +800,25 @@ export function RegistrationExperience({
               className={
                 embedded
                   ? "text-sm font-semibold text-indigo-600 underline dark:text-indigo-300"
-                  : "text-sm font-bold text-[#93000B] hover:underline"
+                  : "auth-backLink"
               }
             >
-              <BackIcon className="me-1 inline h-4 w-4" aria-hidden="true" />
+              <BackIcon
+                className={embedded ? "me-1 inline h-4 w-4" : undefined}
+                aria-hidden="true"
+              />
               {t("register.changeRole")}
             </button>
-            <p className={embedded ? "text-sm font-bold text-slate-900 dark:text-slate-100" : "text-sm font-bold text-[#0F2557]"}>
+            <p className={embedded ? "text-sm font-bold text-slate-900 dark:text-slate-100" : "auth-roleSummaryValue"}>
               {selectedRole === "admin" ? t("register.roleAdmin") : t("register.rolePriest")}
             </p>
             <label
               htmlFor="churchCode"
-              className={embedded ? "text-xs font-semibold text-slate-600 dark:text-slate-300" : "text-xs font-bold text-[#111C2D]"}
+              className={embedded ? "text-xs font-semibold text-slate-600 dark:text-slate-300" : "auth-label"}
             >
               {t("register.churchCode")}
             </label>
-            <div className="flex gap-2">
+            <div className={embedded ? "flex gap-2" : "auth-codeRow"}>
               <input
                 id="churchCode"
                 type="text"
@@ -826,33 +837,39 @@ export function RegistrationExperience({
                 className={
                   embedded
                     ? "h-12 min-w-0 flex-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/60 px-3 text-sm font-semibold tracking-wider"
-                    : "wca-input wca-font-mono h-12 min-w-0 flex-1 px-3 text-[13px] font-medium tracking-wider bg-white"
+                    : "auth-codeInput"
                 }
               />
               <button
                 type="button"
                 onClick={validateChurchCode}
                 disabled={churchCodeLoading || loading || !hasTypedCode}
-                className={embedded ? "btn ghost sm shrink-0" : "wca-btn-secondary shrink-0 px-4 h-12 text-xs"}
+                className={embedded ? "btn ghost sm shrink-0" : "auth-secondaryBtn"}
               >
                 {churchCodeLoading
                   ? t("register.churchCodeChecking")
                   : t("register.churchCodeValidate")}
               </button>
             </div>
-            <p className={embedded ? "text-xs text-slate-500 dark:text-slate-400" : "text-xs text-[#3C475A]"}>
+            <p className={embedded ? "text-xs text-slate-500 dark:text-slate-400" : "auth-fieldHint"}>
               {selectedRole === "admin"
                 ? t("register.adminCodeHint")
                 : t("register.priestCodeHint")}
             </p>
             {churchName && (
-              <p className="text-xs font-bold text-[#15803D]" role="status">
+              <p
+                className={embedded ? "text-xs font-bold text-[#15803D]" : "auth-fieldSuccess"}
+                role="status"
+              >
                 {t("register.churchCodeSuccess", { name: churchName })}
                 {roleLabel ? ` · ${roleLabel}` : ""}
               </p>
             )}
             {churchCodeError && (
-              <p className="text-xs font-bold text-[#93000A]" role="alert">
+              <p
+                className={embedded ? "text-xs font-bold text-[#93000A]" : "auth-fieldError"}
+                role="alert"
+              >
                 {churchCodeError}
               </p>
             )}
@@ -860,17 +877,20 @@ export function RegistrationExperience({
         )}
 
         {showRegistrationForm ? (
-          <div className="space-y-4">
+          <div className={embedded ? "space-y-4" : "auth-fieldsStack"}>
             <button
               type="button"
               onClick={returnFromRegistration}
               className={
                 embedded
                   ? "text-sm font-semibold text-indigo-600 underline dark:text-indigo-300"
-                  : "text-sm font-bold text-[#93000B] hover:underline"
+                  : "auth-backLink"
               }
             >
-              <BackIcon className="me-1 inline h-4 w-4" aria-hidden="true" />
+              <BackIcon
+                className={embedded ? "me-1 inline h-4 w-4" : undefined}
+                aria-hidden="true"
+              />
               {registration ? t("register.backToCode") : t("register.changeRole")}
             </button>
             <div data-christmas-field>
@@ -883,7 +903,9 @@ export function RegistrationExperience({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 disabled={loading}
+                placeholder={embedded ? undefined : copy.namePlaceholder}
                 startIcon={<User className="h-4 w-4" />}
+                variant={embedded ? undefined : "stacked"}
                 containerClassName={embedded ? "christmas-registration-field" : undefined}
               />
             </div>
@@ -892,24 +914,35 @@ export function RegistrationExperience({
               className={
                 embedded
                   ? "rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3"
-                  : "rounded-xl border border-[#BCC7DE]/80 bg-[#F0F3FF] p-3.5"
+                  : "auth-roleSummary"
               }
               data-christmas-field
             >
-              <p className={embedded ? "text-xs font-semibold text-slate-600 dark:text-slate-300" : "text-xs font-bold text-[#3C475A]"}>
+              <p className={embedded ? "text-xs font-semibold text-slate-600 dark:text-slate-300" : "auth-roleSummaryTitle"}>
                 {t("register.authorizedRole")}
               </p>
-              <p className={embedded ? "mt-1 flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100" : "mt-1 flex items-center gap-1.5 text-sm font-bold text-[#0F2557]"}>
-                <ShieldCheck className={embedded ? "h-4 w-4 text-indigo-600 dark:text-indigo-400" : "h-4 w-4 text-[#15803D]"} aria-hidden="true" />
+              <p
+                className={
+                  embedded
+                    ? "mt-1 flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100"
+                    : "auth-roleSummaryValue"
+                }
+              >
+                <ShieldCheck
+                  className={
+                    embedded ? "h-4 w-4 text-indigo-600 dark:text-indigo-400" : undefined
+                  }
+                  aria-hidden="true"
+                />
                 {selectedRole === "class_leader"
                   ? (locale === "en" ? "Servant · leadership request pending" : "خادم · طلب قيادة بانتظار الموافقة")
                   : selectedRole === "servant"
                     ? (locale === "en" ? "Servant · class request pending" : "خادم · طلب فصل بانتظار الموافقة")
                     : roleLabel ?? t("register.roleServant")}
               </p>
-              <p className={embedded ? "mt-1 text-[11px] text-slate-500 dark:text-slate-400" : "mt-1 text-[12px] text-[#3C475A]"}>
+              <p className={embedded ? "mt-1 text-[11px] text-slate-500 dark:text-slate-400" : "auth-roleSummaryNote"}>
                 {needsServiceChoice && selectedService ? (
-                  <span className={embedded ? "mb-1 block font-semibold text-indigo-600 dark:text-indigo-300" : "mb-1 block font-bold text-[#1D4ED8]"}>
+                  <span className={embedded ? "mb-1 block font-semibold text-indigo-600 dark:text-indigo-300" : "auth-roleService"}>
                     {t("register.selectedService")}:{" "}
                     {serviceLabel(selectedService.key)}
                   </span>
@@ -923,10 +956,10 @@ export function RegistrationExperience({
             </div>
 
             {needsClass && (
-              <div className="fld" data-christmas-field>
+              <div className={embedded ? "fld" : "auth-field"} data-christmas-field>
                 <label
                   htmlFor="classId"
-                  className={embedded ? "text-xs font-semibold text-slate-600 dark:text-slate-300" : "text-xs font-bold text-[#111C2D] mb-1.5 block"}
+                  className={embedded ? "text-xs font-semibold text-slate-600 dark:text-slate-300" : "auth-label"}
                 >
                   {selectedRole === "class_leader"
                     ? t("register.classLeaderClassLabel")
@@ -941,7 +974,7 @@ export function RegistrationExperience({
                   className={
                     embedded
                       ? "h-12 rounded-xl border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60"
-                      : "wca-input h-12 px-3"
+                      : "auth-select"
                   }
                 >
                   {classes.length === 0 ? (
@@ -956,15 +989,20 @@ export function RegistrationExperience({
                     ))
                   )}
                 </select>
-                <p className={embedded ? "mt-1 text-[11px] text-slate-500 dark:text-slate-400" : "mt-1 text-[12px] text-[#3C475A]"}>
+                <p className={embedded ? "mt-1 text-[11px] text-slate-500 dark:text-slate-400" : "auth-fieldHint"}>
                   {t("register.classRequestHint")}
                 </p>
               </div>
             )}
 
             {classesLoading && needsClass && classes.length > 0 ? (
-              <p className="flex items-center gap-2 text-xs font-semibold text-[#3C475A]">
-                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              <p className={embedded ? "flex items-center gap-2 text-xs font-semibold text-[#3C475A]" : "auth-loadingLine"}>
+                <Loader2
+                  className={
+                    embedded ? "h-3.5 w-3.5 animate-spin" : undefined
+                  }
+                  aria-hidden="true"
+                />
                 {t("register.classesLoading")}
               </p>
             ) : null}
@@ -980,7 +1018,9 @@ export function RegistrationExperience({
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 disabled={loading}
+                placeholder={embedded ? undefined : copy.emailPlaceholder}
                 startIcon={<Mail className="h-4 w-4" />}
+                variant={embedded ? undefined : "stacked"}
                 containerClassName={embedded ? "christmas-registration-field" : undefined}
               />
             </div>
@@ -996,7 +1036,9 @@ export function RegistrationExperience({
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 disabled={loading}
+                placeholder={embedded ? undefined : copy.phonePlaceholder}
                 startIcon={<Phone className="h-4 w-4" />}
+                variant={embedded ? undefined : "stacked"}
                 containerClassName={embedded ? "christmas-registration-field" : undefined}
               />
             </div>
@@ -1011,8 +1053,10 @@ export function RegistrationExperience({
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={loading}
+                placeholder={embedded ? undefined : copy.passwordPlaceholder}
                 showPasswordToggle={true}
                 startIcon={<Lock className="h-4 w-4" />}
+                variant={embedded ? undefined : "stacked"}
                 containerClassName={embedded ? "christmas-registration-field" : undefined}
               />
             </div>
@@ -1027,13 +1071,15 @@ export function RegistrationExperience({
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 disabled={loading}
+                placeholder={embedded ? undefined : copy.confirmPasswordPlaceholder}
                 showPasswordToggle={true}
                 error={
                   confirmPassword && password !== confirmPassword
-                    ? t("register.passwordMismatch")
+                    ? copy.passwordMismatch
                     : null
                 }
                 startIcon={<Lock className="h-4 w-4" />}
+                variant={embedded ? undefined : "stacked"}
                 containerClassName={embedded ? "christmas-registration-field" : undefined}
               />
             </div>
@@ -1043,7 +1089,7 @@ export function RegistrationExperience({
                 className={
                   embedded
                     ? "p-3 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 text-red-700 dark:text-red-300 text-xs sm:text-sm font-medium text-center"
-                    : "wca-error-box p-3 text-xs sm:text-sm font-semibold text-center"
+                    : "auth-alert"
                 }
                 role="alert"
                 data-christmas-field
@@ -1058,14 +1104,14 @@ export function RegistrationExperience({
               className={
                 embedded
                   ? "btn big w-full mt-4 flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 active:scale-[0.99] transition-transform"
-                  : "wca-btn-primary w-full mt-2 px-6 py-3.5"
+                  : "auth-submit"
               }
               disabled={loading || (needsClass && (classesLoading || !classId))}
             >
               {loading ? (
                 <>
                   <svg
-                    className="animate-spin h-5 w-5 text-white"
+                    className={embedded ? "animate-spin h-5 w-5 text-white" : "auth-spinner"}
                     fill="none"
                     viewBox="0 0 24 24"
                     aria-hidden="true"
@@ -1088,15 +1134,15 @@ export function RegistrationExperience({
                 </>
               ) : (
                 <>
-                  {!embedded && <UserPlus className="h-5 w-5" aria-hidden="true" />}
+                  {embedded ? null : <UserPlus aria-hidden="true" />}
                   <span>{t("register.submit")}</span>
                 </>
               )}
             </button>
 
-            <p className={embedded ? "hint text-center mt-6 text-xs sm:text-sm text-slate-500 dark:text-slate-400" : "text-center pt-4 border-t border-[#BCC7DE]/60 text-[14px] text-[#3C475A]"}>
-              {t("register.haveAccount")}{" "}
-              {embedded ? (
+            {embedded ? (
+              <p className="hint text-center mt-6 text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                {t("register.haveAccount")}{" "}
                 <button
                   type="button"
                   onClick={onReturnToLogin}
@@ -1104,15 +1150,8 @@ export function RegistrationExperience({
                 >
                   {t("register.loginNow")}
                 </button>
-              ) : (
-                <Link
-                  href={withChurchParam("/login", activeChurchSlug)}
-                  className="font-bold text-[#93000B] hover:underline ms-1"
-                >
-                  {t("register.loginNow")}
-                </Link>
-              )}
-            </p>
+              </p>
+            ) : null}
           </div>
         ) : null}
       </form>
@@ -1132,341 +1171,152 @@ export function RegistrationExperience({
     );
   }
 
-  // Standalone /register page matching Stitch SignUp.html exactly.
+  // Standalone /register page matching Stitch SignUpDesktop.html & SignUpMobile.html.
   return (
-    <div className="wca-signup-shell relative flex flex-col lg:flex-row">
-      {/* Subtle Falling Snow Overlay */}
-      <div className="wca-snow-layer" aria-hidden="true">
-        <span className="wca-snowflake text-[14px]" style={{ top: "4%", left: "8%", animationDelay: "0s" }}>❄</span>
-        <span className="wca-snowflake text-[10px]" style={{ top: "12%", left: "24%", animationDelay: "-3s" }}>❄</span>
-        <span className="wca-snowflake text-[12px]" style={{ top: "6%", left: "46%", animationDelay: "-6s" }}>❄</span>
-        <span className="wca-snowflake text-[16px]" style={{ top: "14%", left: "68%", animationDelay: "-2s" }}>❄</span>
-        <span className="wca-snowflake text-[12px]" style={{ top: "8%", left: "88%", animationDelay: "-8s" }}>❄</span>
-        <span className="wca-snowflake text-[12px]" style={{ top: "30%", left: "14%", animationDelay: "-5s" }}>❄</span>
-        <span className="wca-snowflake text-[14px]" style={{ top: "45%", left: "82%", animationDelay: "-10s" }}>❄</span>
-      </div>
-
-      {/* Frosted Left Sidebar */}
-      <aside className="relative hidden lg:flex lg:w-64 xl:w-72 shrink-0 flex-col justify-between bg-white/85 backdrop-blur-md border-e border-[#BCC7DE]/50 p-4 shadow-lg shadow-[#0F2557]/10 overflow-hidden">
-        <div className="pointer-events-none absolute top-0 inset-x-0 h-16 overflow-hidden" aria-hidden="true">
-          <HollyGarlandSvg className="w-full h-full" />
-        </div>
-
-        <div className="relative z-10 flex flex-col gap-6 pt-4">
-          <div className="flex flex-col items-center text-center gap-1.5 pt-2">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[#FDE68A]/35 border border-[#D97706]/40 shadow-sm">
-              <Plus className="h-7 w-7 text-[#D97706] stroke-[2.75]" aria-hidden="true" />
-            </div>
-            <span className="wca-font-display text-[16px] leading-snug font-bold text-[#0F2557]">
-              {brand.englishName}
+    <main className="auth-screens">
+      {/* Compact Mobile Church Header (< lg) */}
+      <header className="auth-mobileHeader">
+        <div className="auth-mobileBrand">
+          <div className="auth-mobileLogo">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3v18M7 9h10" />
+            </svg>
+          </div>
+          <div className="auth-mobileBrandText">
+            <span className="auth-mobileBrandTitle">{copy.brandTitle}</span>
+            <span className="auth-mobileChurch" dir="auto">
+              {parishDisplayName}
             </span>
           </div>
-
-          <nav aria-label={isAr ? "تنقل التسجيل" : "Ministry navigation"} className="flex flex-col gap-1.5">
-            <a
-              href="#registration-form"
-              aria-current="page"
-              className="flex items-center justify-between rounded-full bg-gradient-to-r from-[#B91C1C] to-[#93000B] px-4 py-2.5 text-white shadow-md shadow-[#93000B]/25"
-            >
-              <span className="flex items-center gap-2">
-                <UserPlus className="h-5 w-5" aria-hidden="true" />
-                <span className="text-[14px] font-bold">{copy.sidebarSignUp}</span>
-              </span>
-              <Snowflake className="h-4 w-4 text-[#FDE68A]" aria-hidden="true" />
-            </a>
-
-            <Link
-              href={withChurchParam("/login", activeChurchSlug)}
-              className="flex items-center gap-2 rounded-full px-4 py-2.5 text-[14px] text-[#3C475A] transition-colors hover:bg-[#F0F3FF] hover:text-[#111C2D]"
-            >
-              <LogIn className="h-5 w-5" aria-hidden="true" />
-              <span>{copy.sidebarSignIn}</span>
-            </Link>
-
-            <Link
-              href="/churches"
-              className="flex items-center gap-2 rounded-full px-4 py-2.5 text-[14px] text-[#3C475A] transition-colors hover:bg-[#F0F3FF] hover:text-[#111C2D]"
-            >
-              <Church className="h-5 w-5" aria-hidden="true" />
-              <span>{copy.sidebarDirectory}</span>
-            </Link>
-
-            <Link
-              href="/"
-              className="flex items-center gap-2 rounded-full px-4 py-2.5 text-[14px] text-[#3C475A] transition-colors hover:bg-[#F0F3FF] hover:text-[#111C2D]"
-            >
-              <Home className="h-5 w-5" aria-hidden="true" />
-              <span>{copy.sidebarHome}</span>
-            </Link>
-
-            <div className="my-1.5 border-t border-[#BCC7DE]/60" />
-
-            <div className="flex items-center gap-2 px-4 py-2 text-[14px] text-[#3C475A]">
-              <ShieldCheck className="h-5 w-5 text-[#D97706] shrink-0" aria-hidden="true" />
-              <span>{copy.sidebarApproval}</span>
-            </div>
-
-            <div className="flex items-center gap-2 px-4 py-2 text-[14px] text-[#3C475A]">
-              <Sparkles className="h-5 w-5 text-[#1D4ED8] shrink-0" aria-hidden="true" />
-              <span>{copy.sidebarSeason}</span>
-            </div>
-          </nav>
         </div>
-
-        <div className="relative z-10 mt-6 pt-4 flex items-end justify-between" aria-hidden="true">
-          <SnowmanGiftsSvg className="w-full h-24" />
+        <div className="auth-mobileHeaderActions">
+          <button
+            type="button"
+            onClick={() => setLocale(isAr ? "en" : "ar")}
+            aria-label={isAr ? "Switch to English" : "التبديل إلى العربية"}
+            className="auth-iconBtn"
+          >
+            <Languages aria-hidden="true" />
+          </button>
+          <span className="auth-badge">{copy.mobileBadge}</span>
         </div>
-      </aside>
+      </header>
 
-      {/* Main Frosted Canvas */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Header Bar */}
-        <header className="relative z-20 flex flex-wrap items-center justify-between gap-4 px-4 md:px-8 py-4 bg-white/75 backdrop-blur-md border-b border-[#BCC7DE]/50">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-[#1D4ED8] text-white shadow-md shadow-[#1D4ED8]/25">
-              <Plus className="h-6 w-6 stroke-[2.75]" aria-hidden="true" />
+      {/* Main Split Grid */}
+      <div className="auth-grid">
+        {/* Desktop Pastoral Brand Panel */}
+        <section className="auth-brandPanel">
+          <div className="auth-brandTop">
+            <div className="auth-brandIdentity">
+              <div className="auth-brandLogo">
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3v18M7 9h10" />
+                </svg>
+              </div>
+              <div className="auth-brandIdentityText">
+                <span className="auth-brandTitle">{copy.brandTitle}</span>
+                <span className="auth-brandSub">{brand.englishName}</span>
+              </div>
             </div>
-            <div className="flex flex-col min-w-0">
-              <span className="wca-font-display text-[16px] md:text-[18px] leading-tight font-bold text-[#0F2557] truncate">
-                {brand.englishName}
-              </span>
-              <span className="text-[12px] font-bold text-[#93000B] truncate" dir="rtl" lang="ar">
+
+            <div className="auth-churchPill">
+              <span className="auth-churchPillDot" aria-hidden="true" />
+              <span className="auth-churchPillText" dir="auto">
                 {parishDisplayName}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setLocale(isAr ? "en" : "ar")}
-              aria-label={copy.switchLangLabel}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white border border-[#BCC7DE]/70 text-[#111C2D] shadow-sm transition-colors hover:bg-[#F0F3FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A5D91]"
-            >
-              <Languages className="h-5 w-5" aria-hidden="true" />
-            </button>
-            <Link
-              href="/"
-              aria-label={t("common.backHome")}
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-white border border-[#BCC7DE]/70 text-[#111C2D] shadow-sm transition-colors hover:bg-[#F0F3FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A5D91]"
-            >
-              <Home className="h-5 w-5" aria-hidden="true" />
-            </Link>
+          <div className="auth-brandHero">
+            <h1 className="auth-brandHeroTitle">{copy.heroTitle}</h1>
+            <p className="auth-brandHeroText">{copy.heroBody}</p>
+          </div>
+
+          <div className="auth-brandChecks">
+            <div className="auth-brandCheck">
+              <CheckCircle2 aria-hidden="true" />
+              <span>{copy.check1}</span>
+            </div>
+            <div className="auth-brandCheck">
+              <CheckCircle2 aria-hidden="true" />
+              <span>{copy.check2}</span>
+            </div>
+          </div>
+        </section>
+
+        {/* Sign Up Form Card */}
+        <article className="auth-formCard">
+          <div className="auth-cardTop">
+            {/* Desktop Utility Row */}
+            <div className="auth-utilityRow">
+              <Link href="/" className="auth-utilityLink">
+                <BackIcon aria-hidden="true" />
+                <span>{t("common.backHome")}</span>
+              </Link>
+              <div className="auth-utilityGroup">
+                <Link href="/churches" className="auth-utilityLink">
+                  <Users aria-hidden="true" />
+                  <span>{copy.parishDirectory}</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setLocale(isAr ? "en" : "ar")}
+                  aria-label={isAr ? "Switch to English" : "التبديل إلى العربية"}
+                  className="auth-utilityLink"
+                >
+                  <Languages aria-hidden="true" />
+                  <span>{copy.switchLangLabel}</span>
+                </button>
+              </div>
+            </div>
+
+            {registrationHeaderAndForm}
+          </div>
+
+          {/* Desktop Footer */}
+          <footer className="auth-cardFooter">
+            <span className="auth-footerText">{t("register.haveAccount")}</span>
             <Link
               href={withChurchParam("/login", activeChurchSlug)}
-              className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white border border-[#BCC7DE]/70 px-4 text-[12px] font-bold text-[#111C2D] shadow-sm transition-colors hover:bg-[#F0F3FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4A5D91]"
+              className="auth-linkStrong"
             >
-              <LogIn className="h-4 w-4 text-[#93000B]" aria-hidden="true" />
-              <span>{copy.signInShort}</span>
+              {t("register.loginNow")}
             </Link>
-          </div>
-        </header>
-
-        {/* Main Scrollable Content */}
-        <main className="flex-1 px-4 md:px-8 py-6 flex flex-col gap-6 max-w-6xl w-full mx-auto">
-          {/* Snowy Coptic Church & Santa Sleigh Starry Hero */}
-          <section className="relative rounded-2xl overflow-hidden border border-[#BCC7DE]/60 bg-white shadow-lg shadow-[#0F2557]/10 min-h-[240px] flex items-center">
-            <img
-              src="/images/winter-church-auth/snowy_coptic_church_night.jpg"
-              alt={
-                isAr
-                  ? "كنيسة قبطية أرثوذكسية مغطاة بالثلوج ومضاءة بنور الشموع تحت سماء الميلاد المرصعة بالنجوم"
-                  : "Snowy Coptic Orthodox church lit with warm golden candlelight under a starry Christmas sky"
-              }
-              className="absolute inset-0 w-full h-full object-cover object-right"
-            />
-            <div className="wca-hero-fade absolute inset-0" aria-hidden="true" />
-
-            <div
-              className="pointer-events-none absolute top-3 end-8 hidden md:flex items-center gap-2 opacity-90"
-              aria-hidden="true"
-            >
-              <SantaSleighMoonSvg className="w-44 h-14" />
-            </div>
-
-            <div className="relative z-10 w-full grid grid-cols-1 lg:grid-cols-12 gap-4 p-6 md:p-8 items-center">
-              <div className="lg:col-span-7 flex flex-col gap-2.5 text-start">
-                <div className="inline-flex items-center gap-1.5 text-[#1D4ED8]">
-                  <Sparkles className="h-4 w-4" aria-hidden="true" />
-                  <span className="text-[12px] font-bold">{copy.heroEyebrow}</span>
-                </div>
-                <h2 className="wca-font-display text-[30px] md:text-[40px] leading-[1.2] font-bold text-[#0F2557] text-balance">
-                  {copy.heroTitle}
-                </h2>
-                <p className="text-[14px] leading-[21px] text-[#111C2D] max-w-xl text-pretty">
-                  {copy.heroBody}
-                </p>
-                <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                  <a href="#registration-form" className="wca-btn-primary px-4 py-2.5 text-[12px]">
-                    <UserPlus className="h-4 w-4" aria-hidden="true" />
-                    <span>{copy.heroPrimaryCta}</span>
-                  </a>
-                  <Link
-                    href={withChurchParam("/login", activeChurchSlug)}
-                    className="wca-btn-secondary px-4 py-2.5 text-[12px]"
-                  >
-                    <Heart className="h-4 w-4 text-[#4A5D91]" aria-hidden="true" />
-                    <span>{copy.heroSecondaryCta}</span>
-                  </Link>
-                </div>
-              </div>
-
-              <div className="hidden lg:flex lg:col-span-5 justify-end items-end">
-                <div className="relative w-56 h-36 rounded-xl overflow-hidden border-2 border-[#FDE68A]/70 shadow-xl shadow-[#0F2557]/30">
-                  <img
-                    src="/images/winter-church-auth/holy_family_sheep_manger.jpg"
-                    alt={
-                      isAr
-                        ? "مذود الميلاد المضاء بدفء مع العائلة المقدسة والخراف"
-                        : "Warmly lit Nativity manger with Mary, Joseph, baby Jesus, and sheep"
-                    }
-                    className="w-full h-full object-cover"
-                  />
-                  <div
-                    className="absolute inset-0 bg-gradient-to-t from-[#0F2557]/60 via-transparent to-transparent"
-                    aria-hidden="true"
-                  />
-                  <span className="absolute bottom-2 start-3 text-[12px] font-bold text-[#FDE68A]">
-                    {copy.vignetteCaption}
-                  </span>
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* Parish Context Strip */}
-          <section
-            aria-label={isAr ? "الكنيسة المختارة" : "Parish context"}
-            className="relative rounded-2xl bg-white/90 backdrop-blur-md border border-[#BCC7DE]/60 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-4 overflow-hidden"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#15803D] text-white shadow-sm">
-                <Church className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div className="flex flex-col min-w-0 text-start">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#3C475A]">
-                  {copy.parishStripLabel}
-                </span>
-                <span className="text-[16px] font-bold text-[#0F2557] truncate" dir="auto">
-                  {parishDisplayName}
-                </span>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 pe-1">
-              <span className="text-[12px] font-bold text-[#15803D]">{brand.englishName}</span>
-              <HollySprigSvg className="w-8 h-6 shrink-0" />
-            </div>
-          </section>
-
-          {/* Midnight Starry Nativity Banner */}
-          <section className="relative rounded-2xl overflow-hidden bg-[#0F2557] border border-[#FDE68A]/30 shadow-xl shadow-[#0F2557]/20">
-            <img
-              src="/images/winter-church-auth/nativity_snowy_church.jpg"
-              alt={
-                isAr
-                  ? "مشهد الميلاد تحت النجوم مع كنيسة قبطية ثلجية ونور المذود الدافئ"
-                  : "Starry Nativity scene with snowy Coptic church and warm manger light"
-              }
-              className="absolute inset-0 w-full h-full object-cover object-right opacity-55"
-            />
-            <div className="wca-nativity-fade absolute inset-0" aria-hidden="true" />
-
-            <div className="pointer-events-none absolute top-0 start-0 w-24 h-20" aria-hidden="true">
-              <HollyCornerBannerSvg className="w-full h-full" />
-            </div>
-
-            <div className="relative z-10 p-6 md:p-8 flex flex-col gap-2.5 max-w-2xl text-start">
-              <div className="inline-flex items-center gap-1.5">
-                <Star className="h-4 w-4 text-[#FDE68A] fill-[#FDE68A]" aria-hidden="true" />
-                <span className="text-[12px] font-bold text-[#FDE68A]">{copy.bannerEyebrow}</span>
-              </div>
-              <h2 className="wca-font-display text-[24px] md:text-[32px] leading-[1.25] font-bold text-white text-balance">
-                {copy.bannerTitle}
-              </h2>
-              <p className="text-[14px] leading-[21px] text-[#ECF1FF] text-pretty">
-                {copy.bannerBody}
-              </p>
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0F2557]/80 border border-[#FDE68A]/50 px-3 py-1 text-[12px] font-bold text-[#FDE68A]">
-                  <Users className="h-4 w-4" aria-hidden="true" />
-                  {copy.pillCommunity}
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0F2557]/80 border border-[#FDE68A]/50 px-3 py-1 text-[12px] font-bold text-[#FDE68A]">
-                  <BookOpen className="h-4 w-4" aria-hidden="true" />
-                  {copy.pillPrep}
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0F2557]/80 border border-[#FDE68A]/50 px-3 py-1 text-[12px] font-bold text-[#FDE68A]">
-                  <Heart className="h-4 w-4" aria-hidden="true" />
-                  {copy.pillFollowUps}
-                </span>
-              </div>
-            </div>
-          </section>
-
-          {/* Frosted Registration Card + Festive Info Cards */}
-          <div id="registration-form" className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <section className="relative lg:col-span-8 rounded-2xl bg-white/95 backdrop-blur-md border border-[#BCC7DE]/60 p-6 md:p-8 shadow-lg shadow-[#0F2557]/10 overflow-hidden">
-              <div className="pointer-events-none absolute top-2 end-3 opacity-85" aria-hidden="true">
-                <HollyCardAccentSvg className="w-12 h-9" />
-              </div>
-
-              <div className="relative z-10 flex flex-col gap-4">
-                {registrationHeaderAndForm}
-              </div>
-            </section>
-
-            {/* Right Frosted Info Cards */}
-            <div className="lg:col-span-4 flex flex-col gap-4">
-              <article className="relative rounded-2xl bg-white/95 backdrop-blur-md border border-[#BCC7DE]/60 p-6 shadow-lg shadow-[#0F2557]/10 overflow-hidden text-start">
-                <div className="flex items-center gap-2.5 mb-2.5">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1D4ED8] text-white shadow-sm">
-                    <KeyRound className="h-4 w-4" aria-hidden="true" />
-                  </div>
-                  <h3 className="text-[16px] font-bold text-[#0F2557]">{copy.infoCard1Title}</h3>
-                </div>
-                <p className="text-[14px] leading-[21px] text-[#3C475A] pb-6">
-                  {copy.infoCard1Body}
-                </p>
-                <div className="pointer-events-none absolute bottom-1 end-2 opacity-90" aria-hidden="true">
-                  <HollyGiftCornerSvg variant="crimson" className="w-16 h-7" />
-                </div>
-              </article>
-
-              <article className="relative rounded-2xl bg-white/95 backdrop-blur-md border border-[#BCC7DE]/60 p-6 shadow-lg shadow-[#0F2557]/10 overflow-hidden text-start">
-                <div className="flex items-center gap-2.5 mb-2.5">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#15803D] text-white shadow-sm">
-                    <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                  </div>
-                  <h3 className="text-[16px] font-bold text-[#0F2557]">{copy.infoCard2Title}</h3>
-                </div>
-                <ul className="flex flex-col gap-2 pb-6 text-[14px] leading-[20px] text-[#3C475A]">
-                  <li className="flex items-center gap-2">
-                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#FFDAD6] text-[#B91C1C] text-[11px] font-bold">
-                      1
-                    </span>
-                    <span>{copy.step1}</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#FFDAD6] text-[#B91C1C] text-[11px] font-bold">
-                      2
-                    </span>
-                    <span>{copy.step2}</span>
-                  </li>
-                  <li className="flex items-center gap-2">
-                    <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#FFDAD6] text-[#B91C1C] text-[11px] font-bold">
-                      3
-                    </span>
-                    <span>{copy.step3}</span>
-                  </li>
-                </ul>
-                <div className="pointer-events-none absolute bottom-1 end-2 opacity-90" aria-hidden="true">
-                  <HollyGiftCornerSvg variant="emerald" className="w-16 h-7" />
-                </div>
-              </article>
-            </div>
-          </div>
-        </main>
+          </footer>
+        </article>
       </div>
-    </div>
+
+      {/* Mobile Bottom Navigation Link (< lg) */}
+      <footer className="auth-mobileFooter">
+        <div className="auth-footerRow">
+          <span className="auth-footerText">{t("register.haveAccount")}</span>
+          <Link
+            href={withChurchParam("/login", activeChurchSlug)}
+            className="auth-linkStrong auth-touchLink"
+          >
+            {t("register.loginNow")}
+          </Link>
+        </div>
+        <div className="auth-footerMeta">
+          <Link href="/">{t("common.backHome")}</Link>
+          <span aria-hidden="true">·</span>
+          <span>{brand.englishName}</span>
+        </div>
+      </footer>
+    </main>
   );
 }

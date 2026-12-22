@@ -13,7 +13,7 @@ import {
   unauthorized,
   serverError,
 } from '@/src/server/middleware';
-import { isUuid, isIsoDate, oneOf, optionalText } from '@/src/server/validation';
+import { isUuid, isIsoDate, oneOf, optionalText, todayIso } from '@/src/server/validation';
 import { escapeLikePattern } from '@/src/server/sql';
 import { mediaDescriptorFromMeta } from '@/src/server/upload';
 
@@ -214,9 +214,7 @@ async function POSTHandler(req: Request) {
       if (!servant) return badRequest('الخادم المسؤول غير معيّن على هذا الفصل');
     }
 
-    const effectiveBirthDate =
-      birthDate ||
-      new Date(Date.now() - 8 * 365.25 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+    const effectiveBirthDate = birthDate || todayIso();
 
     const newChild = await queryOne(
       `INSERT INTO "children" (

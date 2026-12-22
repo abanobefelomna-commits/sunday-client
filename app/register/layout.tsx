@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
-import { winterAuthFontVariables } from "../components/auth/winter-auth-fonts";
-import "../styles/winter-church-auth.css";
+import { authScreensFontVariables } from "../components/auth/auth-screens-fonts";
+import "../styles/auth-screens.css";
 
 export default function RegisterLayout({ children }: { children: ReactNode }) {
-  return <div className={`wca-root ${winterAuthFontVariables}`}>{children}</div>;
+  return <div className={authScreensFontVariables}>{children}</div>;
 }

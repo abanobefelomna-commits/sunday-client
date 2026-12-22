@@ -14,7 +14,7 @@ export const sharedPublicCopy: Record<Locale, {
     getStarted: "ابدأ مساحة خدمتك",
     readDraft: "قراءة المسودة",
     codeOrDirectoryHint: "يمكنك أيضاً اختيار كنيسة من الدليل العام.",
-    createServantAccount: "أنشئ حساب خادم",
+    createServantAccount: "أنشئ حسابك",
   },
   en: {
     skipToContent: "Skip to content",
@@ -22,7 +22,7 @@ export const sharedPublicCopy: Record<Locale, {
     getStarted: "Get started",
     readDraft: "Read the draft",
     codeOrDirectoryHint: "You can also select a church from the public directory.",
-    createServantAccount: "Create a servant account",
+    createServantAccount: "Create your account",
   },
   fr: {
     skipToContent: "Aller au contenu",
@@ -30,7 +30,7 @@ export const sharedPublicCopy: Record<Locale, {
     getStarted: "Commencer",
     readDraft: "Lire le projet",
     codeOrDirectoryHint: "Vous pouvez aussi choisir une église dans l’annuaire public.",
-    createServantAccount: "Créer un compte de servant",
+    createServantAccount: "Créer votre compte",
   },
   es: {
     skipToContent: "Saltar al contenido",
@@ -38,7 +38,7 @@ export const sharedPublicCopy: Record<Locale, {
     getStarted: "Comenzar",
     readDraft: "Leer el borrador",
     codeOrDirectoryHint: "También puedes elegir una iglesia del directorio público.",
-    createServantAccount: "Crear una cuenta de servidor",
+    createServantAccount: "Crear tu cuenta",
   },
   de: {
     skipToContent: "Zum Inhalt springen",
@@ -46,7 +46,7 @@ export const sharedPublicCopy: Record<Locale, {
     getStarted: "Jetzt starten",
     readDraft: "Entwurf lesen",
     codeOrDirectoryHint: "Sie können auch eine Gemeinde aus dem öffentlichen Verzeichnis auswählen.",
-    createServantAccount: "Mitarbeiterkonto erstellen",
+    createServantAccount: "Konto erstellen",
   },
   it: {
     skipToContent: "Vai al contenuto",
@@ -54,7 +54,7 @@ export const sharedPublicCopy: Record<Locale, {
     getStarted: "Inizia",
     readDraft: "Leggi la bozza",
     codeOrDirectoryHint: "Puoi anche scegliere una chiesa dall’elenco pubblico.",
-    createServantAccount: "Crea un account collaboratore",
+    createServantAccount: "Crea il tuo account",
   },
   pt: {
     skipToContent: "Ir para o conteúdo",
@@ -62,7 +62,7 @@ export const sharedPublicCopy: Record<Locale, {
     getStarted: "Começar",
     readDraft: "Ler o rascunho",
     codeOrDirectoryHint: "Você também pode escolher uma igreja no diretório público.",
-    createServantAccount: "Criar conta de servo",
+    createServantAccount: "Criar sua conta",
   },
   ru: {
     skipToContent: "Перейти к содержимому",
@@ -70,6 +70,6 @@ export const sharedPublicCopy: Record<Locale, {
     getStarted: "Начать",
     readDraft: "Прочитать черновик",
     codeOrDirectoryHint: "Также можно выбрать церковь из открытого каталога.",
-    createServantAccount: "Создать аккаунт служителя",
+    createServantAccount: "Создать аккаунт",
   },
 };

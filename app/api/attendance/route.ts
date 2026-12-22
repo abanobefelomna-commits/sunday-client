@@ -36,7 +36,7 @@ async function GETHandler(req: Request) {
     const dateTo = searchParams.get('dateTo') || null;
     const status = oneOf(searchParams.get('status'), ATTENDANCE_STATUSES);
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
-    const limit = Math.max(1, Math.min(200, parseInt(searchParams.get('limit') || '50', 10)));
+    const limit = Math.max(1, Math.min(500, parseInt(searchParams.get('limit') || '50', 10)));
     const offset = (page - 1) * limit;
 
     if (classId && !canReadClass(access, classId)) return forbidden();
@@ -49,6 +49,7 @@ async function GETHandler(req: Request) {
       status: string;
       notes: string | null;
       recordedBy: string | null;
+      recordedByName: string | null;
       updatedBy: string | null;
       sessionId: string | null;
       childName: string | null;
@@ -58,12 +59,14 @@ async function GETHandler(req: Request) {
     }>(
       `SELECT
          a."id", a."childId", a."classId", a."date"::text AS "date",
-         a."status"::text AS "status", a."notes", a."recordedBy", a."updatedBy",
+         a."status"::text AS "status", a."notes", a."recordedBy",
+         u."name" AS "recordedByName", a."updatedBy",
          a."sessionId", a."createdAt", a."updatedAt",
          c."name" AS "childName", cls."name" AS "className"
        FROM "attendance" a
        JOIN "children" c ON c."id" = a."childId"
        LEFT JOIN "classes" cls ON cls."id" = a."classId"
+       LEFT JOIN "users" u ON u."id" = a."recordedBy"
        WHERE c."deletedAt" IS NULL
          AND ($1::uuid IS NULL OR a."classId" = $1)
          AND ($2::uuid IS NULL OR a."childId" = $2)
@@ -103,6 +106,7 @@ async function GETHandler(req: Request) {
       status: r.status,
       notes: r.notes,
       recordedBy: r.recordedBy,
+      recordedByName: r.recordedByName ?? null,
       updatedBy: r.updatedBy,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,

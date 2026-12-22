@@ -286,6 +286,8 @@ export interface AttendanceRecord {
   date: string;
   status: 'present' | 'absent' | 'late' | 'excused';
   notes?: string | null;
+  recordedBy?: string | null;
+  recordedByName?: string | null;
   child?: {
     id: string;
     name: string;
@@ -1386,10 +1388,13 @@ export async function getAttendance(
   classId?: string,
   date?: string,
   signal?: AbortSignal,
+  options?: { limit?: number; page?: number },
 ): Promise<AttendanceRecord[]> {
   const params = new URLSearchParams();
   if (classId) params.append('classId', classId);
   if (date) params.append('date', date);
+  if (options?.limit) params.append('limit', String(options.limit));
+  if (options?.page) params.append('page', String(options.page));
 
   const res = await request<AttendanceRecord[] | { data: AttendanceRecord[] }>(
     `/api/attendance?${params.toString()}`,

@@ -106,6 +106,7 @@ export default function AttendancePage() {
   const [selectedClassId, setSelectedClassId] = useState<string>("all");
   const [children, setChildren] = useState<ChildItem[]>([]);
   const [attendanceMap, setAttendanceMap] = useState<Record<string, Status>>({});
+  const [recordedByMap, setRecordedByMap] = useState<Record<string, string>>({});
   const [pendingMap, setPendingMap] = useState<Record<string, QueueBadgeInfo>>({});
   const [sessions, setSessions] = useState<AttendanceSession[]>([]);
   const [loading, setLoading] = useState(true);
@@ -290,19 +291,46 @@ export default function AttendancePage() {
     if (isOnline) {
       try {
         const classFilter = selectedClassId !== "all" ? selectedClassId : undefined;
-        const [resClasses, resChildren, resAttendance, resSessions] = await Promise.all([
+        const [resClasses, firstChildren, firstAttendance, resSessions] = await Promise.all([
           getClasses(),
-          getChildren({ classId: classFilter, limit: 100 }),
-          getAttendance(classFilter, selectedDate),
+          getChildren({ classId: classFilter, page: 1, limit: 100 }),
+          getAttendance(classFilter, selectedDate, undefined, { page: 1, limit: 500 }),
           getAttendanceSessions({ classId: classFilter, limit: 6 }),
         ]);
 
+        const allChildren = [...firstChildren.data];
+        if (firstChildren.total > allChildren.length) {
+          const totalChildPages = Math.ceil(firstChildren.total / 100);
+          const extraPages = await Promise.all(
+            Array.from({ length: totalChildPages - 1 }, (_, i) =>
+              getChildren({ classId: classFilter, page: i + 2, limit: 100 }),
+            ),
+          );
+          for (const pageRes of extraPages) allChildren.push(...pageRes.data);
+        }
+
+        const allAttendance: AttendanceRecord[] = [...(firstAttendance as AttendanceRecord[])];
+        if (allAttendance.length === 500) {
+          let attPage = 2;
+          while (attPage <= 10) {
+            const nextBatch = await getAttendance(classFilter, selectedDate, undefined, {
+              page: attPage,
+              limit: 500,
+            });
+            allAttendance.push(...nextBatch);
+            if (nextBatch.length < 500) break;
+            attPage += 1;
+          }
+        }
+
         setClasses(resClasses);
-        setChildren(resChildren.data);
+        setChildren(allChildren);
 
         const map: Record<string, Status> = {};
-        (resAttendance as AttendanceRecord[]).forEach((record) => {
+        const byMap: Record<string, string> = {};
+        allAttendance.forEach((record) => {
           map[record.childId] = record.status;
+          if (record.recordedByName) byMap[record.childId] = record.recordedByName;
         });
 
         // Preserve any pending local offline marks not yet synced so an
@@ -313,11 +341,16 @@ export default function AttendancePage() {
         for (const op of unsyncedOps) {
           if (op.date !== selectedDate) continue;
           if (classFilter && op.classId !== classFilter) continue;
-          if (op.action === "clear" || !op.status) delete map[op.childId];
-          else map[op.childId] = op.status;
+          if (op.action === "clear" || !op.status) {
+            delete map[op.childId];
+            delete byMap[op.childId];
+          } else {
+            map[op.childId] = op.status;
+          }
         }
 
         setAttendanceMap(map);
+        setRecordedByMap(byMap);
         setSessions(resSessions.data);
         setError(null);
         setCacheFallback({ used: false, updatedAt: null });
@@ -337,7 +370,7 @@ export default function AttendancePage() {
             ),
             cacheChildren(
               userId,
-              resChildren.data.map((child) => ({
+              allChildren.map((child) => ({
                 id: child.id,
                 name: child.name,
                 classId: child.classId ?? null,
@@ -349,7 +382,7 @@ export default function AttendancePage() {
             ),
             cacheAttendance(
               userId,
-              (resAttendance as AttendanceRecord[]).map((rec) => ({
+              allAttendance.map((rec) => ({
                 classId: rec.classId,
                 date: rec.date,
                 childId: rec.childId,
@@ -485,11 +518,17 @@ export default function AttendancePage() {
       delete copy[child.id];
       return copy;
     });
+    setRecordedByMap((current) => {
+      const copy = { ...current };
+      delete copy[child.id];
+      return copy;
+    });
 
     if (isOnline) {
       try {
         setSyncing(true);
         await clearAttendance({ classId, childId: child.id, date: selectedDate });
+        showToast(locale === "ar" ? "تم إلغاء تسجيل الحضور" : "Attendance cleared");
 
         if (userId) {
           const tenantId = await resolveTenant();
@@ -1094,6 +1133,9 @@ export default function AttendancePage() {
                         <small>
                           {child.class?.name || t("common.noClass")}
                           {child.assignedServant?.name ? ` · ${child.assignedServant.name}` : ""}
+                          {status && recordedByMap[child.id]
+                            ? ` · ${locale === "ar" ? "سُجل بواسطة" : "By"} ${recordedByMap[child.id]}`
+                            : ""}
                         </small>
                       </span>
 
@@ -1141,6 +1183,9 @@ export default function AttendancePage() {
                           disabled={syncing}
                           aria-pressed={status === item.value}
                         >
+                          {status === item.value && (
+                            <Check className="h-3.5 w-3.5 inline me-1" aria-hidden="true" />
+                          )}
                           {t(item.labelKey as Parameters<typeof t>[0])}
                         </button>
                       ))}
