@@ -940,6 +940,49 @@
   width: 100%;
 }
 
+/* Shared floating-label controls on the sign-in screen. */
+.auth-screens .auth-loginFloatingField {
+  margin-top: 0;
+  gap: 6px;
+}
+
+.auth-screens .auth-loginFloatingField .floating-input {
+  height: 56px;
+  border: 1px solid var(--auth-border);
+  border-radius: 12px;
+  background: var(--auth-surface);
+  color: var(--auth-ink);
+  font-family: inherit;
+  font-size: 15px;
+}
+
+.auth-screens .auth-loginFloatingField .floating-input:hover:not(:disabled) {
+  border-color: #9aaac9;
+}
+
+.auth-screens .auth-loginFloatingField .floating-input:focus {
+  border-color: var(--auth-primary);
+  box-shadow: 0 0 0 3px var(--auth-primary-tint);
+}
+
+.auth-screens .auth-loginFloatingField .floating-label,
+.auth-screens .auth-loginFloatingField .floating-start-icon {
+  color: var(--auth-outline);
+}
+
+.auth-screens .auth-loginFloatingField.is-focused .floating-label,
+.auth-screens .auth-loginFloatingField.is-focused .floating-start-icon {
+  color: var(--auth-primary);
+}
+
+.auth-screens .auth-loginFloatingField .floating-pass-toggle {
+  color: var(--auth-muted);
+}
+
+.auth-passwordActions {
+  justify-content: flex-end;
+}
+
 .auth-inputIcon {
   position: absolute;
   inset-inline-start: 16px;
@@ -1178,7 +1221,10 @@
   min-height: 48px;
   padding: 8px 24px;
   border: 0;
-  border-radius: 6px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 12px;
   background: var(--auth-primary);
   color: #ffffff;
   font-family: inherit;
@@ -1188,16 +1234,33 @@
   letter-spacing: 0.1px;
   cursor: pointer;
   box-shadow: 0 8px 18px -10px rgba(37, 99, 235, 0.65);
-  transition: background-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+  transition: background-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.auth-submit::after {
+  content: "";
+  position: absolute;
+  inset: -80% auto -80% -45%;
+  z-index: -1;
+  width: 30%;
+  transform: rotate(22deg) translateX(-180%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.3), transparent);
+  transition: transform 550ms ease;
 }
 
 .auth-submit:hover:not(:disabled) {
   background: var(--auth-primary-hover);
-  box-shadow: 0 10px 22px -10px rgba(37, 99, 235, 0.72);
+  box-shadow: 0 12px 28px -10px rgba(37, 99, 235, 0.78), 0 0 0 4px rgba(37, 99, 235, 0.08);
+}
+
+.auth-submit:hover:not(:disabled)::after,
+.auth-submit:focus-visible::after {
+  transform: rotate(22deg) translateX(520%);
 }
 
 .auth-submit:active:not(:disabled) {
-  transform: translateY(1px);
+  transform: translateY(1px) scale(0.985);
+  box-shadow: 0 4px 12px -6px rgba(37, 99, 235, 0.78);
 }
 
 .auth-submit:focus-visible {

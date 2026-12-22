@@ -14,8 +14,6 @@ import { useI18n } from "../lib/app-i18n";
 import {
   ArrowLeft,
   ArrowRight,
-  Eye,
-  EyeOff,
   Languages,
   Lock,
   LogIn,
@@ -29,6 +27,7 @@ import {
 } from "../components/auth/ChurchContextBar";
 import { withChurchParam } from "../lib/church-context";
 import { brandFor } from "../lib/branding";
+import { FloatingLabelInput } from "../components/ui/FloatingInput";
 
 function nextDestination(value: string | null): string {
   const safe = safeNextPath(value, null);
@@ -57,7 +56,6 @@ function CrossMark({ className }: { className?: string }) {
 function LoginForm() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -257,36 +255,25 @@ function LoginForm() {
 
             <form onSubmit={handleSubmit} className="auth-form">
               {/* Identifier / Email */}
-              <div className="auth-field">
-                <label htmlFor="identifier" className="auth-label">
-                  {copy.identifierLabel}
-                </label>
-                <div className="auth-inputWrap">
-                  <span className="auth-inputIcon" aria-hidden="true">
-                    <Mail />
-                  </span>
-                  <input
-                    id="identifier"
-                    name="identifier"
-                    type="text"
-                    required
-                    autoComplete="username"
-                    dir="ltr"
-                    value={identifier}
-                    onChange={(e) => setIdentifier(e.target.value)}
-                    disabled={loading}
-                    placeholder={copy.identifierPlaceholder}
-                    className="auth-input has-icon"
-                  />
-                </div>
-              </div>
+              <FloatingLabelInput
+                id="identifier"
+                name="identifier"
+                label={copy.identifierLabel}
+                type="text"
+                required
+                autoComplete="username"
+                dir="ltr"
+                value={identifier}
+                onChange={(e) => setIdentifier(e.target.value)}
+                disabled={loading}
+                placeholder={copy.identifierPlaceholder}
+                startIcon={<Mail className="h-4 w-4" />}
+                containerClassName="auth-loginFloatingField"
+              />
 
               {/* Password */}
-              <div className="auth-field">
-                <div className="auth-labelRow">
-                  <label htmlFor="password" className="auth-label">
-                    {copy.passwordLabel}
-                  </label>
+              <div className="auth-field auth-loginPasswordField">
+                <div className="auth-labelRow auth-passwordActions">
                   <Link
                     href={withChurchParam("/forgot-password", church.slug)}
                     className="auth-inlineLink"
@@ -294,36 +281,21 @@ function LoginForm() {
                     {copy.forgotLink}
                   </Link>
                 </div>
-                <div className="auth-inputWrap">
-                  <span className="auth-inputIcon" aria-hidden="true">
-                    <Lock />
-                  </span>
-                  <input
-                    id="password"
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    required
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    disabled={loading}
-                    placeholder={copy.passwordPlaceholder}
-                    className="auth-input has-icon has-toggle"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    disabled={loading}
-                    aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
-                    className="auth-toggleBtn"
-                  >
-                    {showPassword ? (
-                      <EyeOff aria-hidden="true" />
-                    ) : (
-                      <Eye aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
+                <FloatingLabelInput
+                  id="password"
+                  name="password"
+                  label={copy.passwordLabel}
+                  type="password"
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  disabled={loading}
+                  placeholder={copy.passwordPlaceholder}
+                  startIcon={<Lock className="h-4 w-4" />}
+                  showPasswordToggle
+                  containerClassName="auth-loginFloatingField"
+                />
               </div>
 
               {/* Remember me */}
