@@ -228,6 +228,11 @@ function PublicFooter({ messages }: { messages: LandingMessages }) {
           <Link href="/login">{messages.login}</Link>
         </nav>
       </div>
+      <div className={"ps-footerCredit"}>
+        <Church size={14} aria-hidden="true" />
+        <span>{messages.developerLabel}:</span>
+        <strong>{messages.developerName}</strong>
+      </div>
       <div className={"ps-footerBottom"}>
         <span>{messages.name}</span>
         <a className={"ps-footerPhone"} href={`tel:+${supportPhoneNumber(messages.contactPhone)}`} dir="ltr">{messages.contactPhone}</a>
@@ -390,6 +395,9 @@ export default function PublicLanding() {
                 <Phone size={15} aria-hidden="true" />{messages.contactPhone}
               </a>
               <small>{messages.contactStatus}</small>
+              <p className={"ps-contactCredit"}>
+                <span>{messages.developerLabel}:</span> <strong>{messages.developerName}</strong>
+              </p>
             </div>
             <div className={"ps-contactActions"}>
               <a

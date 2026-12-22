@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>إنشاء حساب — مدارس الأحد (الجوال)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" src="../../tailwind.config.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@600;700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; } [hidden] { display: none !important; }</style>
+</head>
+<body class="bg-light-background text-light-on-background font-body antialiased overflow-x-hidden">
+  <main class="min-h-screen w-full flex flex-col justify-between px-md py-lg max-w-md mx-auto gap-lg">
+
+    <!-- Compact Mobile Church Header -->
+    <header class="flex items-center justify-between gap-md pt-sm">
+      <div class="flex items-center gap-sm">
+        <div class="w-11 h-11 rounded-lg bg-gradient-to-br from-light-primary-container to-brand-plum flex items-center justify-center shrink-0 shadow-[0_4px_12px_-2px_rgba(37,99,235,0.28)]">
+          <svg class="w-5 h-5 text-light-on-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 3v18M7 9h10" />
+          </svg>
+        </div>
+        <div class="flex flex-col">
+          <span data-design-text-token="title-lg" class="font-headline text-title-lg text-light-on-surface">مدارس الأحد</span>
+          <span data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface-variant">كنيسة السيدة العذراء مريم</span>
+        </div>
+      </div>
+      <span data-design-text-token="label-md" class="px-sm py-xs rounded-full bg-light-primary-tint text-light-on-primary-tint font-body text-label-md">حساب جديد</span>
+    </header>
+
+    <!-- Main Auth Card -->
+    <article
+      data-component-id="card-elevated"
+      data-component-type="card"
+      data-component-variant="elevated"
+      class="bg-light-surface border border-light-outline-variant rounded-xl p-lg shadow-[0_8px_24px_-4px_rgba(25,27,35,0.06)] flex flex-col gap-lg"
+    >
+      <div class="flex flex-col gap-xs">
+        <h1 data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">
+          إنشاء حساب جديد
+        </h1>
+        <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">
+          أنشئ حسابك للانضمام إلى بوابة مدارس الأحد في كنيستك.
+        </p>
+      </div>
+
+      <form class="flex flex-col gap-md" onsubmit="return false;">
+        <!-- Full Name -->
+        <label data-component-id="input-field-text" data-component-type="input-field" data-component-variant="text" class="flex flex-col gap-xs w-full">
+          <span data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface">الاسم الكامل</span>
+          <input
+            type="text"
+            placeholder="مثال: مينا فيلوباتير"
+            autocomplete="name"
+            class="w-full min-h-[48px] px-md py-sm rounded-md bg-light-surface border border-light-outline-variant text-light-on-surface placeholder:text-light-outline font-body text-body-lg focus:border-light-primary-container focus:ring-2 focus:ring-light-primary-tint focus:outline-none transition-colors duration-state-change ease-state-change"
+          >
+        </label>
+
+        <!-- Email Field -->
+        <label data-component-id="input-field-icon" data-component-type="input-field" data-component-variant="with-icon" class="flex flex-col gap-xs w-full">
+          <span data-design-text-token="label-lg" class="font-body text-label-lg text-light-on-surface">البريد الإلكتروني</span>
+          <div class="relative flex items-center">
+            <span aria-hidden="true" class="material-symbols-outlined text-[20px] text-light-outline absolute right-md pointer-events-none">mail</span>
+            <input
+              type="email"
+              placeholder="servant@church.org"
+              inputmode="email"
+              autocomplete="email"
+              class="w-full min-h-[48px] pr-2xl pl-md py-sm rounded-md bg-light-surface border border-light-outline-variant text-light-on-surface placeholder:text-light-outline font-body text-body-lg focus:border-light-primary-container focus:ring-2 focus:ring-light-primary-tint focus:outline-none transition-colors duration-state-change ease-state-change"
+            >
+          </div>
+        </label>
+
+        <!-- Password Field -->
+        <div data-component-id="input-field-password" data-component-type="input-field" data-component-variant="password" class="flex flex-col gap-xs w-full">
+          <label for="signup-mobile-password" class="font-body text-label-lg text-light-on-surface">
+            <span data-design-text-token="label-lg">كلمة المرور</span>
+          </label>
+          <div class="relative flex items-center">
+            <span aria-hidden="true" class="material-symbols-outlined text-[20px] text-light-outline absolute right-md pointer-events-none">lock</span>
+            <input
+              id="signup-mobile-password"
+              type="password"
+              placeholder="٨ أحرف على الأقل"
+              autocomplete="new-password"
+              class="w-full min-h-[48px] pr-2xl pl-2xl py-sm rounded-md bg-light-surface border border-light-outline-variant text-light-on-surface placeholder:text-light-outline font-body text-body-lg focus:border-light-primary-container focus:ring-2 focus:ring-light-primary-tint focus:outline-none transition-colors duration-state-change ease-state-change"
+            >
+            <button
+              type="button"
+              aria-label="إظهار كلمة المرور"
+              onclick="const i=document.getElementById('signup-mobile-password');const ic=this.querySelector('span');if(i.type==='password'){i.type='text';ic.textContent='visibility_off';}else{i.type='password';ic.textContent='visibility';}"
+              class="absolute left-xs inline-flex items-center justify-center w-11 h-11 rounded-full text-light-outline hover:text-light-on-surface hover:bg-light-surface-container-low transition-colors duration-state-change"
+            >
+              <span class="material-symbols-outlined text-[20px]" aria-hidden="true">visibility</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Primary Action -->
+        <button
+          data-component-id="button-with-icon"
+          data-component-type="button"
+          data-component-variant="with-icon"
+          type="submit"
+          class="w-full mt-sm inline-flex items-center justify-center gap-sm min-h-[48px] px-lg py-sm rounded-md bg-light-primary-container text-light-on-primary-container font-body text-label-lg hover:bg-light-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 transition-colors duration-state-change ease-state-change"
+        >
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">how_to_reg</span>
+          <span data-design-text-token="label-lg">سجل الآن</span>
+        </button>
+      </form>
+    </article>
+
+    <!-- Bottom Navigation Link -->
+    <footer class="flex flex-col items-center gap-xs pb-sm">
+      <div class="flex items-center justify-center gap-xs flex-wrap">
+        <span data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant">لديك حساب بالفعل؟</span>
+        <a
+          href="../auth-login-mobile/LoginMobile.html"
+          class="min-h-[44px] inline-flex items-center px-xs font-body text-label-lg text-light-primary hover:underline"
+        >
+          <span data-design-text-token="label-lg">تسجيل الدخول</span>
+        </a>
+      </div>
+      <span data-design-text-token="label-md" class="font-body text-label-md text-light-on-surface-variant">Sunday for Coptic Orthodox Churches</span>
+    </footer>
+
+  </main>
+</body>
+</html>

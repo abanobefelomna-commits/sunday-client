@@ -7,9 +7,12 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Eye,
+  EyeOff,
   KeyRound,
   Languages,
   Lock,
+  LogIn,
   Mail,
   RefreshCw,
   ShieldCheck,
@@ -47,6 +50,8 @@ function ResetPasswordForm() {
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [emailDeliveryAvailable, setEmailDeliveryAvailable] = useState(false);
@@ -167,115 +172,100 @@ function ResetPasswordForm() {
       ? "تُنهى جميع الجلسات السابقة تلقائياً عند تغيير كلمة المرور"
       : "All previous sessions are revoked automatically on password change",
     switchLangLabel: isAr ? "EN" : "عربي",
+    passwordHint: isAr
+      ? "١٠ أحرف على الأقل، حرف ورقم"
+      : "At least 10 characters, a letter and a number",
   };
 
   return (
-    <main className="min-h-screen bg-[#F7F9FC] text-[#191B23] antialiased flex flex-col justify-between lg:justify-center items-center px-4 py-6 lg:px-8 lg:py-8 overflow-x-hidden">
-      {/* Compact Mobile Header (< lg) */}
-      <header className="w-full max-w-md mx-auto flex lg:hidden items-center justify-between gap-3 pt-1 pb-4">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-11 h-11 rounded-[12px] bg-gradient-to-br from-[#2563EB] to-[#7C5C78] flex items-center justify-center shrink-0 shadow-[0_4px_12px_-2px_rgba(37,99,235,0.28)]">
-            <CrossMark className="w-5 h-5 text-white" />
+    <main className="auth-screens">
+      {/* Compact mobile church header (< lg) */}
+      <header className="auth-mobileHeader">
+        <div className="auth-mobileBrand">
+          <div className="auth-mobileLogo">
+            <CrossMark />
           </div>
-          <div className="flex flex-col min-w-0">
-            <span className="font-bold text-[18px] leading-[26px] text-[#191B23] truncate">
-              {copy.brandTitle}
-            </span>
-            <span className="text-[12px] leading-[18px] font-medium text-[#434655] truncate" dir="auto">
+          <div className="auth-mobileBrandText">
+            <span className="auth-mobileBrandTitle">{copy.brandTitle}</span>
+            <span className="auth-mobileChurch" dir="auto">
               {churchSubtitle}
             </span>
           </div>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="auth-mobileHeaderActions">
           <button
             type="button"
             onClick={() => setLocale(isAr ? "en" : "ar")}
             aria-label={isAr ? "Switch to English" : "التبديل إلى العربية"}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white border border-[#D6DAE6] text-[#434655] hover:text-[#191B23] hover:bg-[#F3F3FE] transition-colors"
+            className="auth-iconBtn"
           >
-            <Languages className="h-4 w-4" aria-hidden="true" />
+            <Languages aria-hidden="true" />
           </button>
-          <span className="px-2.5 py-1 rounded-full bg-[#EEF0FF] text-[#004AC6] text-[12px] leading-[18px] font-medium">
-            {copy.badge}
-          </span>
+          <span className="auth-badge">{copy.badge}</span>
         </div>
       </header>
 
-      {/* Main Split Grid */}
-      <div className="w-full max-w-md lg:max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        {/* Desktop Pastoral Brand Panel */}
-        <section className="hidden lg:flex lg:col-span-5 rounded-[20px] bg-gradient-to-br from-[#004AC6] via-[#3B5BDB] to-[#7C5C78] text-white p-8 flex-col justify-between gap-8 shadow-[0_8px_24px_-4px_rgba(25,27,35,0.08)]">
-          <div className="flex flex-col gap-6">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 rounded-[16px] bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
-                <CrossMark className="w-6 h-6 text-white" />
+      {/* Split grid: desktop brand panel + elevated reset card */}
+      <div className="auth-grid">
+        <section className="auth-brandPanel">
+          <div className="auth-brandTop">
+            <div className="auth-brandIdentity">
+              <div className="auth-brandLogo">
+                <CrossMark />
               </div>
-              <div className="flex flex-col min-w-0">
-                <span className="text-[18px] leading-[26px] font-bold text-white">
-                  {copy.brandTitle}
-                </span>
-                <span className="text-[12px] leading-[18px] font-medium text-[#EEF0FF] truncate">
-                  {brand.englishName}
-                </span>
+              <div className="auth-brandIdentityText">
+                <span className="auth-brandTitle">{copy.brandTitle}</span>
+                <span className="auth-brandSub">{brand.englishName}</span>
               </div>
             </div>
 
-            <div className="inline-flex items-center gap-2 self-start px-4 py-1.5 rounded-full bg-[#004AC6] border border-white/25">
-              <span className="w-2 h-2 rounded-full bg-[#ECFDF5]" aria-hidden="true" />
-              <span className="text-[12px] leading-[18px] font-medium text-white" dir="auto">
+            <div className="auth-churchPill">
+              <span className="auth-churchPillDot" aria-hidden="true" />
+              <span className="auth-churchPillText" dir="auto">
                 {churchSubtitle}
               </span>
             </div>
           </div>
 
-          <div className="flex flex-col gap-4">
-            <h1 className="text-[28px] leading-[36px] font-bold text-white text-balance">
-              {copy.heroTitle}
-            </h1>
-            <p className="text-[14px] leading-[22px] text-[#EEF0FF] text-pretty">
-              {copy.heroBody}
-            </p>
+          <div className="auth-brandHero">
+            <h1 className="auth-brandHeroTitle">{copy.heroTitle}</h1>
+            <p className="auth-brandHeroText">{copy.heroBody}</p>
           </div>
 
-          <div className="pt-4 border-t border-white/20 flex items-center gap-2.5">
-            <ShieldCheck className="h-5 w-5 text-white shrink-0" aria-hidden="true" />
-            <span className="text-[14px] leading-[22px] text-[#EEF0FF]">{copy.heroNote}</span>
+          <div className="auth-brandNote">
+            <ShieldCheck aria-hidden="true" />
+            <span>{copy.heroNote}</span>
           </div>
         </section>
 
-        {/* Reset Password Card */}
-        <article className="lg:col-span-7 bg-white border border-[#D6DAE6] rounded-[20px] p-6 lg:p-8 shadow-[0_8px_24px_-4px_rgba(25,27,35,0.06)] flex flex-col justify-between gap-6">
-          <div className="flex flex-col gap-5">
-            <div className="hidden lg:flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EEF0FF] text-[#004AC6] text-[12px] leading-[18px] font-medium">
-                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+        <article className="auth-formCard">
+          <div className="auth-cardTop">
+            {/* Desktop utility row */}
+            <div className="auth-utilityRow">
+              <span className="auth-headerBadge">
+                <KeyRound aria-hidden="true" />
                 <span>{copy.badge}</span>
               </span>
-              <div className="flex items-center gap-2">
-                <Link
-                  href="/"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F3FE] border border-[#D6DAE6] px-3 py-1.5 text-[12px] font-semibold text-[#434655] hover:text-[#191B23] hover:bg-[#EDEDF9] transition-colors"
-                >
-                  <BackIcon className="h-3.5 w-3.5" aria-hidden="true" />
+              <div className="auth-utilityGroup">
+                <Link href="/" className="auth-utilityLink">
+                  <BackIcon aria-hidden="true" />
                   <span>{t("common.backHome")}</span>
                 </Link>
                 <button
                   type="button"
                   onClick={() => setLocale(isAr ? "en" : "ar")}
                   aria-label={isAr ? "Switch to English" : "التبديل إلى العربية"}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#F3F3FE] border border-[#D6DAE6] px-3 py-1.5 text-[12px] font-semibold text-[#191B23] hover:bg-[#EDEDF9] transition-colors"
+                  className="auth-utilityLink"
                 >
-                  <Languages className="h-3.5 w-3.5 text-[#004AC6]" aria-hidden="true" />
+                  <Languages aria-hidden="true" />
                   <span>{copy.switchLangLabel}</span>
                 </button>
               </div>
             </div>
 
-            <header className="flex flex-col gap-1">
-              <h2 className="text-[22px] leading-[30px] lg:text-[28px] lg:leading-[36px] font-bold text-[#191B23]">
-                {t("reset.title")}
-              </h2>
-              <p className="text-[14px] leading-[22px] text-[#434655] text-pretty">
+            <header className="auth-cardHeader">
+              <h2 className="auth-heading">{t("reset.title")}</h2>
+              <p className="auth-subtitle">
                 {checkingEmailDelivery
                   ? t("common.loading")
                   : emailDeliveryAvailable
@@ -285,117 +275,156 @@ function ResetPasswordForm() {
             </header>
 
             {checkingEmailDelivery ? (
-              <div className="p-4 rounded-[12px] bg-[#F3F3FE] text-[14px] text-[#434655] text-center" role="status">
+              <div className="auth-infoBox" role="status">
                 {t("common.loading")}
               </div>
             ) : !emailDeliveryAvailable ? (
-              <div
-                className="p-4 rounded-[12px] bg-[#FEF3C7] border border-[#B45309]/30 text-[#92400E] text-[14px] font-medium text-center"
-                role="status"
-              >
+              <div className="auth-warning" role="status">
                 {t("forgot.temporarilyUnavailable")}
               </div>
             ) : success ? (
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center gap-2.5 p-4 rounded-[12px] bg-[#ECFDF5] border border-[#047857]/30 text-[#065F46] text-[14px] font-semibold">
-                  <CheckCircle2 className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <div className="auth-statePanel">
+                <div className="auth-successBox" role="status">
+                  <CheckCircle2 aria-hidden="true" />
                   <span>{t("reset.success")}</span>
                 </div>
                 <Link
                   href={withChurchParam("/login", church.slug)}
-                  className="w-full inline-flex items-center justify-center gap-2 min-h-[48px] px-6 py-2.5 rounded-[12px] bg-[#2563EB] text-white text-[14px] leading-[20px] font-semibold hover:bg-[#004AC6] transition-colors duration-150"
+                  className="auth-submitLink"
                 >
-                  {t("login.submit")}
+                  <LogIn aria-hidden="true" />
+                  <span>{t("login.submit")}</span>
                 </Link>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="flex flex-col gap-4 text-start">
-                <label htmlFor="email" className="flex flex-col gap-1.5 w-full">
-                  <span className="text-[14px] leading-[20px] font-semibold text-[#191B23]">
+              <form onSubmit={handleSubmit} className="auth-form">
+                <div className="auth-field">
+                  <label htmlFor="email" className="auth-label">
                     {t("register.email")}
-                  </span>
-                  <div className="relative flex items-center">
-                    <Mail className="pointer-events-none absolute start-4 h-5 w-5 text-[#737686]" aria-hidden="true" />
+                  </label>
+                  <div className="auth-inputWrap">
+                    <span className="auth-inputIcon" aria-hidden="true">
+                      <Mail />
+                    </span>
                     <input
                       id="email"
+                      name="email"
                       type="email"
                       required
                       autoComplete="email"
                       dir="ltr"
+                      placeholder={t("auth.emailPlaceholder")}
                       value={email}
                       onChange={(event) => setEmail(event.target.value)}
                       disabled={loading}
-                      className="w-full min-h-[48px] ps-12 pe-4 py-2 rounded-[12px] bg-white border border-[#D6DAE6] text-[#191B23] text-[15px] focus:border-[#2563EB] focus:ring-2 focus:ring-[#EEF0FF] focus:outline-none transition-colors duration-150"
+                      className="auth-input has-icon"
                     />
                   </div>
-                </label>
+                </div>
 
-                <label htmlFor="code" className="flex flex-col gap-1.5 w-full">
-                  <span className="text-[14px] leading-[20px] font-semibold text-[#191B23]">
+                <div className="auth-field">
+                  <label htmlFor="code" className="auth-label">
                     {t("reset.codeLabel")}
-                  </span>
+                  </label>
                   <input
                     id="code"
+                    name="code"
                     type="text"
                     inputMode="numeric"
+                    autoComplete="one-time-code"
                     maxLength={6}
                     required
                     dir="ltr"
                     placeholder="000000"
-                    className="w-full min-h-[52px] px-4 py-2 rounded-[12px] bg-white border border-[#D6DAE6] text-[#191B23] text-center text-2xl tracking-[0.4em] font-mono font-bold focus:border-[#2563EB] focus:ring-2 focus:ring-[#EEF0FF] focus:outline-none transition-colors duration-150"
                     value={code}
                     onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
                     disabled={loading}
+                    className="auth-codeInput auth-codeInput--otp"
                   />
-                </label>
+                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <label htmlFor="password" className="flex flex-col gap-1.5 w-full">
-                    <span className="text-[14px] leading-[20px] font-semibold text-[#191B23]">
-                      {t("reset.newPasswordLabel")}
-                    </span>
-                    <div className="relative flex items-center">
-                      <Lock className="pointer-events-none absolute start-4 h-5 w-5 text-[#737686]" aria-hidden="true" />
+                <div className="auth-fieldGrid">
+                  <div className="auth-field">
+                    <label htmlFor="password" className="auth-label">
+                      {t("reset.newPassword")}
+                    </label>
+                    <div className="auth-inputWrap">
+                      <span className="auth-inputIcon" aria-hidden="true">
+                        <Lock />
+                      </span>
                       <input
                         id="password"
-                        type="password"
+                        name="password"
+                        type={showPassword ? "text" : "password"}
                         required
                         minLength={PASSWORD_MIN_LENGTH}
                         autoComplete="new-password"
+                        aria-describedby="reset-password-hint"
                         value={password}
                         onChange={(event) => setPassword(event.target.value)}
                         disabled={loading}
-                        className="w-full min-h-[48px] ps-12 pe-4 py-2 rounded-[12px] bg-white border border-[#D6DAE6] text-[#191B23] text-[15px] focus:border-[#2563EB] focus:ring-2 focus:ring-[#EEF0FF] focus:outline-none transition-colors duration-150"
+                        className="auth-input has-icon has-toggle"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        disabled={loading}
+                        aria-label={showPassword ? t("auth.hidePassword") : t("auth.showPassword")}
+                        className="auth-toggleBtn"
+                      >
+                        {showPassword ? (
+                          <EyeOff aria-hidden="true" />
+                        ) : (
+                          <Eye aria-hidden="true" />
+                        )}
+                      </button>
                     </div>
-                  </label>
-
-                  <label htmlFor="confirmPassword" className="flex flex-col gap-1.5 w-full">
-                    <span className="text-[14px] leading-[20px] font-semibold text-[#191B23]">
-                      {t("reset.confirmLabel")}
+                    <span id="reset-password-hint" className="auth-fieldHint">
+                      {copy.passwordHint}
                     </span>
-                    <div className="relative flex items-center">
-                      <Lock className="pointer-events-none absolute start-4 h-5 w-5 text-[#737686]" aria-hidden="true" />
+                  </div>
+
+                  <div className="auth-field">
+                    <label htmlFor="confirmPassword" className="auth-label">
+                      {t("reset.confirmLabel")}
+                    </label>
+                    <div className="auth-inputWrap">
+                      <span className="auth-inputIcon" aria-hidden="true">
+                        <Lock />
+                      </span>
                       <input
                         id="confirmPassword"
-                        type="password"
+                        name="confirmPassword"
+                        type={showConfirmPassword ? "text" : "password"}
                         required
                         minLength={PASSWORD_MIN_LENGTH}
                         autoComplete="new-password"
                         value={confirmPassword}
                         onChange={(event) => setConfirmPassword(event.target.value)}
                         disabled={loading}
-                        className="w-full min-h-[48px] ps-12 pe-4 py-2 rounded-[12px] bg-white border border-[#D6DAE6] text-[#191B23] text-[15px] focus:border-[#2563EB] focus:ring-2 focus:ring-[#EEF0FF] focus:outline-none transition-colors duration-150"
+                        className="auth-input has-icon has-toggle"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword((prev) => !prev)}
+                        disabled={loading}
+                        aria-label={
+                          showConfirmPassword ? t("auth.hidePassword") : t("auth.showPassword")
+                        }
+                        className="auth-toggleBtn"
+                      >
+                        {showConfirmPassword ? (
+                          <EyeOff aria-hidden="true" />
+                        ) : (
+                          <Eye aria-hidden="true" />
+                        )}
+                      </button>
                     </div>
-                  </label>
+                  </div>
                 </div>
 
                 {error && (
-                  <div
-                    className="rounded-[12px] bg-[#FFDAD6] border border-[#BA1A1A]/30 px-4 py-3 text-[13px] font-semibold text-[#93000A] text-center"
-                    role="alert"
-                  >
+                  <div className="auth-alert" role="alert">
                     {error}
                   </div>
                 )}
@@ -403,66 +432,103 @@ function ResetPasswordForm() {
                 <button
                   type="submit"
                   disabled={loading || code.length !== 6}
-                  className="w-full inline-flex items-center justify-center gap-2 min-h-[48px] px-6 py-2.5 rounded-[12px] bg-[#2563EB] text-white text-[14px] leading-[20px] font-semibold hover:bg-[#004AC6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#004AC6] focus-visible:ring-offset-2 transition-colors duration-150 disabled:opacity-60"
+                  className="auth-submit"
                 >
-                  {loading ? t("reset.changing") : t("reset.saveNew")}
+                  {loading ? (
+                    <>
+                      <svg
+                        className="auth-spinner"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        aria-hidden="true"
+                      >
+                        <circle
+                          className="opacity-25"
+                          cx="12"
+                          cy="12"
+                          r="10"
+                          stroke="currentColor"
+                          strokeWidth="4"
+                        />
+                        <path
+                          className="opacity-75"
+                          fill="currentColor"
+                          d="M4 12a8 8 0 018-8v8H4z"
+                        />
+                      </svg>
+                      <span>{t("reset.changing")}</span>
+                    </>
+                  ) : (
+                    <>
+                      <KeyRound aria-hidden="true" />
+                      <span>{t("reset.saveNew")}</span>
+                    </>
+                  )}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleResend}
-                  disabled={timer > 0 || resending || !email.trim()}
-                  className="inline-flex items-center justify-center gap-1.5 text-[14px] font-semibold text-[#004AC6] hover:underline disabled:opacity-50 disabled:no-underline"
-                >
-                  <RefreshCw className={`h-4 w-4 ${resending ? "animate-spin" : ""}`} aria-hidden="true" />
-                  <span>
-                    {resending
-                      ? t("reset.resending")
-                      : timer > 0
-                        ? t("reset.resendIn", { seconds: timer })
-                        : t("reset.resend")}
-                  </span>
-                </button>
+                <div className="auth-resendRow">
+                  <button
+                    type="button"
+                    onClick={handleResend}
+                    disabled={timer > 0 || resending || !email.trim()}
+                    className="auth-resendBtn"
+                  >
+                    <RefreshCw
+                      className={resending ? "auth-spinIcon" : undefined}
+                      aria-hidden="true"
+                    />
+                    <span>
+                      {resending
+                        ? t("reset.resending")
+                        : timer > 0
+                          ? t("reset.resendIn", { seconds: timer })
+                          : t("reset.resend")}
+                    </span>
+                  </button>
+                </div>
               </form>
             )}
           </div>
 
-          <footer className="hidden lg:flex pt-4 border-t border-[#D6DAE6] items-center justify-between gap-4 flex-wrap">
+          {/* Desktop footer */}
+          <footer className="auth-cardFooter">
             <Link
               href={withChurchParam("/login", church.slug)}
-              className="inline-flex items-center gap-1.5 text-[14px] leading-[20px] font-semibold text-[#004AC6] hover:underline"
+              className="auth-backLink"
             >
-              <BackIcon className="h-4 w-4" aria-hidden="true" />
+              <BackIcon aria-hidden="true" />
               <span>{t("auth.backToLogin")}</span>
             </Link>
           </footer>
         </article>
       </div>
 
-      {/* Mobile Footer */}
-      <footer className="w-full max-w-md mx-auto flex lg:hidden flex-col items-center gap-1 pt-4 pb-2">
+      {/* Compact mobile footer (< lg) */}
+      <footer className="auth-mobileFooter">
         <Link
           href={withChurchParam("/login", church.slug)}
-          className="min-h-[44px] inline-flex items-center gap-1.5 px-2 text-[14px] leading-[20px] font-semibold text-[#004AC6] hover:underline"
+          className="auth-backLink auth-touchLink"
         >
-          <BackIcon className="h-4 w-4" aria-hidden="true" />
+          <BackIcon aria-hidden="true" />
           <span>{t("auth.backToLogin")}</span>
         </Link>
-        <span className="text-[12px] text-[#434655]">{brand.englishName}</span>
+        <div className="auth-footerMeta">
+          <Link href="/">{t("common.backHome")}</Link>
+          <span aria-hidden="true">·</span>
+          <span>{brand.englishName}</span>
+        </div>
       </footer>
     </main>
   );
 }
 
 export default function ResetPasswordPage() {
-  const { t } = useI18n();
-
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#F7F9FC] flex items-center justify-center p-4 lg:p-8 text-[#434655]">
-          {t("common.loading")}
-        </div>
+        <main className="auth-screens">
+          <div className="auth-loadingCard" aria-busy="true" />
+        </main>
       }
     >
       <ResetPasswordForm />

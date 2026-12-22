@@ -35,6 +35,9 @@ export function PublicFlowShell({ children }: { children: React.ReactNode }) {
       <main id="flow-main" className={"pf-flowMain"}>{children}</main>
       <footer className={"pf-flowFooter"}>
         <span>{messages.name}</span>
+        <span className={"pf-flowCredit"}>
+          {messages.developerLabel}: <strong>{messages.developerName}</strong>
+        </span>
         <span><Link href="/privacy">{messages.privacy}</Link><Link href="/terms">{messages.terms}</Link></span>
       </footer>
     </div>

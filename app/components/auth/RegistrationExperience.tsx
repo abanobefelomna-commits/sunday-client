@@ -580,9 +580,57 @@ export function RegistrationExperience({
     passwordPlaceholder: isAr
       ? "١٠ أحرف على الأقل، حرف ورقم"
       : "At least 10 characters, letter and number",
+    passwordInputPlaceholder: isAr ? "أدخل كلمة المرور" : "Enter your password",
     confirmPasswordPlaceholder: isAr ? "أعد كتابة كلمة المرور" : "Re-enter your password",
     passwordMismatch: t("register.passwordMismatch"),
   };
+
+  const roleSummary = (
+    <div
+      className={
+        embedded
+          ? "rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3"
+          : "auth-roleSummary"
+      }
+      data-christmas-field
+    >
+      <p className={embedded ? "text-xs font-semibold text-slate-600 dark:text-slate-300" : "auth-roleSummaryTitle"}>
+        {t("register.authorizedRole")}
+      </p>
+      <p
+        className={
+          embedded
+            ? "mt-1 flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100"
+            : "auth-roleSummaryValue"
+        }
+      >
+        <ShieldCheck
+          className={
+            embedded ? "h-4 w-4 text-indigo-600 dark:text-indigo-400" : undefined
+          }
+          aria-hidden="true"
+        />
+        {selectedRole === "class_leader"
+          ? (locale === "en" ? "Servant · leadership request pending" : "خادم · طلب قيادة بانتظار الموافقة")
+          : selectedRole === "servant"
+            ? (locale === "en" ? "Servant · class request pending" : "خادم · طلب فصل بانتظار الموافقة")
+            : roleLabel ?? t("register.roleServant")}
+      </p>
+      <p className={embedded ? "mt-1 text-[11px] text-slate-500 dark:text-slate-400" : "auth-roleSummaryNote"}>
+        {needsServiceChoice && selectedService ? (
+          <span className={embedded ? "mb-1 block font-semibold text-indigo-600 dark:text-indigo-300" : "auth-roleService"}>
+            {t("register.selectedService")}:{" "}
+            {serviceLabel(selectedService.key)}
+          </span>
+        ) : null}
+        {needsServiceChoice
+          ? t("register.pendingServiceNote")
+          : needsClass
+            ? t("register.pendingClassNote")
+            : t("register.roleFromCode")}
+      </p>
+    </div>
+  );
 
   const registrationHeaderAndForm = (
     <>
@@ -893,7 +941,12 @@ export function RegistrationExperience({
               />
               {registration ? t("register.backToCode") : t("register.changeRole")}
             </button>
-            <div data-christmas-field>
+            {!embedded ? roleSummary : null}
+            <div className={embedded ? "space-y-4" : "auth-fieldGrid"}>
+            <div
+              data-christmas-field
+              className={!embedded && !needsClass ? "auth-fieldGridFull" : undefined}
+            >
               <FloatingLabelInput
                 id="name"
                 label={t("register.name")}
@@ -910,50 +963,7 @@ export function RegistrationExperience({
               />
             </div>
 
-            <div
-              className={
-                embedded
-                  ? "rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3"
-                  : "auth-roleSummary"
-              }
-              data-christmas-field
-            >
-              <p className={embedded ? "text-xs font-semibold text-slate-600 dark:text-slate-300" : "auth-roleSummaryTitle"}>
-                {t("register.authorizedRole")}
-              </p>
-              <p
-                className={
-                  embedded
-                    ? "mt-1 flex items-center gap-1.5 text-sm font-bold text-slate-900 dark:text-slate-100"
-                    : "auth-roleSummaryValue"
-                }
-              >
-                <ShieldCheck
-                  className={
-                    embedded ? "h-4 w-4 text-indigo-600 dark:text-indigo-400" : undefined
-                  }
-                  aria-hidden="true"
-                />
-                {selectedRole === "class_leader"
-                  ? (locale === "en" ? "Servant · leadership request pending" : "خادم · طلب قيادة بانتظار الموافقة")
-                  : selectedRole === "servant"
-                    ? (locale === "en" ? "Servant · class request pending" : "خادم · طلب فصل بانتظار الموافقة")
-                    : roleLabel ?? t("register.roleServant")}
-              </p>
-              <p className={embedded ? "mt-1 text-[11px] text-slate-500 dark:text-slate-400" : "auth-roleSummaryNote"}>
-                {needsServiceChoice && selectedService ? (
-                  <span className={embedded ? "mb-1 block font-semibold text-indigo-600 dark:text-indigo-300" : "auth-roleService"}>
-                    {t("register.selectedService")}:{" "}
-                    {serviceLabel(selectedService.key)}
-                  </span>
-                ) : null}
-                {needsServiceChoice
-                  ? t("register.pendingServiceNote")
-                  : needsClass
-                    ? t("register.pendingClassNote")
-                    : t("register.roleFromCode")}
-              </p>
-            </div>
+            {embedded ? roleSummary : null}
 
             {needsClass && (
               <div className={embedded ? "fld" : "auth-field"} data-christmas-field>
@@ -996,7 +1006,13 @@ export function RegistrationExperience({
             )}
 
             {classesLoading && needsClass && classes.length > 0 ? (
-              <p className={embedded ? "flex items-center gap-2 text-xs font-semibold text-[#3C475A]" : "auth-loadingLine"}>
+              <p
+                className={
+                  embedded
+                    ? "flex items-center gap-2 text-xs font-semibold text-[#3C475A]"
+                    : "auth-loadingLine auth-fieldGridFull"
+                }
+              >
                 <Loader2
                   className={
                     embedded ? "h-3.5 w-3.5 animate-spin" : undefined
@@ -1046,14 +1062,15 @@ export function RegistrationExperience({
             <div data-christmas-field>
               <FloatingLabelInput
                 id="password"
-                label={t("register.password")}
+                label={embedded ? t("register.password") : t("login.password")}
                 type="password"
                 required
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 disabled={loading}
-                placeholder={embedded ? undefined : copy.passwordPlaceholder}
+                placeholder={embedded ? undefined : copy.passwordInputPlaceholder}
+                helperText={embedded ? undefined : copy.passwordPlaceholder}
                 showPasswordToggle={true}
                 startIcon={<Lock className="h-4 w-4" />}
                 variant={embedded ? undefined : "stacked"}
@@ -1082,6 +1099,7 @@ export function RegistrationExperience({
                 variant={embedded ? undefined : "stacked"}
                 containerClassName={embedded ? "christmas-registration-field" : undefined}
               />
+            </div>
             </div>
 
             {error && (
@@ -1210,7 +1228,7 @@ export function RegistrationExperience({
       </header>
 
       {/* Main Split Grid */}
-      <div className="auth-grid">
+      <div className="auth-grid auth-grid--register">
         {/* Desktop Pastoral Brand Panel */}
         <section className="auth-brandPanel">
           <div className="auth-brandTop">
