@@ -1,7 +1,7 @@
 export default function RegisterLoading() {
   return (
-    <main className="auth-screens">
-      <div className="auth-loadingCard animate-pulse" aria-busy="true" />
+    <main className="ssa-root" aria-busy="true">
+      <div className="ssa-loadingCard" aria-hidden="true" />
     </main>
   );
 }

@@ -14,7 +14,6 @@ import {
   Mail,
   Phone,
   Lock,
-  Languages,
   ArrowLeft,
   ArrowRight,
   ShieldCheck,
@@ -22,9 +21,7 @@ import {
   UsersRound,
   Church,
   Loader2,
-  CheckCircle2,
   UserPlus,
-  Users,
   type LucideIcon,
 } from "lucide-react";
 import { useI18n, type AppMessageKey } from "../../lib/app-i18n";
@@ -35,6 +32,7 @@ import {
   ChurchContextBar,
   useChurchContext,
 } from "./ChurchContextBar";
+import { AuthHero, AuthTopRow } from "./SundaySchoolAuth";
 import { withChurchParam } from "../../lib/church-context";
 import { brandFor } from "../../lib/branding";
 import christmasStyles from "./christmas-login-styles";
@@ -1189,157 +1187,42 @@ export function RegistrationExperience({
     );
   }
 
-  // Standalone /register page matching Stitch SignUpDesktop.html & SignUpMobile.html.
+  // Standalone /register page: the same Sunday School split layout as the
+  // login/signup experience, while every multi-step control below keeps the
+  // existing `.auth-*` markup restyled inside the new pane.
   return (
-    <main className="auth-screens">
-      {/* Compact Mobile Church Header (< lg) */}
-      <header className="auth-mobileHeader">
-        <div className="auth-mobileBrand">
-          <div className="auth-mobileLogo">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M12 3v18M7 9h10" />
-            </svg>
-          </div>
-          <div className="auth-mobileBrandText">
-            <span className="auth-mobileBrandTitle">{copy.brandTitle}</span>
-            <span className="auth-mobileChurch" dir="auto">
-              {parishDisplayName}
-            </span>
-          </div>
-        </div>
-        <div className="auth-mobileHeaderActions">
-          <button
-            type="button"
-            onClick={() => setLocale(isAr ? "en" : "ar")}
-            aria-label={isAr ? "Switch to English" : "التبديل إلى العربية"}
-            className="auth-iconBtn"
-          >
-            <Languages aria-hidden="true" />
-          </button>
-          <span className="auth-badge">{copy.mobileBadge}</span>
-        </div>
-      </header>
+    <main className="ssa-root">
+      <div className="ssa-card ssa-signup">
+        <AuthHero
+          variant="signup"
+          isAr={isAr}
+          churchName={parishDisplayName}
+          title={copy.heroTitle}
+          body={copy.heroBody}
+        />
 
-      {/* Main Split Grid */}
-      <div className="auth-grid auth-grid--register">
-        {/* Desktop Pastoral Brand Panel */}
-        <section className="auth-brandPanel">
-          <div className="auth-brandTop">
-            <div className="auth-brandIdentity">
-              <div className="auth-brandLogo">
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  aria-hidden="true"
-                >
-                  <path d="M12 3v18M7 9h10" />
-                </svg>
-              </div>
-              <div className="auth-brandIdentityText">
-                <span className="auth-brandTitle">{copy.brandTitle}</span>
-                <span className="auth-brandSub">{brand.englishName}</span>
-              </div>
-            </div>
-
-            <div className="auth-churchPill">
-              <span className="auth-churchPillDot" aria-hidden="true" />
-              <span className="auth-churchPillText" dir="auto">
-                {parishDisplayName}
-              </span>
-            </div>
-          </div>
-
-          <div className="auth-brandHero">
-            <h1 className="auth-brandHeroTitle">{copy.heroTitle}</h1>
-            <p className="auth-brandHeroText">{copy.heroBody}</p>
-          </div>
-
-          <div className="auth-brandChecks">
-            <div className="auth-brandCheck">
-              <CheckCircle2 aria-hidden="true" />
-              <span>{copy.check1}</span>
-            </div>
-            <div className="auth-brandCheck">
-              <CheckCircle2 aria-hidden="true" />
-              <span>{copy.check2}</span>
-            </div>
-          </div>
-        </section>
-
-        {/* Sign Up Form Card */}
-        <article className="auth-formCard">
-          <div className="auth-cardTop">
-            {/* Desktop Utility Row */}
-            <div className="auth-utilityRow">
-              <Link href="/" className="auth-utilityLink">
-                <BackIcon aria-hidden="true" />
-                <span>{t("common.backHome")}</span>
-              </Link>
-              <div className="auth-utilityGroup">
-                <Link href="/churches" className="auth-utilityLink">
-                  <Users aria-hidden="true" />
-                  <span>{copy.parishDirectory}</span>
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setLocale(isAr ? "en" : "ar")}
-                  aria-label={isAr ? "Switch to English" : "التبديل إلى العربية"}
-                  className="auth-utilityLink"
-                >
-                  <Languages aria-hidden="true" />
-                  <span>{copy.switchLangLabel}</span>
-                </button>
-              </div>
-            </div>
+        <section className="ssa-pane">
+          <div className="ssa-form ssa-on ssa-registerPane">
+            <AuthTopRow
+              isAr={isAr}
+              onToggleLocale={() => setLocale(isAr ? "en" : "ar")}
+              directoryLabel={copy.parishDirectory}
+            />
 
             {registrationHeaderAndForm}
+
+            <footer className="ssa-foot">
+              <span>{t("register.haveAccount")}</span>
+              <Link
+                href={withChurchParam("/login", activeChurchSlug)}
+                className="ssa-link"
+              >
+                {t("register.loginNow")}
+              </Link>
+            </footer>
           </div>
-
-          {/* Desktop Footer */}
-          <footer className="auth-cardFooter">
-            <span className="auth-footerText">{t("register.haveAccount")}</span>
-            <Link
-              href={withChurchParam("/login", activeChurchSlug)}
-              className="auth-linkStrong"
-            >
-              {t("register.loginNow")}
-            </Link>
-            <span className="auth-footerChurch" lang="ar" dir="rtl">
-              كنيسة السيدة العذراء مريم والأنبا كاراس بنزلة فرج الله
-            </span>
-          </footer>
-        </article>
+        </section>
       </div>
-
-      {/* Mobile Bottom Navigation Link (< lg) */}
-      <footer className="auth-mobileFooter">
-        <div className="auth-footerRow">
-          <span className="auth-footerText">{t("register.haveAccount")}</span>
-          <Link
-            href={withChurchParam("/login", activeChurchSlug)}
-            className="auth-linkStrong auth-touchLink"
-          >
-            {t("register.loginNow")}
-          </Link>
-        </div>
-        <div className="auth-footerMeta">
-          <Link href="/">{t("common.backHome")}</Link>
-          <span aria-hidden="true">·</span>
-          <span className="auth-footerChurch" lang="ar" dir="rtl">
-            كنيسة السيدة العذراء مريم والأنبا كاراس بنزلة فرج الله
-          </span>
-        </div>
-      </footer>
     </main>
   );
 }
