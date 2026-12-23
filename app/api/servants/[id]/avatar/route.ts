@@ -82,9 +82,11 @@ async function PATCHHandler(
     const managed = await loadManagedServant(req, id);
     if (!managed.ok) return managed.response;
 
-    const formData = await req.formData();
-    const file = formData.get('avatar') as File | null;
-    if (!file) {
+    // A malformed or truncated multipart body is a client error, not a 500.
+    const formData = await req.formData().catch(() => null);
+    if (!formData) return badRequest('بيانات الصورة غير صالحة');
+    const file = formData.get('avatar');
+    if (!(file instanceof File)) {
       return badRequest('ملف الصورة مطلوب');
     }
 

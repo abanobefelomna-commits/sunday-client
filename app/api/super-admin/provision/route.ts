@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { processPendingProvisioningJobs } from '@/src/server/platform/provisioning';
-import { getRequestIp } from '@/src/server/security';
+import { getRequestIp, requireSameOrigin } from '@/src/server/security';
 import { rateLimitDurable } from '@/src/server/rate-limit';
 import { safeEqual } from '@/src/server/platform/crypto';
 import { getSuperAdminAuth } from '@/src/server/super-admin/guard';
@@ -49,6 +49,12 @@ export async function POST(req: Request) {
   } else {
     const adminAuth = await getSuperAdminAuth(req);
     if (adminAuth.authenticated && adminAuth.user) {
+      // This route is exempt from the central CSRF guard because cron calls
+      // it with a bearer secret. A cookie-authenticated Super Admin call must
+      // still come from this site: SameSite=Lax cookies accompany top-level
+      // cross-site GET navigations, and the GET alias below runs the worker.
+      const originError = requireSameOrigin(req);
+      if (originError) return originError;
       isAuthorized = true;
     }
   }

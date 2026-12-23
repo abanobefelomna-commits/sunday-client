@@ -1,7 +1,6 @@
 import { NextResponse, after } from 'next/server';
 import {
   authenticateSuperAdminPassword,
-  consumeSuperAdminTotpStep,
   issueSuperAdminSession,
   isSuperAdminSetupCompleted,
   superAdminAccessCookieOptions,
@@ -20,10 +19,17 @@ import {
   requireSameOrigin,
 } from '@/src/server/security';
 import { rateLimitDurable } from '@/src/server/rate-limit';
-import { isProduction } from '@/src/server/platform/config';
-import { getSuperAdminTotpSecret, verifyTotpCode } from '@/src/server/super-admin/totp';
+import { recordPlatformAudit } from '@/src/server/platform/audit';
 import { sendSuperAdminLoginAlert } from '@/src/server/email';
 
+const NO_STORE = { 'Cache-Control': 'no-store' } as const;
+
+/**
+ * Super Admin sign-in. The master password is the only credential; no extra
+ * step follows it. Protection comes from Argon2id verification,
+ * same-origin (CSRF) enforcement, per-IP and durable brute-force limits,
+ * HttpOnly session cookies, and revocable server-side sessions.
+ */
 export async function POST(req: Request) {
   const originError = requireSameOrigin(req);
   if (originError) return originError;
@@ -39,13 +45,23 @@ export async function POST(req: Request) {
     return rateLimitedResponse(durableLimit.retryAfterSeconds);
   }
 
-  let body: { password?: unknown; totpCode?: unknown };
+  let body: { password?: unknown } | null;
   try {
     body = await req.json();
   } catch {
+    body = null;
+  }
+  if (!body || typeof body !== 'object') {
     return NextResponse.json(
       { message: 'بيانات غير صالحة', code: 'INVALID_REQUEST' },
-      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+      { status: 400, headers: NO_STORE },
+    );
+  }
+
+  if (typeof body.password !== 'string' || body.password.length === 0) {
+    return NextResponse.json(
+      { message: 'يرجى إدخال كلمة المرور.', code: 'PASSWORD_REQUIRED' },
+      { status: 400, headers: NO_STORE },
     );
   }
 
@@ -53,46 +69,25 @@ export async function POST(req: Request) {
   if (!isSetup) {
     return NextResponse.json(
       { message: 'يجب إعداد حساب المدير العام أولاً.', code: 'SETUP_REQUIRED' },
-      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+      { status: 400, headers: NO_STORE },
     );
   }
 
   const isValid = await authenticateSuperAdminPassword(body.password);
   if (!isValid) {
     await recordSuperAdminFailedAttempt('login', ip).catch(() => undefined);
+    // The audit entry stores only the hashed IP and a reason, never the password.
+    await recordPlatformAudit({
+      actorType: 'public',
+      action: 'super_admin.login_failed',
+      entityType: 'super_admin',
+      ip,
+      after: { reason: 'invalid_credentials' },
+    });
     return NextResponse.json(
       { message: 'كلمة المرور غير صحيحة.', code: 'INVALID_CREDENTIALS' },
-      { status: 401, headers: { 'Cache-Control': 'no-store' } },
+      { status: 401, headers: NO_STORE },
     );
-  }
-
-  const totpSecret = getSuperAdminTotpSecret();
-  if (!totpSecret) {
-    if (isProduction()) {
-      // Fail closed: the control plane must not be reachable with a single
-      // factor in production. The owner sets SUPER_ADMIN_TOTP_SECRET.
-      return NextResponse.json(
-        { message: 'المصادقة الثنائية غير مهيأة على الخادم.', code: 'TOTP_NOT_CONFIGURED' },
-        { status: 503, headers: { 'Cache-Control': 'no-store' } },
-      );
-    }
-  } else {
-    const totp = verifyTotpCode({ secret: totpSecret, code: body.totpCode });
-    if (!totp.ok) {
-      await recordSuperAdminFailedAttempt('login', ip).catch(() => undefined);
-      return NextResponse.json(
-        { message: 'رمز المصادقة الثنائية غير صحيح.', code: 'INVALID_TOTP' },
-        { status: 401, headers: { 'Cache-Control': 'no-store' } },
-      );
-    }
-    const consumed = await consumeSuperAdminTotpStep(totp.step).catch(() => false);
-    if (!consumed) {
-      await recordSuperAdminFailedAttempt('login', ip).catch(() => undefined);
-      return NextResponse.json(
-        { message: 'رمز المصادقة الثنائية مستخدم بالفعل. انتظر رمزًا جديدًا.', code: 'TOTP_REPLAYED' },
-        { status: 401, headers: { 'Cache-Control': 'no-store' } },
-      );
-    }
   }
 
   await clearSuperAdminFailedAttempts('login', ip).catch(() => undefined);
@@ -100,6 +95,13 @@ export async function POST(req: Request) {
   try {
     const userAgent = req.headers.get('user-agent');
     const session = await issueSuperAdminSession({ ip, userAgent });
+
+    await recordPlatformAudit({
+      actorType: 'platform_admin',
+      action: 'super_admin.login_succeeded',
+      entityType: 'super_admin',
+      ip,
+    });
 
     after(async () => {
       try {
@@ -116,7 +118,7 @@ export async function POST(req: Request) {
       },
       {
         headers: {
-          'Cache-Control': 'no-store',
+          ...NO_STORE,
           'X-Content-Type-Options': 'nosniff',
         },
       },
@@ -131,7 +133,7 @@ export async function POST(req: Request) {
     console.error('Super admin login session error:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json(
       { message: 'فشل إنشاء جلسة الدخول', code: 'LOGIN_FAILED' },
-      { status: 500, headers: { 'Cache-Control': 'no-store' } },
+      { status: 500, headers: NO_STORE },
     );
   }
 }

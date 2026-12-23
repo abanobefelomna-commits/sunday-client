@@ -87,6 +87,18 @@ test('refresh rotation, logout revocation, and durable rate limiting are enforce
   assert.match(login, /checkSuperAdminAttemptLimit\('login'/);
 });
 
+test('Super Admin sign-in has no additional verification code and the setup is bootstrap-protected', () => {
+  const auth = read('src/server/super-admin/auth.ts');
+  const login = read('app/api/super-admin/login/route.ts');
+  const setup = read('app/api/super-admin/setup/route.ts');
+
+  assert.doesNotMatch(login, /totp|otp|verification code/i);
+  assert.doesNotMatch(auth, /totp/i);
+  assert.match(setup, /checkSuperAdminBootstrapSecret/);
+  assert.match(auth, /setupSuperAdminFromHash/);
+  assert.match(auth, /SETUP_ALREADY_COMPLETED/);
+});
+
 test('dashboard is protected before rendering and uses no client token storage', () => {
   const proxy = read('proxy.ts');
   const dashboard = read('app/super-admin/dashboard/page.tsx');

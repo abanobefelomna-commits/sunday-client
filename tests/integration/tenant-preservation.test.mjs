@@ -186,7 +186,8 @@ test('5. Existing authentication continues to work and tokens bind to tenant', {
   assert.ok(isArgon || isBcrypt, 'Stored password must be valid Argon2 or bcrypt hash');
 
   // Verify JWT signing with tenant ID binding
-  const jwtSecret = Buffer.from(process.env.JWT_SECRET || 'd7e486f7e570d45ece8d04f3ffd8a879a1d3ca03a0aaef83898b71c61dc98ab6', 'utf8');
+  // Test-only fallback. Never commit a real deployment secret here.
+  const jwtSecret = Buffer.from(process.env.JWT_SECRET || 'test-only-jwt-secret-not-used-by-any-deployment-0000', 'utf8');
   const token = await new SignJWT({
     sub: admin.id,
     role: 'admin',

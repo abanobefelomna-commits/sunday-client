@@ -50,3 +50,8 @@ UPDATE "news"
 SET "imageVersion" = FLOOR(EXTRACT(EPOCH FROM "updatedAt"))::bigint,
     "imageBytes" = CASE WHEN "image" LIKE 'data:%' THEN GREATEST(0, (LENGTH(SPLIT_PART("image", ',', 2)) * 3) / 4) ELSE NULL END
 WHERE "image" IS NOT NULL AND "image" <> '' AND ("imageVersion" IS NULL OR "imageBytes" IS NULL);
+
+-- Record the migration like 018 and 022-024 do, so the tenant migration ledger
+-- stays complete whether this file is applied manually or by provisioning.
+INSERT INTO "tenant_migrations" ("name") VALUES ('025_media_metadata')
+ON CONFLICT ("name") DO NOTHING;

@@ -1,18 +1,17 @@
 import { NextResponse } from 'next/server';
 import {
   setupSuperAdmin,
-  issueSuperAdminSession,
-  superAdminAccessCookieOptions,
-  superAdminRefreshCookieOptions,
-  superAdminSessionCookieOptions,
-  SUPER_ADMIN_COOKIE_ACCESS,
-  SUPER_ADMIN_COOKIE_REFRESH,
-  SUPER_ADMIN_COOKIE_SESSION,
+  setupSuperAdminFromHash,
+  isSuperAdminSetupCompleted,
   SuperAdminError,
   checkSuperAdminAttemptLimit,
   recordSuperAdminFailedAttempt,
   clearSuperAdminFailedAttempts,
 } from '@/src/server/super-admin/auth';
+import {
+  checkSuperAdminBootstrapSecret,
+  readSuperAdminSeedPasswordHash,
+} from '@/src/server/super-admin/bootstrap';
 import {
   getRequestIp,
   rateLimitedResponse,
@@ -20,6 +19,17 @@ import {
 } from '@/src/server/security';
 import { rateLimitDurable } from '@/src/server/rate-limit';
 
+const NO_STORE = { 'Cache-Control': 'no-store' } as const;
+
+/**
+ * One-time Super Admin bootstrap.
+ *
+ * - Disabled entirely unless SUPER_ADMIN_BOOTSTRAP_SECRET is configured.
+ * - Requires the caller to present that secret (constant-time comparison).
+ * - Never creates a second account: once the singleton credential exists the
+ *   endpoint answers 409 regardless of what is sent.
+ * - Does not sign anyone in. The operator signs in afterwards with the password.
+ */
 export async function POST(req: Request) {
   const originError = requireSameOrigin(req);
   if (originError) return originError;
@@ -35,42 +45,75 @@ export async function POST(req: Request) {
     return rateLimitedResponse(durableLimit.retryAfterSeconds);
   }
 
-  let body: { password?: unknown; confirmPassword?: unknown };
+  let body: { bootstrapSecret?: unknown; password?: unknown; confirmPassword?: unknown } | null;
   try {
     body = await req.json();
   } catch {
+    body = null;
+  }
+  if (!body || typeof body !== 'object') {
     return NextResponse.json(
       { message: 'بيانات غير صالحة', code: 'INVALID_REQUEST' },
-      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+      { status: 400, headers: NO_STORE },
     );
   }
 
   try {
-    await setupSuperAdmin(body.password, body.confirmPassword, ip);
-    await clearSuperAdminFailedAttempts('setup', ip);
+    if (await isSuperAdminSetupCompleted()) {
+      return NextResponse.json(
+        {
+          message: 'تم إعداد حساب المدير العام مسبقاً. لا يمكن تكرار الإعداد الأولي.',
+          code: 'SETUP_ALREADY_COMPLETED',
+        },
+        { status: 409, headers: NO_STORE },
+      );
+    }
 
-    // Auto-login upon successful first-time setup
-    const userAgent = req.headers.get('user-agent');
-    const session = await issueSuperAdminSession({ ip, userAgent });
+    const secretCheck = checkSuperAdminBootstrapSecret(body.bootstrapSecret);
+    if (secretCheck === 'not_configured') {
+      return NextResponse.json(
+        {
+          message: 'الإعداد الأولي غير مفعّل على الخادم. يجب على مشغّل الخادم تفعيله أولاً.',
+          code: 'SETUP_DISABLED',
+        },
+        { status: 503, headers: NO_STORE },
+      );
+    }
+    if (secretCheck === 'invalid') {
+      await recordSuperAdminFailedAttempt('setup', ip).catch(() => undefined);
+      return NextResponse.json(
+        { message: 'رمز الإعداد الأولي غير صحيح.', code: 'INVALID_BOOTSTRAP_SECRET' },
+        { status: 403, headers: NO_STORE },
+      );
+    }
 
-    const res = NextResponse.json(
+    const seed = readSuperAdminSeedPasswordHash();
+    if (seed.state === 'invalid') {
+      return NextResponse.json(
+        { message: 'إعداد كلمة المرور على الخادم غير صالح.', code: 'SEED_PASSWORD_HASH_INVALID' },
+        { status: 503, headers: NO_STORE },
+      );
+    }
+
+    if (seed.state === 'valid') {
+      await setupSuperAdminFromHash(seed.hash, ip);
+    } else {
+      await setupSuperAdmin(body.password, body.confirmPassword, ip);
+    }
+    await clearSuperAdminFailedAttempts('setup', ip).catch(() => undefined);
+
+    return NextResponse.json(
       {
         success: true,
-        message: 'تم إنشاء حساب المدير العام بنجاح وتفعيل الوصول.',
+        message: 'تم إنشاء حساب المدير العام. سجّل الدخول الآن بكلمة المرور.',
       },
       {
         headers: {
-          'Cache-Control': 'no-store',
+          ...NO_STORE,
           'X-Content-Type-Options': 'nosniff',
         },
       },
     );
-
-    res.cookies.set(SUPER_ADMIN_COOKIE_ACCESS, session.accessToken, superAdminAccessCookieOptions());
-    res.cookies.set(SUPER_ADMIN_COOKIE_REFRESH, session.refreshToken, superAdminRefreshCookieOptions(session.expiresAt));
-    res.cookies.set(SUPER_ADMIN_COOKIE_SESSION, '1', superAdminSessionCookieOptions());
-
-    return res;
   } catch (error: unknown) {
     if (error instanceof SuperAdminError) {
       if (error.code !== 'SETUP_ALREADY_COMPLETED' && error.status < 500) {
@@ -78,14 +121,14 @@ export async function POST(req: Request) {
       }
       return NextResponse.json(
         { message: error.message, code: error.code },
-        { status: error.status, headers: { 'Cache-Control': 'no-store' } },
+        { status: error.status, headers: NO_STORE },
       );
     }
 
     console.error('Super admin setup error:', error instanceof Error ? error.name : 'UnknownError');
     return NextResponse.json(
       { message: 'فشل إعداد حساب المدير العام', code: 'SETUP_FAILED' },
-      { status: 500, headers: { 'Cache-Control': 'no-store' } },
+      { status: 500, headers: NO_STORE },
     );
   }
 }

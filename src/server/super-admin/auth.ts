@@ -183,27 +183,65 @@ export async function setupSuperAdmin(
 }
 
 /**
- * Atomically record the TOTP time step that was just accepted. Rejects a code
- * whose step was already consumed (replay within or across instances).
+ * Initial setup from a pre-computed Argon2id hash supplied through the
+ * server-only SUPER_ADMIN_PASSWORD_HASH variable. In this flow the application
+ * never sees the plaintext password. The database singleton constraint still
+ * guarantees that only one credential can ever be created.
  */
-export async function consumeSuperAdminTotpStep(step: number): Promise<boolean> {
-  if (!Number.isInteger(step) || step <= 0) return false;
-  const updated = await platformQueryOne<{ id: string }>(
-    `UPDATE "super_admin_credentials"
-     SET "totpLastUsedStep" = $1,
-         "totpEnabledAt" = COALESCE("totpEnabledAt", now()),
-         "updatedAt" = now()
-     WHERE "isSingleton" = true
-       AND ("totpLastUsedStep" IS NULL OR "totpLastUsedStep" < $1)
-     RETURNING "id"`,
-    [step],
-  );
-  return Boolean(updated?.id);
+export async function setupSuperAdminFromHash(
+  passwordHash: unknown,
+  ip?: string | null,
+): Promise<{ success: boolean }> {
+  if (typeof passwordHash !== 'string' || !passwordHash.startsWith('$argon2id$')) {
+    throw new SuperAdminError(
+      'إعداد كلمة المرور على الخادم غير صالح.',
+      500,
+      'SEED_PASSWORD_HASH_INVALID',
+    );
+  }
+
+  if (await isSuperAdminSetupCompleted()) {
+    throw new SuperAdminError(
+      'تم إعداد حساب المدير العام مسبقاً. لا يمكن تكرار الإعداد الأولي.',
+      409,
+      'SETUP_ALREADY_COMPLETED',
+    );
+  }
+
+  try {
+    await platformQuery(
+      `INSERT INTO "super_admin_credentials"
+         ("id", "isSingleton", "passwordHash", "setupCompletedAt", "createdAt", "updatedAt")
+       VALUES (uuid_generate_v4(), true, $1, now(), now(), now())`,
+      [passwordHash],
+    );
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code;
+    if (code === '23505') {
+      throw new SuperAdminError(
+        'تم إعداد حساب المدير العام مسبقاً.',
+        409,
+        'SETUP_ALREADY_COMPLETED',
+      );
+    }
+    throw err;
+  }
+
+  await recordPlatformAudit({
+    actorType: 'platform_admin',
+    action: 'super_admin.initial_setup',
+    entityType: 'super_admin',
+    ip: ip ?? null,
+    after: { completed: true, source: 'configured_hash' },
+  });
+
+  return { success: true };
 }
 
 /** Authenticate master password using Argon2id verification. */
 export async function authenticateSuperAdminPassword(password: unknown): Promise<boolean> {
-  if (typeof password !== 'string' || !password) {
+  // Reject empty or absurdly long input before spending an Argon2 verification.
+  if (typeof password !== 'string' || !password || password.length > 256) {
     return false;
   }
 

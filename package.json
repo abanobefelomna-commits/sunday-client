@@ -17,7 +17,8 @@
     "db:bundle-tenant-schema": "node scripts/bundle-tenant-schema.mjs",
     "db:check:platform": "node scripts/migrate-platform.mjs --check",
     "db:verify:platform": "node scripts/verify-platform-db.mjs",
-    "super-admin:issue-recovery-link": "node scripts/create-super-admin-recovery.mjs"
+    "super-admin:issue-recovery-link": "node scripts/create-super-admin-recovery.mjs",
+    "super-admin:hash-password": "node scripts/hash-super-admin-password.mjs"
   },
   "dependencies": {
     "@google/generative-ai": "^0.24.1",

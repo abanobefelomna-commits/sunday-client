@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { isSuperAdminSetupCompleted } from '@/src/server/super-admin/auth';
-import { isSuperAdminTotpRequired } from '@/src/server/super-admin/totp';
+import {
+  getSuperAdminBootstrapSecret,
+  readSuperAdminSeedPasswordHash,
+} from '@/src/server/super-admin/bootstrap';
 import { getSuperAdminAuth, applySuperAdminRefreshCookies } from '@/src/server/super-admin/guard';
 import { getRequestIp, rateLimitedResponse } from '@/src/server/security';
 import { rateLimitDurable } from '@/src/server/rate-limit';
@@ -16,11 +19,19 @@ export async function GET(req: Request) {
     const isSetup = await isSuperAdminSetupCompleted();
     const auth = await getSuperAdminAuth(req);
 
+    // Setup hints are only meaningful (and only revealed) while setup is still
+    // pending. They never include secret values, only whether they are present.
+    const setupRequired = !isSetup;
+    const setupAvailable = setupRequired && getSuperAdminBootstrapSecret() !== null;
+    const passwordPreconfigured =
+      setupRequired && readSuperAdminSeedPasswordHash().state !== 'absent';
+
     const res = NextResponse.json(
       {
-        setupRequired: !isSetup,
+        setupRequired,
+        setupAvailable,
+        passwordPreconfigured,
         authenticated: auth.authenticated,
-        totpRequired: isSuperAdminTotpRequired(),
       },
       {
         headers: {

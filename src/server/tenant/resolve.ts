@@ -5,6 +5,7 @@ import {
   isProduction,
 } from '../platform/config';
 import { safeDecodeURIComponent } from '../security';
+import { isMissingRelationError } from '../access';
 import type { TenantContext } from './context';
 
 interface ChurchConnectionRow {
@@ -87,16 +88,23 @@ const SELECT_COLUMNS = `
 `;
 
 async function verifyTenantIdentity(tenant: TenantContext): Promise<void> {
+  let identity: { churchId: string } | null;
   try {
-    const identity = await import('../db').then(({ queryOne }) =>
-      queryOne<{ churchId: string }>('SELECT "churchId" FROM "tenant_identity" LIMIT 1'),
+    const { queryOne } = await import('../db');
+    identity = await queryOne<{ churchId: string }>(
+      'SELECT "churchId" FROM "tenant_identity" LIMIT 1',
     );
-    if (identity && identity.churchId !== tenant.churchId) {
-      throw new Error('TENANT_IDENTITY_MISMATCH');
-    }
   } catch (error) {
-    if (error instanceof Error && error.message === 'TENANT_IDENTITY_MISMATCH') throw error;
-    // Missing table on a not-yet-migrated legacy tenant is tolerated; mismatch never is.
+    // Only a missing `tenant_identity` table (a legacy tenant that has not run
+    // the identity migration yet) is tolerated. Any other failure (network,
+    // permission, timeout) proves nothing about which church this database
+    // belongs to, so it must fail closed instead of letting an unverified
+    // connection be cached and served.
+    if (isMissingRelationError(error)) return;
+    throw error;
+  }
+  if (identity && identity.churchId !== tenant.churchId) {
+    throw new Error('TENANT_IDENTITY_MISMATCH');
   }
 }
 

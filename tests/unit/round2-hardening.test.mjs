@@ -113,32 +113,6 @@ test('ZIP office documents require an intact OOXML package', async () => {
   await assert.rejects(() => processUploadedDocument(new File([svg], 'lesson.docx')));
 });
 
-test('TOTP follows RFC 6238 and tolerates one step of clock skew', async () => {
-  const { decodeBase32, generateTotpCode, verifyTotpCode, totpStepForTime } = await import(
-    '../../src/server/super-admin/totp.ts'
-  );
-
-  // RFC 6238 Appendix B test secret (ASCII "12345678901234567890").
-  const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
-  const key = decodeBase32(secret);
-  assert.ok(key && key.length === 20);
-  assert.equal(generateTotpCode(key, 1, 8), '94287082');
-  const code = generateTotpCode(key, 100, 6);
-
-  const nowMs = (100 * 30 + 5) * 1000;
-  assert.equal(totpStepForTime(nowMs), 100);
-  assert.deepEqual(verifyTotpCode({ secret, code, nowMs }), { ok: true, step: 100 });
-  // Previous and next steps are accepted within the window.
-  assert.equal(verifyTotpCode({ secret, code: generateTotpCode(key, 99, 6), nowMs }).ok, true);
-  assert.equal(verifyTotpCode({ secret, code: generateTotpCode(key, 101, 6), nowMs }).ok, true);
-  // Too far outside the window is rejected.
-  assert.equal(verifyTotpCode({ secret, code: generateTotpCode(key, 104, 6), nowMs }).ok, false);
-  // Malformed codes and secrets fail closed.
-  assert.equal(verifyTotpCode({ secret, code: 'abcdef', nowMs }).ok, false);
-  assert.equal(verifyTotpCode({ secret, code: '', nowMs }).ok, false);
-  assert.equal(verifyTotpCode({ secret: 'not-base32!!', code, nowMs }).ok, false);
-});
-
 test('pending church registration stores only hashed tokens and finalizes once', async () => {
   const source = read('src/server/platform/pending-registrations.ts');
   assert.match(source, /tokenHash = sha256Hex\(token\)/);
@@ -242,25 +216,36 @@ test('forgot-password sends codes after the response and caps per account', () =
   assert.ok(afterIndex > -1 && otpIndex > afterIndex);
 });
 
-test('super admin login enforces TOTP with replay protection and email alerts', () => {
+test('super admin login uses the password only, keeps its protections, and sends email alerts', () => {
   const login = read('app/api/super-admin/login/route.ts');
   const auth = read('src/server/super-admin/auth.ts');
   const status = read('app/api/super-admin/status/route.ts');
   const page = read('app/super-admin/access/page.tsx');
-  const migration = read('db/platform/019_super_admin_totp.sql');
 
-  assert.match(login, /getSuperAdminTotpSecret\(\)/);
-  assert.match(login, /verifyTotpCode\(\{ secret: totpSecret, code: body\.totpCode \}\)/);
-  assert.match(login, /consumeSuperAdminTotpStep\(totp\.step\)/);
-  assert.match(login, /TOTP_NOT_CONFIGURED/);
-  assert.match(login, /INVALID_TOTP/);
+  // No additional verification code anywhere in the Super Admin sign-in path.
+  for (const [name, source] of [['login', login], ['auth', auth], ['status', status], ['page', page]]) {
+    assert.doesNotMatch(source, /totp/i, `${name} must not reference TOTP`);
+    assert.doesNotMatch(source, /one-time-code/, `${name} must not ask for a one-time code`);
+  }
+
+  // Password verification and brute-force protections stay in place.
+  assert.match(login, /authenticateSuperAdminPassword\(body\.password\)/);
+  assert.match(login, /requireSameOrigin\(req\)/);
+  assert.match(login, /rateLimitDurable\(`super-admin-login:\$\{ip\}`/);
+  assert.match(login, /checkSuperAdminAttemptLimit\('login'/);
+  assert.match(login, /recordSuperAdminFailedAttempt\('login'/);
   assert.match(login, /sendSuperAdminLoginAlert\(\{ ip \}\)/);
-  assert.match(auth, /UPDATE "super_admin_credentials"[\s\S]*"totpLastUsedStep" < \$1/);
-  assert.match(status, /totpRequired/);
-  assert.match(page, /totpRequired/);
-  assert.match(page, /one-time-code/);
-  assert.match(migration, /ADD COLUMN IF NOT EXISTS "totpLastUsedStep" bigint/);
-  assert.match(migration, /ADD COLUMN IF NOT EXISTS "totpEnabledAt" timestamptz/);
+  assert.match(login, /super_admin\.login_failed/);
+  assert.match(login, /super_admin\.login_succeeded/);
+
+  // The password never reaches logs or audit payloads.
+  assert.doesNotMatch(login, /console\.(log|error|warn)\([^)]*password/i);
+  assert.doesNotMatch(login, /after:\s*\{[^}]*password/i);
+
+  // The access page is a password-only form with a show/hide toggle.
+  assert.match(page, /\/api\/super-admin\/login/);
+  assert.match(page, /body: JSON\.stringify\(\{ password \}\)/);
+  assert.match(page, /setShowPassword/);
 });
 
 test('security headers add COOP/CORP and allow Cloudflare Turnstile without relaxing CSP', () => {

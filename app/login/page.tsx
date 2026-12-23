@@ -158,8 +158,13 @@ function LoginExperience() {
   useEffect(() => {
     if (mode !== "signup" || !church.slug) return;
     const controller = new AbortController();
-    setClassesLoading(true);
-    setClassesFailed(false);
+    // Deferred so the effect body itself never sets state synchronously
+    // (react-hooks/set-state-in-effect); it still runs before the response.
+    queueMicrotask(() => {
+      if (controller.signal.aborted) return;
+      setClassesLoading(true);
+      setClassesFailed(false);
+    });
     fetch(`/api/public/church-classes?church=${encodeURIComponent(church.slug)}`, {
       signal: controller.signal,
       cache: "no-store",

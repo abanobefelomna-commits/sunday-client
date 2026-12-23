@@ -378,14 +378,14 @@ async function POSTHandler(req: Request) {
     }
 
     if (assignedClassIds.length > 0) {
-      for (const cId of assignedClassIds) {
-        await query(
-          `INSERT INTO "servants_classes" ("servantsId", "classesId")
-           VALUES ($1, $2)
-           ON CONFLICT DO NOTHING`,
-          [newServant.id, cId],
-        );
-      }
+      // One round trip instead of one query per class: each sequential Neon
+      // HTTP call adds network latency to the "add servant" request.
+      await query(
+        `INSERT INTO "servants_classes" ("servantsId", "classesId")
+         SELECT $1::uuid, class_id FROM unnest($2::uuid[]) AS class_id
+         ON CONFLICT DO NOTHING`,
+        [newServant.id, assignedClassIds],
+      );
     }
 
     await reconcileServantLeadership(newServant.id, newServant.role);

@@ -312,23 +312,39 @@ function readCookie(cookieHeader: string | null, name: string): string | null {
   return null;
 }
 
+/**
+ * Every API response from an authenticated tenant route must stay out of
+ * shared and browser caches, including error responses: a cached 401/403/404
+ * would otherwise outlive a login, a permission change, or a church switch.
+ */
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' } as const;
+
 export function jsonResponse(data: unknown, status = 200, headers: Record<string, string> = {}) {
   return NextResponse.json(data, {
     status,
-    headers: { 'Cache-Control': 'no-store', ...headers },
+    headers: { ...NO_STORE_HEADERS, ...headers },
   });
 }
 
 export function badRequest(message: string, code = 'BAD_REQUEST') {
-  return NextResponse.json({ message, code, statusCode: 400 }, { status: 400 });
+  return NextResponse.json(
+    { message, code, statusCode: 400 },
+    { status: 400, headers: NO_STORE_HEADERS },
+  );
 }
 
 export function unauthorized(message = 'لازم تسجّل الدخول الأول') {
-  return NextResponse.json({ message, code: 'UNAUTHORIZED', statusCode: 401 }, { status: 401 });
+  return NextResponse.json(
+    { message, code: 'UNAUTHORIZED', statusCode: 401 },
+    { status: 401, headers: NO_STORE_HEADERS },
+  );
 }
 
 export function forbidden(message = 'مش مسموح لك بالوصول', code = 'FORBIDDEN') {
-  return NextResponse.json({ message, code, statusCode: 403 }, { status: 403 });
+  return NextResponse.json(
+    { message, code, statusCode: 403 },
+    { status: 403, headers: NO_STORE_HEADERS },
+  );
 }
 
 /**
@@ -348,15 +364,24 @@ export function forbiddenServiceSelection(
 }
 
 export function notFound(message = 'العنصر غير موجود') {
-  return NextResponse.json({ message, code: 'NOT_FOUND', statusCode: 404 }, { status: 404 });
+  return NextResponse.json(
+    { message, code: 'NOT_FOUND', statusCode: 404 },
+    { status: 404, headers: NO_STORE_HEADERS },
+  );
 }
 
 export function conflict(message: string, code = 'CONFLICT') {
-  return NextResponse.json({ message, code, statusCode: 409 }, { status: 409 });
+  return NextResponse.json(
+    { message, code, statusCode: 409 },
+    { status: 409, headers: NO_STORE_HEADERS },
+  );
 }
 
 export function serverError(message = 'حدث خطأ في الخادم') {
-  return NextResponse.json({ message, code: 'SERVER_ERROR', statusCode: 500 }, { status: 500 });
+  return NextResponse.json(
+    { message, code: 'SERVER_ERROR', statusCode: 500 },
+    { status: 500, headers: NO_STORE_HEADERS },
+  );
 }
 
 

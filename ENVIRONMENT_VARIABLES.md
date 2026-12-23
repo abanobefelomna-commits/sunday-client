@@ -69,9 +69,18 @@ RESEND_FROM_EMAIL=...          # required before re-enabling
 | `TURNSTILE_SECRET_KEY` | server only | Cloudflare Turnstile secret. When set, registration requires a valid CAPTCHA token; when unset the CAPTCHA step is skipped (durable IP/global limits and email verification still apply). |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | public | Turnstile site key; the widget renders on `/register/church` only when set. |
 
-### Super Admin second factor (TOTP)
+### Super Admin sign-in and one-time bootstrap
 
-`POST /api/super-admin/login` requires an RFC 6238 TOTP code (6 digits, 30 s, ±1 step) in addition to the master password. In production, a missing `SUPER_ADMIN_TOTP_SECRET` fails closed with 503 `TOTP_NOT_CONFIGURED`. Accepted time steps are recorded in `super_admin_credentials."totpLastUsedStep"` (migration `019`) to reject replay. An optional `SUPER_ADMIN_ALERT_EMAIL` receives a best-effort sign-in alert after a successful login (requires active email delivery).
+`POST /api/super-admin/login` verifies the master password (Argon2id) and nothing else: there is no additional verification code. The previous TOTP step (`SUPER_ADMIN_TOTP_SECRET`) has been removed from the Super Admin login only; the unused columns from migration `019` are left in place and are harmless. Other roles and tenant logins are unchanged. Sign-in remains protected by same-origin (CSRF) checks, per-IP and durable brute-force limits, HttpOnly cookies, revocable sessions, and audit entries that never contain the password. An optional `SUPER_ADMIN_ALERT_EMAIL` receives a best-effort sign-in alert after a successful login (requires active email delivery).
+
+The first Super Admin account is created once through `/super-admin/bootstrap` (`POST /api/super-admin/setup`), which is disabled unless the operator configures:
+
+| Variable | Scope | Purpose |
+| --- | --- | --- |
+| `SUPER_ADMIN_BOOTSTRAP_SECRET` | server only | 32+ random characters. Required to run the one-time setup; without it setup answers 503 `SETUP_DISABLED`. Compared in constant time. |
+| `SUPER_ADMIN_PASSWORD_HASH` | server only | Optional Argon2id hash of the Super Admin password, printed by `npm run super-admin:hash-password` as `b64:<base64>` (raw `$` characters are expanded by `.env` loading). When set, the plaintext password is never typed into the browser; when empty, it is entered on the bootstrap page. |
+
+Once the account exists, setup answers 409 `SETUP_ALREADY_COMPLETED` for everyone and the database singleton constraint makes a second account impossible. Remove both variables from the environment after setup. Password recovery still uses `npm run super-admin:issue-recovery-link`.
 
 ### Integration tests
 
