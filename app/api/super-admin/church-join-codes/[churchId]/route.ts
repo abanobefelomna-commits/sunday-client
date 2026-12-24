@@ -6,7 +6,9 @@ import {
   ChurchCodeIssueConflictError,
   ChurchCodeMigrationRequiredError,
   issueChurchInvitationCode,
+  issueChurchInvitationCodes,
   issueChurchJoinCode,
+  MAX_BULK_INVITATION_CODES,
   revokeChurchJoinCode,
   rotateChurchJoinCode,
 } from '@/src/server/super-admin/church-join-codes';
@@ -55,6 +57,7 @@ export async function PATCH(req: Request, context: RouteContext) {
     purpose?: unknown;
     expiresInHours?: unknown;
     serviceKey?: unknown;
+    count?: unknown;
   };
   if ((body.action !== 'rotate' && body.action !== 'issue') || (body.purpose !== undefined && !isChurchCodePurpose(body.purpose))) {
     return NextResponse.json(
@@ -93,7 +96,36 @@ export async function PATCH(req: Request, context: RouteContext) {
     );
   }
 
+  const count = body.count === undefined ? 1 : Number(body.count);
+  if (
+    !Number.isInteger(count) || count < 1 || count > MAX_BULK_INVITATION_CODES ||
+    (count > 1 && (action !== 'issue' || purpose === 'join'))
+  ) {
+    return NextResponse.json(
+      { message: `عدد الأكواد يجب أن يكون من 1 إلى ${MAX_BULK_INVITATION_CODES}`, code: 'INVALID_CODE_COUNT' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
   try {
+    if (count > 1 && purpose !== 'join') {
+      const codes = await issueChurchInvitationCodes(churchId, getRequestIp(req), purpose, count, {
+        expiresInHours,
+        createdBy: auth.user?.sub ?? null,
+        serviceKey,
+      });
+      if (!codes) {
+        return NextResponse.json(
+          { message: 'الكنيسة غير موجودة أو مؤرشفة', code: 'CHURCH_NOT_FOUND' },
+          { status: 404, headers: { 'Cache-Control': 'no-store' } },
+        );
+      }
+      return applySuperAdminRefreshCookies(
+        NextResponse.json({ success: true, code: codes[0], codes }, { headers: { 'Cache-Control': 'no-store' } }),
+        auth.newTokens,
+      );
+    }
+
     const code = action === 'issue'
       ? purpose === 'join'
         ? await issueChurchJoinCode(churchId, {

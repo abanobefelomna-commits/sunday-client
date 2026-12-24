@@ -77,6 +77,9 @@ export function cloneAccessContext<T extends CachedTenantAccessContext>(access: 
     serviceIds: [...(access.serviceIds ?? [])],
     adminServiceIds: [...(access.adminServiceIds ?? [])],
     serviceKeyById: access.serviceKeyById ? { ...access.serviceKeyById } : undefined,
+    selectedServiceClassIds: access.selectedServiceClassIds
+      ? [...access.selectedServiceClassIds]
+      : undefined,
     availableServices: access.availableServices?.map((service) => ({ ...service })),
   };
 }

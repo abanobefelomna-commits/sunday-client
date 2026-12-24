@@ -9,6 +9,26 @@ export const DEFAULT_CLASSES_ENSURED_TTL_MS = 6 * 60 * 60_000;
 const ensuredDefaultClasses = new Map<string, number>();
 const ensuringDefaultClasses = new Map<string, Promise<void>>();
 
+/**
+ * Every church has all three services (migration 026), so the default classes
+ * of preparatory and secondary are prepared automatically alongside the Sunday
+ * school ones. Idempotent (keyed by church, service and grade) and best effort:
+ * a failure here must never break the request that triggered the check.
+ */
+async function ensureOtherServiceClasses(): Promise<void> {
+  for (const key of ['preparatory', 'secondary'] as const) {
+    try {
+      await ensureServiceDefaultClasses(key);
+    } catch (error) {
+      console.error(
+        '[classes] service default classes skipped:',
+        key,
+        error instanceof Error ? error.name : 'UnknownError',
+      );
+    }
+  }
+}
+
 export function invalidateDefaultClassesCache(churchId?: string): void {
   if (!churchId) {
     ensuredDefaultClasses.clear();
@@ -52,6 +72,7 @@ export async function ensureDefaultClasses(options: { force?: boolean } = {}): P
         [churchId, grades],
       );
       if (check && !check.hasNullChurch && check.gradeCount >= grades.length) {
+        await ensureOtherServiceClasses();
         ensuredDefaultClasses.set(churchId, Date.now() + DEFAULT_CLASSES_ENSURED_TTL_MS);
         return;
       }
@@ -120,6 +141,7 @@ export async function ensureDefaultClasses(options: { force?: boolean } = {}): P
       }
     }
 
+    await ensureOtherServiceClasses();
     ensuredDefaultClasses.set(churchId, Date.now() + DEFAULT_CLASSES_ENSURED_TTL_MS);
   })();
 
@@ -134,8 +156,9 @@ export async function ensureDefaultClasses(options: { force?: boolean } = {}): P
 }
 
 /**
- * Seed the default classes of one service. Called when a church activates a
- * service from the Super Admin dashboard. The insertion is keyed by
+ * Seed the default classes of one service. Called for every church's
+ * non-Sunday-school services by `ensureDefaultClasses` and by tenant
+ * provisioning. The insertion is keyed by
  * (churchId, serviceId, grade) so restoring or re-activating a service never
  * duplicates a class or overwrites a renamed one.
  */

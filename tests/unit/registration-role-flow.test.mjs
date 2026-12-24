@@ -24,13 +24,20 @@ test('role selection offers four paths with no code field for servant or class l
     page,
     /const needsClass = selectedRole === "servant" \|\| selectedRole === "class_leader";/,
   );
+  // The service step sits between role and code entry, so code entry and the
+  // form are only shown once the service is confirmed (or not required).
   assert.match(
     page,
-    /const showCodeEntry =\s*selectedRole === "admin" \|\| selectedRole === "priest";/,
+    /const showCodeEntry =\s*\(selectedRole === "admin" \|\| selectedRole === "priest"\) && serviceReady;/,
   );
   assert.match(
     page,
-    /const showRegistrationForm = Boolean\(\s*registration \|\| selectedRole === "servant" \|\| selectedRole === "class_leader",?\s*\);/,
+    /const showRegistrationForm = Boolean\(\s*registration \|\|\s*\(\(selectedRole === "servant" \|\| selectedRole === "class_leader"\) && serviceReady\),?\s*\);/,
+  );
+  // A priest registers once for the whole church, so the service step skips them.
+  assert.match(
+    page,
+    /const roleUsesService = selectedRole !== null && selectedRole !== "priest";/,
   );
   assert.match(translations, /"register\.chooseServant": "أنا خادم"/);
   assert.match(translations, /"register\.chooseClassLeader": "أنا قائد فصل"/);

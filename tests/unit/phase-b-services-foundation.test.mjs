@@ -305,11 +305,11 @@ test('B2/B3: new migrations are additive, idempotent and never destructive', () 
   assert.match(bundle, /CREATE TABLE IF NOT EXISTS \\"services\\"/);
 });
 
-test('B4: dashboard exposes preparatory activation and admin service binding', () => {
+test('B4: dashboard has no service activation and keeps admin service binding', () => {
   const page = read('app/super-admin/dashboard/page.tsx');
 
-  assert.match(page, /تفعيل خدمة الإعدادي/);
-  assert.match(page, /churches\/\$\{church\.id\}\/services/);
+  assert.doesNotMatch(page, /تفعيل خدمة/);
+  assert.doesNotMatch(page, /churches\/\$\{church\.id\}\/services/);
   assert.match(page, /adminServiceSelections/);
   assert.match(page, /serviceKey: adminServiceSelection\(church\)/);
   assert.match(page, /migration016Applied/);

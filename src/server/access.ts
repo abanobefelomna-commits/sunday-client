@@ -49,7 +49,44 @@ export type AccessContext = {
   /** Service the account is currently viewing, when multi-service and scoped. */
   selectedServiceId?: string | null;
   selectedServiceKey?: 'sunday_school' | 'preparatory' | 'secondary' | null;
+  /**
+   * Set only for an account that sees every service (a priest) and has
+   * explicitly chosen one in the service switcher: the classes of that service.
+   * Lists then show that service only; reading a class by id stays governed by
+   * the priest's church-wide authorization.
+   */
+  selectedServiceClassIds?: string[];
 };
+
+/**
+ * Administrator privilege is evaluated per service.
+ *
+ * The account-level role (`users.role`, servant role, RBAC) says the person is
+ * an administrator somewhere; in a multi-service church it only applies inside
+ * a service where that account holds an active administrator membership. An
+ * administrator of one service is an ordinary member (or nothing) in another,
+ * so membership in a second service never raises or leaks privilege.
+ *
+ * Unchanged on purpose: legacy / single-service churches, priests (church-wide
+ * by design) and accounts that have no service membership at all (their class
+ * scope is already empty, so legacy account-level privilege is kept).
+ */
+export function resolveServicePrivilege(input: {
+  accountPrivileged: boolean;
+  serviceScoped?: boolean;
+  allServices?: boolean;
+  serviceIds?: readonly string[];
+  adminServiceIds?: readonly string[];
+  selectedServiceId?: string | null;
+}): boolean {
+  if (!input.accountPrivileged) return false;
+  if (!input.serviceScoped || input.allServices) return true;
+  if ((input.serviceIds?.length ?? 0) === 0) return true;
+  return (
+    !!input.selectedServiceId &&
+    (input.adminServiceIds ?? []).includes(input.selectedServiceId)
+  );
+}
 
 /**
  * True when the account is restricted to its services. Priests are never
@@ -198,8 +235,13 @@ export function readScopeClassIds(
     readAllClasses?: boolean;
     serviceScoped?: boolean;
     allServices?: boolean;
+    selectedServiceClassIds?: string[];
   },
 ): string[] | null {
+  // A priest who picked one service in the switcher lists that service only.
+  if (access.allServices === true && access.selectedServiceClassIds) {
+    return uniqueIds(access.selectedServiceClassIds);
+  }
   // In a multi-service church nothing may read across service boundaries.
   // `classIds` is already restricted to the services this account may use.
   if (isServiceScopedAccess(access)) return effectiveClassIds(access);

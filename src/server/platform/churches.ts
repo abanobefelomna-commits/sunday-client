@@ -512,7 +512,7 @@ export async function listChurches(filters: ChurchListFilters): Promise<{
      WHERE ($1::text IS NULL OR c."name" ILIKE '%' || $1 || '%' ESCAPE '\\' OR c."slug" ILIKE '%' || $1 || '%' ESCAPE '\\'
             OR c."contactEmail" ILIKE '%' || $1 || '%' ESCAPE '\\')
        AND ($2::text IS NULL OR c."status" = $2)
-       AND c."status" <> 'archived'
+       AND ($2::text = 'archived' OR c."status" <> 'archived')
      ORDER BY c."createdAt" DESC
      LIMIT $3 OFFSET $4`,
     [search, status, filters.limit, offset],
@@ -522,7 +522,7 @@ export async function listChurches(filters: ChurchListFilters): Promise<{
      WHERE ($1::text IS NULL OR c."name" ILIKE '%' || $1 || '%' ESCAPE '\\' OR c."slug" ILIKE '%' || $1 || '%' ESCAPE '\\'
             OR c."contactEmail" ILIKE '%' || $1 || '%' ESCAPE '\\')
        AND ($2::text IS NULL OR c."status" = $2)
-       AND c."status" <> 'archived'`,
+       AND ($2::text = 'archived' OR c."status" <> 'archived')`,
     [search, status],
   );
   const total = count?.total ?? 0;

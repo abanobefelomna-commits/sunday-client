@@ -26,6 +26,34 @@ export const PREPARATORY_SERVICE_KEY: ServiceKey = 'preparatory';
 export type ServiceMembershipRole = 'admin' | 'servant' | 'class_leader';
 export type ServiceMembershipStatus = 'pending' | 'active' | 'rejected';
 
+export const SERVICE_MEMBERSHIP_ROLES: readonly ServiceMembershipRole[] = [
+  'admin',
+  'servant',
+  'class_leader',
+];
+
+export function isServiceMembershipRole(value: unknown): value is ServiceMembershipRole {
+  return (
+    typeof value === 'string' &&
+    (SERVICE_MEMBERSHIP_ROLES as readonly string[]).includes(value)
+  );
+}
+
+/**
+ * Deterministic service an account views when it has not chosen one: the first
+ * of its own services by `sortOrder`. A multi-service account therefore always
+ * sees exactly one service at a time and never a mixed view, and its
+ * administrator privilege is evaluated against that one service.
+ */
+export function pickDefaultServiceId(input: {
+  activeServices: ReadonlyArray<{ id: string; sortOrder: number }>;
+  serviceIds: readonly string[];
+}): string | null {
+  const allowed = new Set(input.serviceIds);
+  const ordered = [...input.activeServices].sort((a, b) => a.sortOrder - b.sortOrder);
+  return ordered.find((service) => allowed.has(service.id))?.id ?? null;
+}
+
 export function isServiceKey(value: unknown): value is ServiceKey {
   return typeof value === 'string' && (SERVICE_KEYS as readonly string[]).includes(value);
 }
@@ -289,6 +317,131 @@ export async function grantSingleActiveServiceMembership(
     role,
     status: 'active',
   });
+}
+
+export interface UserServiceStatus {
+  serviceId: string;
+  key: ServiceKey;
+  name: string;
+  sortOrder: number;
+  membership: { role: ServiceMembershipRole; status: ServiceMembershipStatus } | null;
+}
+
+/**
+ * Every active service with this account's own membership in it (if any).
+ * Used by the "join another service" screen; it reveals nothing about other
+ * accounts.
+ */
+export async function loadUserServiceStatuses(userId: string): Promise<UserServiceStatus[]> {
+  if (!(await hasServicesSchema())) return [];
+  const rows = await query<{
+    serviceId: string;
+    key: ServiceKey;
+    name: string;
+    sortOrder: number;
+    role: ServiceMembershipRole | null;
+    status: ServiceMembershipStatus | null;
+  }>(
+    `SELECT s."id" AS "serviceId", s."key", s."name", s."sortOrder",
+            m."role", m."status"
+     FROM "services" s
+     LEFT JOIN "user_service_memberships" m
+       ON m."serviceId" = s."id" AND m."userId" = $1
+     WHERE s."isActive" = true
+     ORDER BY s."sortOrder" ASC, s."key" ASC`,
+    [userId],
+  );
+  return rows.map((row) => ({
+    serviceId: row.serviceId,
+    key: row.key,
+    name: row.name,
+    sortOrder: row.sortOrder,
+    membership:
+      row.role && row.status ? { role: row.role, status: row.status } : null,
+  }));
+}
+
+export type ServiceJoinOutcome =
+  | { ok: true; membershipId: string; status: ServiceMembershipStatus; classRequested: boolean }
+  | { ok: false; code: 'SERVICE_UNAVAILABLE' | 'ALREADY_MEMBER' };
+
+/**
+ * Add (or, after a rejection, re-open) one service membership for an existing
+ * account. The membership row and its optional class request are written by a
+ * single SQL statement, so a failure can never leave a membership without its
+ * class request or the reverse.
+ *
+ * Uniqueness is enforced by `UQ_user_service_memberships_user_service`: a
+ * pending or active membership is never overwritten, which makes concurrent
+ * duplicate submissions harmless. The only allowed changes to an existing row
+ * are a re-application after a rejection and an upgrade to administrator
+ * through a valid service-bound administrator code (`status = 'active'`).
+ */
+export async function createServiceMembershipRequest(input: {
+  userId: string;
+  serviceKey: ServiceKey;
+  role: ServiceMembershipRole;
+  status: Extract<ServiceMembershipStatus, 'pending' | 'active'>;
+  servantId?: string | null;
+  classId?: string | null;
+  classRequestNote?: string | null;
+}): Promise<ServiceJoinOutcome> {
+  if (!(await hasServicesSchema())) return { ok: false, code: 'SERVICE_UNAVAILABLE' };
+
+  const rows = await query<{ id: string; status: ServiceMembershipStatus; requests: number }>(
+    `WITH membership AS (
+       INSERT INTO "user_service_memberships" AS m
+         ("id", "userId", "serviceId", "role", "status", "decidedAt", "createdAt")
+       SELECT uuid_generate_v4(), $1, s."id", $3, $4,
+              CASE WHEN $4 = 'pending' THEN NULL ELSE now() END, now()
+       FROM "services" s
+       WHERE s."key" = $2 AND s."isActive" = true
+       ON CONFLICT ("userId", "serviceId") DO UPDATE
+         SET "role" = EXCLUDED."role",
+             "status" = EXCLUDED."status",
+             "decidedBy" = NULL,
+             "decidedAt" = EXCLUDED."decidedAt",
+             "createdAt" = now()
+         WHERE m."status" = 'rejected'
+            OR (EXCLUDED."role" = 'admin' AND EXCLUDED."status" = 'active' AND m."role" <> 'admin')
+       RETURNING m."id", m."status"
+     ), class_request AS (
+       INSERT INTO "class_leadership_requests"
+         ("id", "userId", "servantId", "classId", "status", "requestedAt", "decisionNote")
+       SELECT uuid_generate_v4(), $1, $5::uuid, $6::uuid, 'pending', now(), $7
+       FROM membership
+       WHERE $5::uuid IS NOT NULL AND $6::uuid IS NOT NULL
+       ON CONFLICT ("userId", "classId") WHERE "status" = 'pending' DO NOTHING
+       RETURNING "id"
+     )
+     SELECT membership."id", membership."status",
+            (SELECT COUNT(*)::int FROM class_request) AS "requests"
+     FROM membership`,
+    [
+      input.userId,
+      input.serviceKey,
+      input.role,
+      input.status,
+      input.servantId ?? null,
+      input.classId ?? null,
+      input.classRequestNote ?? null,
+    ],
+  );
+
+  const row = rows[0];
+  if (!row) {
+    const service = await queryOne<{ id: string }>(
+      `SELECT "id" FROM "services" WHERE "key" = $1 AND "isActive" = true LIMIT 1`,
+      [input.serviceKey],
+    );
+    return { ok: false, code: service ? 'ALREADY_MEMBER' : 'SERVICE_UNAVAILABLE' };
+  }
+  return {
+    ok: true,
+    membershipId: row.id,
+    status: row.status,
+    classRequested: (row.requests ?? 0) > 0,
+  };
 }
 
 export interface ServiceSelectionAccess {

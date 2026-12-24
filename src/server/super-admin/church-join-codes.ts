@@ -490,6 +490,70 @@ export async function issueChurchInvitationCode(
   return code;
 }
 
+/** Upper limit for one bulk request. */
+export const MAX_BULK_INVITATION_CODES = 20;
+
+/**
+ * Issue several single-use administrator or priest invitations at once. One
+ * INSERT creates the whole batch, so it either succeeds completely or not at
+ * all, and existing codes are never touched.
+ */
+export async function issueChurchInvitationCodes(
+  churchId: string,
+  ip: string | null | undefined,
+  purpose: Exclude<ChurchCodePurpose, 'join'>,
+  count: number,
+  options: RotateChurchCodeOptions = {},
+): Promise<string[] | null> {
+  if (purpose === 'class_leader') throw new ClassLeaderCodeManagementError();
+  if (!Number.isInteger(count) || count < 1 || count > MAX_BULK_INVITATION_CODES) {
+    throw new RangeError(`Invitation count must be from 1 to ${MAX_BULK_INVITATION_CODES}.`);
+  }
+  const readiness = await churchCodeSchemaReadiness();
+  requireMigration(readiness.migration008Applied, '008');
+  requireMigration(readiness.migration009Applied, '009');
+
+  const expiresInHours = validateExpiryHours(options.expiresInHours ?? 24, 24);
+  const codes = Array.from({ length: count }, () => generateChurchCode());
+  const serviceKey = purpose === 'admin'
+    ? normalizeCodeServiceKey(options.serviceKey, readiness)
+    : null;
+  const hasServiceColumn = readiness.serviceKeyPresent;
+  let inserted: Array<{ id: string }>;
+  try {
+    inserted = await platformQuery<{ id: string }>(
+      `INSERT INTO "church_codes"
+         ("id", "churchId", "code", "purpose", "revoked", "expiresAt", "maxUses", "usedCount", "createdBy"${hasServiceColumn ? ', "serviceKey"' : ''}, "createdAt", "updatedAt")
+       SELECT uuid_generate_v4(), c."id", batch."code", $2, false,
+              now() + ($4 || ' hours')::interval, 1, 0, $5${hasServiceColumn ? ', $6' : ''}, now(), now()
+       FROM "churches" c
+       CROSS JOIN unnest($3::text[]) AS batch("code")
+       WHERE c."id" = $1 AND c."status" <> 'archived'
+       RETURNING "id"`,
+      hasServiceColumn
+        ? [churchId, purpose, codes, String(expiresInHours), options.createdBy ?? null, serviceKey]
+        : [churchId, purpose, codes, String(expiresInHours), options.createdBy ?? null],
+    );
+  } catch (error: unknown) {
+    if ((error as { code?: string } | null)?.code === '23505') {
+      throw new ChurchCodeIssueConflictError();
+    }
+    throw error;
+  }
+
+  if (inserted.length === 0) return null;
+  await recordAuditBestEffort({
+    actorId: options.createdBy ?? null,
+    actorType: 'platform_admin',
+    action: `church_${purpose}_code.bulk_issued`,
+    entityType: 'church',
+    entityId: churchId,
+    ip,
+    after: { purpose, count: inserted.length, maxUses: 1, expiresInHours, serviceKey },
+  });
+  return codes;
+}
+
 /**
  * Rotate exactly one active code by its server-side record ID. The old row is
  * revoked and the replacement inserted in one statement/transaction; expiry,

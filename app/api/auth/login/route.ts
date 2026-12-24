@@ -244,9 +244,8 @@ export async function POST(req: Request) {
           classIds: access.classIds,
           ledClassIds: access.ledClassIds ?? [],
           permissions: access.permissions,
-          services: access.serviceScoped && !access.allServices
-            ? (access.availableServices ?? [])
-            : [],
+          services: access.serviceScoped ? (access.availableServices ?? []) : [],
+          canViewAllServices: access.allServices === true,
           selectedServiceKey: access.selectedServiceKey ?? null,
         },
         church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },

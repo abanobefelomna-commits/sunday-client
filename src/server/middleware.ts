@@ -8,6 +8,7 @@ import {
   isPriestAccess,
   resolvePrivilegedAccess,
   resolveReadAllClasses,
+  resolveServicePrivilege,
   type AccessContext,
 } from './access';
 import { requireTenantContext, getTenantContext } from './tenant/context';
@@ -25,6 +26,8 @@ import { measureTiming } from './server-timing';
 import {
   loadServiceAccess,
   loadServiceClassIds,
+  normalizeServiceKey,
+  pickDefaultServiceId,
   readExplicitServiceKey,
   resolveRequestedServiceId,
 } from './services';
@@ -61,8 +64,13 @@ export type TenantAccessContext = CachedTenantAccessContext;
 export async function getAccessContext(user: JwtUserPayload): Promise<TenantAccessContext> {
   return measureTiming('access', async () => {
   const tenantId = getTenantContext()?.churchId ?? 'unknown';
+  const requestedServiceKey = getTenantContext()?.requestedServiceKey ?? null;
+  // The snapshot is narrowed to the selected service, so the (normalised)
+  // selection is part of the cache key. Without it, switching service would
+  // keep serving the previous service's scope for up to the cache TTL.
+  const cacheTenantKey = `${tenantId}#${normalizeServiceKey(requestedServiceKey) ?? ''}`;
   const now = Date.now();
-  const cached = getCachedAccessContext(tenantId, user.sub, now);
+  const cached = getCachedAccessContext(cacheTenantKey, user.sub, now);
   if (cached) {
     return cached;
   }
@@ -148,7 +156,7 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
 
   // Privilege is derived only from live database rows and explicit RBAC
   // permissions; a stale JWT role can never elevate an account.
-  const privileged = resolvePrivilegedAccess({
+  const accountPrivileged = resolvePrivilegedAccess({
     accountRole,
     servantRole,
     permissions,
@@ -172,7 +180,7 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
     classIds = classIds.filter((id) => allowedClasses.has(id));
     ledClassIds = ledClassIds.filter((id) => allowedClasses.has(id));
 
-    if (privileged && serviceAccess.adminServiceIds.length > 0) {
+    if (accountPrivileged && serviceAccess.adminServiceIds.length > 0) {
       const adminClassIds = await loadServiceClassIds(serviceAccess.adminServiceIds);
       classIds = [...new Set([...classIds, ...adminClassIds])];
     }
@@ -182,14 +190,40 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
   // is validated against the active memberships, and a stale or spoofed value
   // is ignored instead of failing the request. Priests keep church-wide
   // visibility by design; legacy and single-service churches are unchanged.
-  const requestedServiceKey = getTenantContext()?.requestedServiceKey ?? null;
   const selection = resolveRequestedServiceId(serviceAccess, requestedServiceKey);
-  const selectedServiceId = selection.ok ? selection.serviceId : null;
+  let selectedServiceId = selection.ok ? selection.serviceId : null;
+  const scopedAccount =
+    serviceAccess.schemaPresent && serviceAccess.serviceScoped && !serviceAccess.allServices;
+  // A multi-service account always views exactly one service. Without a valid
+  // choice it gets its first own service, never a mixed view of all of them.
+  if (!selectedServiceId && scopedAccount) {
+    selectedServiceId = pickDefaultServiceId({
+      activeServices: serviceAccess.activeServices,
+      serviceIds: serviceAccess.serviceIds,
+    });
+  }
   if (selectedServiceId && !serviceAccess.allServices) {
     const selectedClassIds = new Set(await loadServiceClassIds([selectedServiceId]));
     classIds = classIds.filter((id) => selectedClassIds.has(id));
     ledClassIds = ledClassIds.filter((id) => selectedClassIds.has(id));
   }
+  // A priest sees every service, but an explicit switcher choice narrows the
+  // lists to that one service so data of two services is never mixed.
+  let selectedServiceClassIds: string[] | undefined;
+  if (selectedServiceId && serviceAccess.allServices) {
+    selectedServiceClassIds = await loadServiceClassIds([selectedServiceId]);
+  }
+
+  // Administrator privilege only applies inside a service the account
+  // administers; membership in another service never raises it.
+  const privileged = resolveServicePrivilege({
+    accountPrivileged,
+    serviceScoped: serviceAccess.schemaPresent && serviceAccess.serviceScoped,
+    allServices: serviceAccess.allServices,
+    serviceIds: serviceAccess.serviceIds,
+    adminServiceIds: serviceAccess.adminServiceIds,
+    selectedServiceId,
+  });
 
   const allowedServiceIds = new Set(
     serviceAccess.allServices
@@ -220,9 +254,10 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
     selectedServiceKey: selectedServiceId
       ? serviceAccess.serviceKeyById[selectedServiceId] ?? null
       : null,
+    selectedServiceClassIds,
   };
 
-  setCachedAccessContext(tenantId, user.sub, access, now);
+  setCachedAccessContext(cacheTenantKey, user.sub, access, now);
 
   return access;
   });

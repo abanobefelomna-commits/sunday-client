@@ -33,8 +33,11 @@ export default function ChurchProvisioningFlow() {
     }, 0);
   }, []);
 
+  const jobStatus = status?.status;
+  const canRetry = status?.canRetry;
+
   useEffect(() => {
-    if (!jobId || !token || status?.status === "succeeded" || (status?.status === "failed" && !status.canRetry)) return;
+    if (!jobId || !token || jobStatus === "succeeded" || (jobStatus === "failed" && !canRetry)) return;
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const poll = async () => {
@@ -55,7 +58,7 @@ export default function ChurchProvisioningFlow() {
     };
     void poll();
     return () => { active = false; if (timer) clearTimeout(timer); };
-  }, [jobId, token, status?.status]);
+  }, [jobId, token, jobStatus, canRetry]);
 
   const completed = status?.status === "succeeded";
   const failed = (status?.status === "failed" && !status.canRetry) || status?.status === "canceled";

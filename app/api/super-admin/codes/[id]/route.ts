@@ -13,6 +13,11 @@ const PRIVATE_HEADERS = {
   Pragma: 'no-cache',
   Vary: 'Cookie',
 };
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+function invalidCodeId() {
+  return NextResponse.json({ code: 'INVALID_CODE_ID' }, { status: 400, headers: PRIVATE_HEADERS });
+}
 
 export async function GET(req: Request, context: RouteContext) {
   const originError = requireSameOrigin(req);
@@ -22,9 +27,7 @@ export async function GET(req: Request, context: RouteContext) {
   if (errorResponse) return errorResponse;
 
   const { id } = await context.params;
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)) {
-    return NextResponse.json({ code: 'INVALID_CODE_ID' }, { status: 400, headers: PRIVATE_HEADERS });
-  }
+  if (!UUID_PATTERN.test(id)) return invalidCodeId();
 
   try {
     const data = await getChurchCreationCodeForSuperAdmin(id);
@@ -55,10 +58,11 @@ export async function DELETE(req: Request, context: RouteContext) {
   if (errorResponse) return errorResponse;
 
   const { id } = await context.params;
+  if (!UUID_PATTERN.test(id)) return invalidCodeId();
   const ip = getRequestIp(req);
 
   try {
-    const success = await revokeChurchCreationCode(id, ip);
+    const success = await revokeChurchCreationCode(id, ip, auth.user?.sub ?? null);
     if (!success) {
       return NextResponse.json(
         { message: 'الرمز غير موجود أو ملغي مسبقاً', code: 'CODE_NOT_FOUND' },
@@ -88,13 +92,21 @@ export async function PATCH(req: Request, context: RouteContext) {
   if (errorResponse) return errorResponse;
 
   const { id } = await context.params;
+  if (!UUID_PATTERN.test(id)) return invalidCodeId();
   const ip = getRequestIp(req);
 
-  let body: { action?: string };
+  let body: { action?: string } | null;
   try {
     body = await req.json();
   } catch {
-    body = {};
+    body = null;
+  }
+  // Revoking is destructive: it must be asked for explicitly.
+  if (body?.action !== 'rotate' && body?.action !== 'revoke') {
+    return NextResponse.json(
+      { message: 'الإجراء غير صالح', code: 'INVALID_ACTION' },
+      { status: 400, headers: PRIVATE_HEADERS },
+    );
   }
 
   try {
@@ -123,8 +135,7 @@ export async function PATCH(req: Request, context: RouteContext) {
       return applySuperAdminRefreshCookies(res, auth.newTokens);
     }
 
-    // Default patch action is revoke
-    const success = await revokeChurchCreationCode(id, ip);
+    const success = await revokeChurchCreationCode(id, ip, auth.user?.sub ?? null);
     const res = NextResponse.json(
       { success, message: success ? 'تم إلغاء الرمز بنجاح.' : 'الرمز غير موجود.' },
       { status: success ? 200 : 404, headers: { 'Cache-Control': 'no-store' } },

@@ -66,9 +66,10 @@ async function GETHandler(req: Request) {
     classIds: access.classIds,
     ledClassIds: access.ledClassIds ?? [],
     permissions: access.permissions,
-    services: access.serviceScoped && !access.allServices
-      ? (access.availableServices ?? [])
-      : [],
+    // Every account in a multi-service church sees the services it may use;
+    // a priest sees all of them and may narrow to one.
+    services: access.serviceScoped ? (access.availableServices ?? []) : [],
+    canViewAllServices: access.allServices === true,
     selectedServiceKey: access.selectedServiceKey ?? null,
     church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
   });

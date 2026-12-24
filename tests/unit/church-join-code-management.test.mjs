@@ -141,7 +141,7 @@ test('registration roles are derived from one centrally resolved code', () => {
   assert.doesNotMatch(registerPage, /servantRole:/);
   assert.match(registerPage, /registration\.role/);
   assert.match(registerPage, /const needsClass = selectedRole === "servant" \|\| selectedRole === "class_leader"/);
-  assert.match(registerPage, /const showCodeEntry =\s*selectedRole === "admin" \|\| selectedRole === "priest"/);
+  assert.match(registerPage, /const showCodeEntry =\s*\(selectedRole === "admin" \|\| selectedRole === "priest"\) && serviceReady;/);
   assert.doesNotMatch(registerPage, /register\.classLeaderNoCode/);
   assert.doesNotMatch(registerPage, /requiresEmailVerification|verify-email|verificationSent/);
   assert.match(registerPage, /withChurchParam\([\s\S]*"\/dashboard"/);

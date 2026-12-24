@@ -33,6 +33,8 @@ export type DefaultClassSeed = {
   readonly sortOrder: number;
 };
 
+export const SERVICE_DEFAULT_ACADEMIC_YEAR = 'غير محدد';
+
 /**
  * Default classes per service key. Keys stay plain strings so this module can
  * be imported by client components without pulling the server service module.

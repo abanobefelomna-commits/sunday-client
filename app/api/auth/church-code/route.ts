@@ -68,6 +68,10 @@ export async function POST(req: Request) {
         purpose: resolved.purpose,
         role: resolved.role,
         className: resolved.purpose === 'class_leader' ? resolved.className : null,
+        // An administrator code is bound to one service (legacy codes belong to
+        // Sunday school). Priest codes are church-wide, so they carry none.
+        serviceKey:
+          resolved.purpose === 'admin' ? resolved.serviceKey ?? 'sunday_school' : null,
       },
     },
     { headers: NO_STORE },

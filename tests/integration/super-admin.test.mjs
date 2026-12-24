@@ -303,7 +303,7 @@ test('Super Admin & Church Creation Authorization System', { skip: skipPlatform 
     });
 
     assert.ok(created.id);
-    assert.match(created.code, /^CC-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    assert.match(created.code, /^CC-(?:[A-Z0-9]{4}-){6}[A-Z0-9]{2}$/);
     assert.equal(created.codePrefix, created.code.slice(0, 7));
     assert.equal(created.maxUses, 2);
 

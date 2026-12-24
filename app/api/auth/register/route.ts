@@ -215,13 +215,25 @@ export async function POST(req: Request) {
             ? 'priest'
             : 'servant';
 
+        // An administrator code is bound to one service. The service the
+        // applicant picked in the form must be that same service: a code for
+        // one service can never register an administrator of another.
+        const requestedServiceKeyInput = normalizeServiceKey(body.serviceKey);
+        if (authorizedRole === 'admin') {
+          const codeService: ServiceKey = isServiceKey(resolvedCode?.serviceKey)
+            ? resolvedCode!.serviceKey!
+            : DEFAULT_SERVICE_KEY;
+          if (requestedServiceKeyInput && requestedServiceKeyInput !== codeService) {
+            return badRequest('رمز المسؤول مخصص لخدمة أخرى غير التي اخترتها');
+          }
+        }
+
         // Service selection is part of the public registration flow once a
         // church has more than one active service. A single-service church
         // keeps the legacy automatic membership, and a tenant without the
         // services schema never sees this step.
         const activeServices = isPrivileged ? [] : await listActiveServices();
         const serviceScopedRegistration = activeServices.length > 1;
-        const requestedServiceKeyInput = normalizeServiceKey(body.serviceKey);
         let requestedServiceKey: ServiceKey | null = null;
         if (!isPrivileged) {
           if (serviceScopedRegistration) {
@@ -548,9 +560,8 @@ export async function POST(req: Request) {
             classIds: access.classIds,
             ledClassIds: access.ledClassIds ?? [],
             permissions: access.permissions,
-            services: access.serviceScoped && !access.allServices
-              ? (access.availableServices ?? [])
-              : [],
+            services: access.serviceScoped ? (access.availableServices ?? []) : [],
+            canViewAllServices: access.allServices === true,
             selectedServiceKey: access.selectedServiceKey ?? null,
           },
           church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },

@@ -69,22 +69,21 @@ test('D2: secondary defaults and promotion chain are the three secondary grades'
   assert.equal(nextDefaultGrade('general'), null);
 });
 
-test('D3: activation can toggle and seed the secondary service', () => {
+test('D3: manual activation is retired and the secondary service is seeded automatically', () => {
   const route = read('app/api/super-admin/churches/[churchId]/services/route.ts');
   const classes = read('src/server/classes.ts');
 
-  assert.match(route, /TOGGLEABLE_SERVICES = new Set<ServiceKey>\(\['preparatory', 'secondary'\]\)/);
-  assert.match(route, /ensureServiceDefaultClasses\(key\)/);
+  assert.match(route, /SERVICE_ACTIVATION_RETIRED/);
+  assert.match(route, /status: 410/);
+  assert.match(classes, /'preparatory', 'secondary'/);
   assert.match(classes, /SERVICE_DEFAULT_CLASSES\[serviceKey\]/);
 });
 
-test('D4: the Super Admin dashboard activates both prepared services', () => {
+test('D4: the Super Admin dashboard offers all three services without activation', () => {
   const dashboard = read('app/super-admin/dashboard/page.tsx');
 
-  assert.match(dashboard, /handleActivateChurchService\(\s*church: ChurchItem,\s*serviceKey: "preparatory" \| "secondary",?\s*\)/);
-  assert.match(dashboard, /handleActivateChurchService\(church, "preparatory"\)/);
-  assert.match(dashboard, /handleActivateChurchService\(church, "secondary"\)/);
-  assert.match(dashboard, /تفعيل خدمة الثانوي/);
+  assert.doesNotMatch(dashboard, /handleActivateChurchService/);
+  assert.doesNotMatch(dashboard, /تفعيل خدمة/);
   assert.match(dashboard, /<option value="secondary"/);
   assert.match(dashboard, /"sunday_school" \| "preparatory" \| "secondary"/);
 });
@@ -219,5 +218,6 @@ test('D10: the tenant migration runner supports migration 024', () => {
   assert.match(runner, /name === '024_secondary_service'/);
   assert.match(runner, /secondary grades and the service row are present/);
   assert.match(runner, /to_regclass\('public\.services'\)/);
-  assert.match(runner, /018-024/);
+  // Migrations run oldest first, so 024 must follow 023 in the runner's target list.
+  assert.match(runner, /'023_services_foundation',\s*'024_secondary_service'/);
 });

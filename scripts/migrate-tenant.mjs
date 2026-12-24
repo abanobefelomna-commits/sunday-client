@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * Verify an existing church database and, only when explicitly requested,
- * apply the pending tenant migrations 018 through 024 in order after
+ * apply the pending tenant migrations 018 through 026 in order after
  * confirming the target identity, migration history, and backup.
  * New tenant databases are provisioned through the generated schema bundle.
  *
  * Read-only:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug>
- * Apply all pending 018-024:
+ * Apply all pending 018-026:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug> \
  *     --apply --backup-reference <snapshot-id> --confirm-tenant-migration
  * Apply one migration:
@@ -54,6 +54,8 @@ const TARGETS = [
   '022_attendance_clear',
   '023_services_foundation',
   '024_secondary_service',
+  '025_media_metadata',
+  '026_services_always_active',
 ];
 
 const requested = optionAll('--migration')
@@ -249,6 +251,79 @@ async function inspectTarget(name) {
         : 'secondary service schema is incomplete',
     };
   }
+  if (name === '025_media_metadata') {
+    const rows = await sql.query(
+      `SELECT table_name, column_name
+       FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND ((table_name = 'servants' AND column_name IN ('avatarVersion', 'avatarBytes'))
+           OR (table_name = 'users' AND column_name IN ('avatarVersion', 'avatarBytes'))
+           OR (table_name = 'children' AND column_name IN ('avatarVersion', 'avatarBytes'))
+           OR (table_name = 'classes' AND column_name IN ('imageVersion', 'imageBytes'))
+           OR (table_name = 'news' AND column_name IN ('imageVersion', 'imageBytes')))`,
+    );
+    const ok = rows.length === 10;
+    return {
+      ok,
+      detail: ok
+        ? 'media metadata columns are present'
+        : 'media metadata columns are incomplete',
+    };
+  }
+  if (name === '026_services_always_active') {
+    // Probe only objects that exist, so a legacy tenant reports "pending"
+    // instead of failing on a missing relation.
+    const [objects] = await sql.query(
+      `SELECT
+         to_regclass('public.services') IS NOT NULL AS "servicesTable",
+         to_regclass('public.user_service_memberships') IS NOT NULL AS "membershipsTable",
+         EXISTS (
+           SELECT 1 FROM information_schema.columns
+           WHERE table_schema = 'public'
+             AND table_name = 'classes'
+             AND column_name = 'serviceId'
+         ) AS "serviceIdColumn"`,
+    );
+    if (
+      objects?.servicesTable !== true ||
+      objects?.membershipsTable !== true ||
+      objects?.serviceIdColumn !== true
+    ) {
+      return { ok: false, detail: 'services foundation (023) is not applied yet' };
+    }
+    const [state] = await sql.query(
+      `SELECT
+         (SELECT COUNT(*)::int FROM "services"
+          WHERE "key" IN ('sunday_school', 'preparatory', 'secondary')
+            AND "isActive" = true) AS "activeServices",
+         NOT EXISTS (
+           SELECT 1 FROM "classes"
+           WHERE "serviceId" IS NULL AND "deletedAt" IS NULL
+         ) AS "classesAttached",
+         NOT EXISTS (
+           SELECT 1 FROM "users" u
+           WHERE u."role"::text <> 'priest'
+             AND NOT EXISTS (
+               SELECT 1 FROM "user_roles" ur
+               JOIN "roles" r ON r."id" = ur."roleId"
+               WHERE ur."userId" = u."id" AND r."code" = 'PRIEST'
+             )
+             AND NOT EXISTS (
+               SELECT 1 FROM "user_service_memberships" m WHERE m."userId" = u."id"
+             )
+         ) AS "membersCovered"`,
+    );
+    const ok =
+      state?.activeServices === 3 &&
+      state?.classesAttached === true &&
+      state?.membersCovered === true;
+    return {
+      ok,
+      detail: ok
+        ? 'all three services are active and every account has a membership or is a priest'
+        : 'services are not all active, a class has no service, or an account has no membership',
+    };
+  }
   return { ok: false, detail: 'unknown migration' };
 }
 
@@ -263,7 +338,7 @@ try {
   const missingTables = ['tenant_identity', 'tenant_migrations', 'users', 'servants', 'classes']
     .filter((name) => !tables.has(name));
   if (missingTables.length > 0) {
-    fail(`Tenant schema is not ready for migrations 018-024; missing required tables: ${missingTables.join(', ')}.`);
+    fail(`Tenant schema is not ready for migrations 018-026; missing required tables: ${missingTables.join(', ')}.`);
   }
 
   const identities = await sql.query(
@@ -319,7 +394,7 @@ try {
         fail(`${name} is recorded but its schema is incomplete; refusing to continue.`);
       }
     }
-    console.log('All target migrations 018-024 are already recorded and verified; no changes made.');
+    console.log('All target migrations 018-026 are already recorded and verified; no changes made.');
     process.exit(0);
   }
 

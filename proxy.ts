@@ -25,6 +25,7 @@ const PROTECTED_PREFIXES = [
   "/profile",
   "/promotion",
   "/servants",
+  "/join-service",
   "/app",
   "/assistant",
   "/activities",

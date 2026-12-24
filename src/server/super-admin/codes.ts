@@ -188,7 +188,11 @@ export async function getChurchCreationCodeForSuperAdmin(codeId: string): Promis
 /**
  * Revoke a church creation code immediately.
  */
-export async function revokeChurchCreationCode(codeId: string, ip?: string | null): Promise<boolean> {
+export async function revokeChurchCreationCode(
+  codeId: string,
+  ip?: string | null,
+  actorId?: string | null,
+): Promise<boolean> {
   const updated = await platformQueryOne<{ id: string }>(
     `UPDATE "church_creation_codes"
      SET "status" = 'revoked', "revokedAt" = now(), "updatedAt" = now()
@@ -199,6 +203,7 @@ export async function revokeChurchCreationCode(codeId: string, ip?: string | nul
 
   if (updated) {
     await recordPlatformAudit({
+      actorId: actorId ?? null,
       actorType: 'platform_admin',
       action: 'church_creation_code.revoked',
       entityType: 'church_creation_code',

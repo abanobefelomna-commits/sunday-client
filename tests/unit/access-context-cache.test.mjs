@@ -80,7 +80,8 @@ test('invalidateAccessContextCache is exported from middleware and called on eve
     'app/api/classes/[id]/route.ts',
     'app/api/classes/[id]/priests/route.ts',
     'app/api/service-memberships/route.ts',
-    'app/api/super-admin/churches/[churchId]/services/route.ts',
+    // The Super Admin services route is a 410 tombstone that no longer mutates
+    // access, so it is intentionally not listed here.
   ];
 
   for (const route of routes) {

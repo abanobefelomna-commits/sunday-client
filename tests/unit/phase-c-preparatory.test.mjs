@@ -64,13 +64,13 @@ test('C2: Sunday promotion chain is unchanged and preparatory ends at prep_third
   assert.equal(isPreparatoryGrade('general'), false);
 });
 
-test('C3: activation seeds preparatory defaults once, keyed by service', () => {
-  const activation = read('app/api/super-admin/churches/[churchId]/services/route.ts');
+test('C3: preparatory defaults are seeded automatically, keyed by service', () => {
   const classes = read('src/server/classes.ts');
+  const provisioning = read('src/server/platform/provisioning.ts');
 
-  assert.match(activation, /ensureServiceDefaultClasses\(key\)/);
-  assert.match(activation, /if \(isActive\) \{[\s\S]*ensureServiceDefaultClasses/);
-  assert.match(activation, /seededClasses/);
+  assert.match(classes, /for \(const key of \['preparatory', 'secondary'\] as const\)/);
+  assert.match(classes, /await ensureOtherServiceClasses\(\)/);
+  assert.match(provisioning, /await seedTenantServices\(sql, input\.churchId\)/);
 
   assert.match(classes, /export async function ensureServiceDefaultClasses/);
   assert.match(classes, /SERVICE_DEFAULT_CLASSES\[serviceKey\]/);
@@ -154,7 +154,9 @@ test('C6: registration selects a service and creates a pending membership', () =
 
   assert.match(page, /interface PublicService/);
   assert.match(page, /chooseServiceTitle/);
-  assert.match(page, /serviceKey: needsServiceChoice/);
+  // The service is sent only when the service step applies to the chosen role
+  // (a priest registers once for the whole church).
+  assert.match(page, /serviceKey: serviceStepRequired \? selectedServiceKey : undefined/);
   assert.match(page, /selectedServiceKey/);
 });
 

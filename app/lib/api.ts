@@ -85,6 +85,8 @@ export interface AuthUser {
   }>;
   /** Service currently selected by the persisted switcher, when any. */
   selectedServiceKey?: "sunday_school" | "preparatory" | "secondary" | null;
+  /** True for a priest: every service is available, including an "all services" view. */
+  canViewAllServices?: boolean;
   /** Optional account preference. The browser cookie remains the UI source of truth. */
   locale?: "ar" | "en" | null;
   /** Public church identity returned with login/refresh. */
@@ -574,6 +576,9 @@ function handleExpiredSession(): void {
   } catch {
     // Ignore blocked storage.
   }
+  // Intentional full-page navigation: /logout is a server route handler that
+  // clears the httpOnly cookies, so a client-side router transition would skip it.
+  // eslint-disable-next-line @next/next/no-location-assign-relative-destination
   window.location.assign(`/logout?next=${encodeURIComponent(next)}`);
 }
 

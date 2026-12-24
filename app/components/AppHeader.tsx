@@ -13,6 +13,7 @@ import {
   Search,
   Sun,
   User,
+  UserPlus,
   X,
 } from "lucide-react";
 import CommandPalette from "./CommandPalette";
@@ -256,6 +257,12 @@ export default function AppHeader() {
         : t("header.roleServant");
   const switcherServices = user?.services ?? [];
   const activeServiceKey = user?.selectedServiceKey ?? "";
+  // Only priests keep a church-wide view. Everyone else always works inside
+  // exactly one of the services they belong to, so "all services" is not offered.
+  const canViewAllServices = user?.canViewAllServices === true;
+  // A servant, class leader or administrator may ask to join another service with
+  // the same account. Priests already reach every service.
+  const canJoinAnotherService = !canViewAllServices && switcherServices.length > 0;
 
   // The seeded service names are English, so the header uses the same Arabic
   // labels as the registration screen and falls back to the stored name for
@@ -322,7 +329,9 @@ export default function AppHeader() {
               title={locale === "ar" ? "تبديل الخدمة" : "Switch service"}
               className="header-service-switcher h-9 max-w-[132px] rounded-lg border border-slate-200 bg-white/80 px-2 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200"
             >
-              <option value="">{locale === "ar" ? "كل الخدمات" : "All services"}</option>
+              {canViewAllServices ? (
+                <option value="">{locale === "ar" ? "كل الخدمات" : "All services"}</option>
+              ) : null}
               {switcherServices.map((service) => (
                 <option key={service.id} value={service.key}>
                   {serviceLabel(service)}
@@ -485,7 +494,9 @@ export default function AppHeader() {
                         }}
                         className="ms-auto min-w-0 max-w-[9rem] rounded-lg border border-slate-200 bg-white/80 px-2 py-1 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-900/80 dark:text-slate-200"
                       >
-                        <option value="">{locale === "ar" ? "كل الخدمات" : "All services"}</option>
+                        {canViewAllServices ? (
+                          <option value="">{locale === "ar" ? "كل الخدمات" : "All services"}</option>
+                        ) : null}
                         {switcherServices.map((service) => (
                           <option key={service.id} value={service.key}>
                             {serviceLabel(service)}
@@ -493,6 +504,16 @@ export default function AppHeader() {
                         ))}
                       </select>
                     </label>
+                  ) : null}
+                  {canJoinAnotherService ? (
+                    <Link
+                      href="/join-service"
+                      role="menuitem"
+                      className="px-2.5 py-2 text-sm font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-2.5 text-slate-700 dark:text-slate-200"
+                    >
+                      <UserPlus className="h-4 w-4 opacity-70" aria-hidden="true" />
+                      <span>{locale === "ar" ? "الانضمام إلى خدمة أخرى" : "Join another service"}</span>
+                    </Link>
                   ) : null}
                   <button
                     type="button"

@@ -18,9 +18,12 @@ import {
 } from './providers';
 import { TENANT_MIGRATIONS } from '../tenant/schema.generated';
 import { splitStatements } from '../sql';
-import { DEFAULT_CLASSES } from '../class-defaults';
+import { DEFAULT_CLASSES, SERVICE_DEFAULT_CLASSES } from '../class-defaults';
 import { grantPreviewEntitlements, invalidateEntitlementCache } from './entitlements';
 import { recordPlatformAudit, sanitizeErrorMessage } from './audit';
+
+/** The three services every church owns (same keys as `SERVICE_KEYS`). */
+const SERVICE_KEYS: readonly string[] = Object.keys(SERVICE_DEFAULT_CLASSES);
 
 export interface ProvisioningJobRow {
   id: string;
@@ -47,6 +50,7 @@ const STEP_LABELS: Record<string, string> = {
   apply_migrations: 'تجهيز هيكل البيانات',
   seed_identity: 'تسجيل هوية الكنيسة',
   create_admin: 'إنشاء حساب أمين الخدمة',
+  verify_services: 'التحقق من خدمات الكنيسة الثلاث',
   record_connection: 'تأمين الاتصال بقاعدة البيانات',
   grant_entitlements: 'تفعيل مزايا النسخة التجريبية',
   activate: 'تفعيل الكنيسة',
@@ -58,6 +62,7 @@ const STEP_ORDER = [
   'apply_migrations',
   'seed_identity',
   'create_admin',
+  'verify_services',
   'record_connection',
   'grant_entitlements',
   'activate',
@@ -158,6 +163,122 @@ async function claimJob(jobId: string): Promise<ProvisioningJobRow | null> {
   return loadJob(jobId);
 }
 
+type TenantSql = ReturnType<typeof neon<false, false>>;
+
+/**
+ * Every church owns the three services (created by tenant migration 026). Seed
+ * the default classes of each one and attach any class without a service to
+ * Sunday school. Idempotent: the inserts are keyed by (church, service, grade).
+ */
+async function seedTenantServices(sql: TenantSql, churchId: string): Promise<void> {
+  await sql.query(
+    `UPDATE "classes" SET "serviceId" = (SELECT "id" FROM "services" WHERE "key" = 'sunday_school' LIMIT 1)
+     WHERE "churchId" = $1 AND "serviceId" IS NULL`,
+    [churchId],
+  );
+  for (const serviceKey of SERVICE_KEYS) {
+    const seeds = SERVICE_DEFAULT_CLASSES[serviceKey];
+    if (!seeds?.length) continue;
+    await sql.query(
+      `INSERT INTO "classes"
+         ("id", "churchId", "name", "nameKey", "grade", "academicYear",
+          "isActive", "sortOrder", "serviceId", "createdAt", "updatedAt")
+       SELECT uuid_generate_v4(), $1, defaults.name, lower(trim(defaults.name)),
+              defaults.grade, 'غير محدد', true, defaults.sortOrder, s."id", now(), now()
+       FROM "services" s,
+            unnest($3::text[], $4::text[], $5::integer[]) AS defaults(name, grade, sortOrder)
+       WHERE s."key" = $2
+         AND NOT EXISTS (
+           SELECT 1 FROM "classes" existing
+           WHERE existing."churchId" = $1
+             AND existing."serviceId" = s."id"
+             AND existing."deletedAt" IS NULL
+             AND existing."grade"::text = defaults.grade
+         )
+       ON CONFLICT DO NOTHING`,
+      [
+        churchId,
+        serviceKey,
+        seeds.map((item) => item.name),
+        seeds.map((item) => item.grade),
+        seeds.map((item) => item.sortOrder),
+      ],
+    );
+  }
+}
+
+export interface ServiceProvisioningFacts {
+  totalServices: number;
+  activeExpectedServices: number;
+  classesWithoutService: number;
+  duplicateMemberships: number;
+  servicesWithoutClasses: number;
+  uniqueMembershipIndex: boolean;
+}
+
+/**
+ * Pure evaluation of what a freshly provisioned tenant must look like. Returns
+ * the list of problems; an empty list means the three services are ready.
+ */
+export function describeServiceProvisioningProblems(facts: ServiceProvisioningFacts): string[] {
+  const problems: string[] = [];
+  const expected = SERVICE_KEYS.length;
+  if (facts.totalServices !== expected) {
+    problems.push(`expected ${expected} services, found ${facts.totalServices}`);
+  }
+  if (facts.activeExpectedServices !== expected) {
+    problems.push(`expected ${expected} active services, found ${facts.activeExpectedServices}`);
+  }
+  if (facts.classesWithoutService > 0) problems.push('classes without a service exist');
+  if (facts.duplicateMemberships > 0) problems.push('duplicate service memberships exist');
+  if (facts.servicesWithoutClasses > 0) problems.push('a service has no classes');
+  if (!facts.uniqueMembershipIndex) problems.push('membership uniqueness index is missing');
+  return problems;
+}
+
+/**
+ * Verify a freshly provisioned tenant before the church is marked active. A
+ * church is never activated with a partial service setup.
+ */
+export async function verifyTenantServices(connectionString: string): Promise<void> {
+  const sql = neon(connectionString);
+  const rows = (await sql.query(
+    `SELECT
+       (SELECT COUNT(*)::int FROM "services") AS "totalServices",
+       (SELECT COUNT(*)::int FROM "services"
+         WHERE "key" = ANY($1::text[]) AND "isActive" = true) AS "activeExpectedServices",
+       (SELECT COUNT(*)::int FROM "classes"
+         WHERE "serviceId" IS NULL AND "deletedAt" IS NULL) AS "classesWithoutService",
+       (SELECT COUNT(*)::int FROM (
+          SELECT 1 FROM "user_service_memberships"
+          GROUP BY "userId", "serviceId" HAVING COUNT(*) > 1
+        ) duplicates) AS "duplicateMemberships",
+       (SELECT COUNT(*)::int FROM "services" s
+         WHERE s."key" = ANY($1::text[])
+           AND NOT EXISTS (
+             SELECT 1 FROM "classes" c
+             WHERE c."serviceId" = s."id" AND c."deletedAt" IS NULL
+           )) AS "servicesWithoutClasses",
+       EXISTS (
+         SELECT 1 FROM pg_indexes
+         WHERE indexname = 'UQ_user_service_memberships_user_service'
+       ) AS "uniqueMembershipIndex"`,
+    [[...SERVICE_KEYS]],
+  )) as unknown as ServiceProvisioningFacts[];
+  const facts = rows[0];
+  if (!facts) {
+    throw Object.assign(new Error('Service verification returned no data'), {
+      code: 'SERVICES_VERIFICATION_FAILED',
+    });
+  }
+  const problems = describeServiceProvisioningProblems(facts);
+  if (problems.length > 0) {
+    throw Object.assign(new Error(`Church services are incomplete: ${problems.join('; ')}`), {
+      code: 'SERVICES_VERIFICATION_FAILED',
+    });
+  }
+}
+
 async function seedTenantIdentity(input: {
   connectionString: string;
   churchId: string;
@@ -195,6 +316,7 @@ async function seedTenantIdentity(input: {
       DEFAULT_CLASSES.map((item) => item.sortOrder),
     ],
   );
+  await seedTenantServices(sql, input.churchId);
   await sql.query(
     `INSERT INTO "church_settings" ("key", "value", "updatedAt")
      VALUES ('site.name', to_jsonb($1::text), now())
@@ -269,6 +391,17 @@ async function seedChurchAdministrator(input: {
     `INSERT INTO "user_roles" ("userId", "roleId")
      SELECT $1, "id" FROM "roles" WHERE "code" = 'ADMIN'
      ON CONFLICT DO NOTHING`,
+    [userId],
+  );
+  // The founding administrator administers each of the three services. Without
+  // these rows the scoped-access model would leave the founder with no service.
+  await sql.query(
+    `INSERT INTO "user_service_memberships"
+       ("id", "userId", "serviceId", "role", "status", "decidedAt", "createdAt")
+     SELECT uuid_generate_v4(), $1, s."id", 'admin', 'active', now(), now()
+     FROM "services" s
+     ON CONFLICT ("userId", "serviceId") DO UPDATE
+       SET "role" = 'admin', "status" = 'active', "decidedAt" = now()`,
     [userId],
   );
   await upsertUserMembership({
@@ -396,6 +529,9 @@ export async function provisionChurch(jobId: string, actor?: {
       churchId: job.churchId,
       seed: job.seedPayload,
     });
+
+    await setJobStep(job.id, 'verify_services');
+    await verifyTenantServices(database.connectionString);
 
     // Servant registration is open and needs no invitation code. The legacy
     // join-code notification step is intentionally not emitted: the code is

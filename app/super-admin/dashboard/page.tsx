@@ -19,6 +19,7 @@ import {
   Bell,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ArchivedChurchList, DeleteChurchDialog } from "./church-archive-panel";
 
 interface CreationCode {
   id: string;
@@ -186,8 +187,12 @@ export default function SuperAdminDashboardPage() {
   const [adminServiceSelections, setAdminServiceSelections] = useState<
     Record<string, "sunday_school" | "preparatory" | "secondary">
   >({});
-  const [activatingServiceChurchId, setActivatingServiceChurchId] = useState<string | null>(null);
-  const [activatingServiceKey, setActivatingServiceKey] = useState<"preparatory" | "secondary" | null>(null);
+  const [deletingChurchId, setDeletingChurchId] = useState<string | null>(null);
+  const [archiveRefreshKey, setArchiveRefreshKey] = useState(0);
+  // Applied to the next "Issue code" action.
+  const [issueExpiryHours, setIssueExpiryHours] = useState(24);
+  const [issueCount, setIssueCount] = useState(1);
+  const [issuingCode, setIssuingCode] = useState(false);
 
   // Create Code Modal / State
   const [showGenerateModal, setShowGenerateModal] = useState(false);
@@ -205,6 +210,7 @@ export default function SuperAdminDashboardPage() {
   const [revealedJoinCode, setRevealedJoinCode] = useState<{
     churchName: string;
     purpose: ChurchJoinCode["purpose"];
+    /** Several codes of a bulk issue are joined with new lines. */
     code: string;
     replacedPrevious: boolean;
   } | null>(null);
@@ -482,38 +488,9 @@ export default function SuperAdminDashboardPage() {
     );
   }
 
-  async function handleActivateChurchService(
-    church: ChurchItem,
-    serviceKey: "preparatory" | "secondary",
-  ) {
-    setActivatingServiceChurchId(church.id);
-    setActivatingServiceKey(serviceKey);
-    const serviceName = serviceKey === "preparatory"
-      ? (locale === "en" ? "Preparatory service" : "خدمة الإعدادي")
-      : (locale === "en" ? "Secondary service" : "خدمة الثانوي");
-    try {
-      const res = await fetch(`/api/super-admin/churches/${church.id}/services`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ key: serviceKey, isActive: true }),
-      });
-      const data = await res.json() as { message?: string; seededClasses?: number };
-      if (!res.ok) throw new Error(data.message || "تعذر تفعيل الخدمة");
-      const seeded = typeof data.seededClasses === "number" ? data.seededClasses : null;
-      toast.success(
-        locale === "en"
-          ? `${serviceName} activated for ${church.name}${seeded !== null ? ` (${seeded} new classes)` : ""}.`
-          : `تم تفعيل ${serviceName} لكنيسة ${church.name}${seeded !== null ? ` (${seeded} فصلًا جديدًا)` : ""}.`,
-      );
-    } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : "تعذر تفعيل الخدمة");
-    } finally {
-      setActivatingServiceChurchId(null);
-      setActivatingServiceKey(null);
-    }
-  }
-
   async function handleIssueJoinCode(church: ChurchJoinCode) {
+    if (issuingCode) return;
+    setIssuingCode(true);
     const purposeLabel = churchCodePurposeLabel(church.purpose, locale);
     try {
       const res = await fetch(`/api/super-admin/church-join-codes/${church.churchId}`, {
@@ -522,18 +499,20 @@ export default function SuperAdminDashboardPage() {
         body: JSON.stringify({
           action: "issue",
           purpose: church.purpose,
-          expiresInHours: 24,
+          expiresInHours: issueExpiryHours,
+          count: issueCount,
           ...(church.purpose === "admin"
             ? { serviceKey: adminServiceSelection(church) }
             : {}),
         }),
       });
-      const data = await res.json() as { code?: unknown; message?: string };
+      const data = await res.json() as { code?: unknown; codes?: string[]; message?: string };
       if (!res.ok || typeof data.code !== "string") {
         throw new Error(data.message || "تعذر إصدار الرمز");
       }
 
-      setRevealedJoinCode({ churchName: church.churchName, purpose: church.purpose, code: data.code, replacedPrevious: false });
+      const issued = data.codes?.length ? data.codes.join("\n") : data.code;
+      setRevealedJoinCode({ churchName: church.churchName, purpose: church.purpose, code: issued, replacedPrevious: false });
       toast.success(
         locale === "en"
           ? `${purposeLabel} issued for ${church.churchName}. Copy it now.`
@@ -542,6 +521,8 @@ export default function SuperAdminDashboardPage() {
       await loadData();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : "تعذر إصدار الرمز");
+    } finally {
+      setIssuingCode(false);
     }
   }
 
@@ -811,6 +792,7 @@ export default function SuperAdminDashboardPage() {
               <button
                 type="button"
                 onClick={() => void handleIssueJoinCode(church)}
+                disabled={issuingCode}
                 className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 px-2 py-1.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 dark:border-indigo-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
               >
                 <Plus className="h-3 w-3" />
@@ -822,6 +804,7 @@ export default function SuperAdminDashboardPage() {
           <button
             type="button"
             onClick={() => void handleIssueJoinCode(church)}
+            disabled={issuingCode}
             className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700"
           >
             <Plus className="h-3 w-3" />
@@ -1311,12 +1294,13 @@ export default function SuperAdminDashboardPage() {
                       <th className="py-3.5 px-4 text-start font-bold">الحالة</th>
                       <th className="py-3.5 px-4 text-start font-bold">الخدمات</th>
                       <th className="py-3.5 px-4 text-start font-bold">تاريخ التسجيل</th>
+                      <th className="py-3.5 px-4 text-start font-bold">{locale === "en" ? "Actions" : "الإجراءات"}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
                     {filteredChurches.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="py-10 text-center text-slate-400">
+                        <td colSpan={9} className="py-10 text-center text-slate-400">
                           لا توجد كنائس مطابقة للبحث
                         </td>
                       </tr>
@@ -1374,36 +1358,22 @@ export default function SuperAdminDashboardPage() {
                               </span>
                             )}
                           </td>
-                          <td className="py-3.5 px-4">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => void handleActivateChurchService(church, "preparatory")}
-                                disabled={
-                                  activatingServiceChurchId === church.id || church.status !== "active"
-                                }
-                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:border-indigo-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
-                              >
-                                {activatingServiceChurchId === church.id && activatingServiceKey === "preparatory"
-                                  ? (locale === "en" ? "Activating…" : "جارٍ التفعيل…")
-                                  : (locale === "en" ? "Activate preparatory service" : "تفعيل خدمة الإعدادي")}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void handleActivateChurchService(church, "secondary")}
-                                disabled={
-                                  activatingServiceChurchId === church.id || church.status !== "active"
-                                }
-                                className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 px-2.5 py-1.5 text-[11px] font-bold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50 dark:border-indigo-900 dark:text-indigo-300 dark:hover:bg-indigo-950/40"
-                              >
-                                {activatingServiceChurchId === church.id && activatingServiceKey === "secondary"
-                                  ? (locale === "en" ? "Activating…" : "جارٍ التفعيل…")
-                                  : (locale === "en" ? "Activate secondary service" : "تفعيل خدمة الثانوي")}
-                              </button>
-                            </div>
+                          <td className="py-3.5 px-4 text-[11px] text-slate-600 dark:text-slate-400">
+                            {locale === "en"
+                              ? "Sunday school · Preparatory · Secondary"
+                              : "مدارس الأحد · إعدادي · ثانوي"}
                           </td>
                           <td className="py-3.5 px-4 text-slate-500">
                             {new Date(church.createdAt).toLocaleDateString("ar-EG")}
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <button
+                              type="button"
+                              onClick={() => setDeletingChurchId(church.id)}
+                              className="whitespace-nowrap rounded-lg border border-red-200 px-2.5 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-300 dark:hover:bg-red-950/40"
+                            >
+                              {locale === "en" ? "Delete church" : "حذف الكنيسة"}
+                            </button>
                           </td>
                         </tr>
                       ))
@@ -1412,6 +1382,12 @@ export default function SuperAdminDashboardPage() {
                 </table>
               </div>
             </div>
+
+            <ArchivedChurchList
+              locale={locale}
+              refreshKey={archiveRefreshKey}
+              onRestored={() => void loadData()}
+            />
           </div>
         )}
 
@@ -1443,6 +1419,36 @@ export default function SuperAdminDashboardPage() {
                   : "لم يتم التحقق من Migration 016 في قاعدة بيانات المنصة. تبقى دعوات المسؤول مرتبطة بمدارس الأحد، وإصدار أكواد مسؤول لخدمتي الإعدادي والثانوي متوقف."}
               </div>
             ) : null}
+
+            <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-xs font-bold dark:border-slate-800 dark:bg-slate-900">
+              <label className="flex flex-col gap-1">
+                <span>{locale === "en" ? "New code validity" : "صلاحية الكود الجديد"}</span>
+                <select
+                  value={issueExpiryHours}
+                  onChange={(event) => setIssueExpiryHours(Number(event.target.value))}
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 dark:border-slate-700 dark:bg-slate-950"
+                >
+                  <option value={24}>{locale === "en" ? "1 day" : "يوم واحد"}</option>
+                  <option value={72}>{locale === "en" ? "3 days" : "٣ أيام"}</option>
+                  <option value={168}>{locale === "en" ? "7 days" : "٧ أيام"}</option>
+                  <option value={720}>{locale === "en" ? "30 days" : "٣٠ يومًا"}</option>
+                </select>
+              </label>
+              <label className="flex flex-col gap-1">
+                <span>{locale === "en" ? "Number of codes (1–20)" : "عدد الأكواد (١–٢٠)"}</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={issueCount}
+                  onChange={(event) => setIssueCount(Math.min(20, Math.max(1, Math.trunc(Number(event.target.value)) || 1)))}
+                  className="w-28 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-center dark:border-slate-700 dark:bg-slate-950"
+                />
+              </label>
+              <p className="text-[11px] font-medium text-slate-500">
+                {locale === "en" ? "Applies to the next issued code. Each code works once." : "تُطبَّق على الإصدار التالي، وكل كود يُستخدم مرة واحدة."}
+              </p>
+            </div>
 
             <div className="space-y-3 md:hidden">
               {churchJoinCodes.length === 0 ? (
@@ -1666,6 +1672,18 @@ export default function SuperAdminDashboardPage() {
           </div>
         </div>
       )}
+      {deletingChurchId && (
+        <DeleteChurchDialog
+          churchId={deletingChurchId}
+          locale={locale}
+          onClose={() => setDeletingChurchId(null)}
+          onArchived={() => {
+            setDeletingChurchId(null);
+            setArchiveRefreshKey((key) => key + 1);
+            void loadData();
+          }}
+        />
+      )}
       {revealedJoinCode && (
         <div className="fixed bottom-5 left-5 right-5 sm:left-auto sm:right-8 z-40 max-w-xl rounded-2xl border border-emerald-500/30 bg-white p-4 shadow-2xl dark:bg-slate-900">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1680,7 +1698,7 @@ export default function SuperAdminDashboardPage() {
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <code className="max-w-full break-all font-mono font-black tracking-wider" dir="ltr">{revealedJoinCode.code}</code>
+              <code className="max-h-48 max-w-full overflow-y-auto whitespace-pre-line break-all font-mono font-black tracking-wider" dir="ltr">{revealedJoinCode.code}</code>
               <button
                 type="button"
                 onClick={() => void copyToClipboard(revealedJoinCode.code)}
