@@ -1,6 +1,14 @@
 @import "tailwindcss";
 @import "./styles/winter-wonderland.css";
 
+/* Tailwind v4 defaults `dark:` to the OS preference (prefers-color-scheme).
+   The site's own theme toggle sets <html data-theme="light|dark"> instead, so
+   `dark:` utilities must follow that attribute or cards, news posts and the
+   progress numbers end up with the wrong colours whenever the toggle and the
+   device disagree. The attribute is set before hydration by the bootstrap
+   script in layout.tsx, so it is always present. */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
 :root {
   --bg: #f7f8fc;
   --ink: #14213d;

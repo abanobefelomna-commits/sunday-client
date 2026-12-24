@@ -112,6 +112,14 @@ export async function generateMetadata(): Promise<Metadata> {
  */
 const localeBootstrap = `(function(){try{var m=document.cookie.match(/(?:^|; )${LOCALE_COOKIE}=([^;]+)/);if(m)return;var l=window.localStorage.getItem('${LOCALE_STORAGE_KEY}');if(l==='ar'){document.documentElement.lang='ar';document.documentElement.dir='rtl'}else if(l){document.documentElement.lang=l;document.documentElement.dir='ltr'}}catch(e){}})();`;
 
+/**
+ * Resolves the theme before first paint: the saved choice wins, otherwise the
+ * device preference. `dark:` utilities are keyed to this attribute (see the
+ * @custom-variant in globals.css), so it must exist on every page, not only on
+ * pages that render the authenticated header.
+ */
+const themeBootstrap = `(function(){try{var t=window.localStorage.getItem('ss_theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}document.documentElement.setAttribute('data-theme',t)}catch(e){}})();`;
+
 export default async function RootLayout({
   children,
 }: {
@@ -131,7 +139,7 @@ export default async function RootLayout({
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: localeBootstrap,
+            __html: localeBootstrap + themeBootstrap,
           }}
         />
       </head>

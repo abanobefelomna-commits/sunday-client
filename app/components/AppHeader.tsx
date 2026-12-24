@@ -18,7 +18,6 @@ import {
 } from "lucide-react";
 import CommandPalette from "./CommandPalette";
 import PushPermissionBanner from "./PushPermissionBanner";
-import { NAV_ICONS } from "./nav-icons";
 import {
   abortAllPendingRequests,
   beginPushLogoutCleanup,
@@ -31,7 +30,6 @@ import {
   type AuthUser,
 } from "../lib/api";
 import { useI18n } from "../lib/app-i18n";
-import { visibleNavItems } from "../lib/navigation";
 import { brandFor } from "../lib/branding";
 import { useChristmasMode } from "./ChristmasModeProvider";
 import { useChristmasFonts } from "../lib/christmas-fonts";
@@ -430,7 +428,7 @@ export default function AppHeader() {
 
             {menuOpen && (
               <div
-                className="absolute end-0 top-12 z-50 w-[min(16rem,calc(100vw-24px))] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-xl flex flex-col gap-1"
+                className="absolute end-0 top-12 z-50 w-[min(16rem,calc(100vw-24px))] max-h-[calc(100dvh-10rem)] overflow-y-auto overscroll-contain bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-2 shadow-xl flex flex-col gap-1"
                 role="menu"
               >
                 <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 mb-1">
@@ -446,32 +444,11 @@ export default function AppHeader() {
                   ) : null}
                 </div>
 
-                <div className="grid grid-cols-1 gap-0.5 max-h-[52vh] overflow-y-auto">
-                  {visibleNavItems(user).map((item) => {
-                    const Icon = NAV_ICONS[item.icon];
-                    const active =
-                      pathname === item.href ||
-                      (item.href !== "/dashboard" && pathname.startsWith(`${item.href}/`));
-                    return (
-                      <Link
-                        key={item.href}
-                        href={item.href}
-                        role="menuitem"
-                        aria-current={active ? "page" : undefined}
-                        className={`px-2.5 py-2 text-sm font-medium rounded-lg transition flex items-center gap-2.5 ${
-                          active
-                            ? "bg-indigo-50 text-indigo-700 font-semibold dark:bg-indigo-950/50 dark:text-indigo-200"
-                            : "hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200"
-                        }`}
-                      >
-                        <Icon className={`h-4 w-4 shrink-0 ${active ? "opacity-100" : "opacity-70"}`} aria-hidden="true" />
-                        <span className="truncate">{t(item.key)}</span>
-                      </Link>
-                    );
-                  })}
-                </div>
-
-                <div className="pt-1 mt-1 border-t border-slate-100 dark:border-slate-800 grid gap-0.5">
+                {/* Every page already lives in the bottom bar (phones) or the side
+                    rail (tablet/desktop), so the account menu only carries account
+                    actions. Language, theme and service switching stay here because
+                    the phone header hides those controls. */}
+                <div className="grid gap-0.5">
                   <Link
                     href="/profile"
                     role="menuitem"
