@@ -600,14 +600,6 @@ html[data-christmas="true"] .tb2 a .nav-item-label {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-html[data-christmas="true"] .tb2 a:hover,
-html[data-christmas="true"] .tb2 .nav-more:hover {
-  background: rgba(255, 255, 255, 0.72);
-  border-color: rgba(151, 184, 232, 0.42);
-  color: var(--xm-navy-2);
-  transform: none;
-  box-shadow: 0 8px 18px -14px rgba(11, 31, 75, 0.45);
-}
 html[data-christmas="true"] .tb2 a.on {
   background: linear-gradient(135deg, var(--xm-red-hi) 0%, var(--xm-red) 46%, var(--xm-red-deep) 100%);
   border-color: rgba(255, 255, 255, 0.32);
@@ -619,9 +611,28 @@ html[data-christmas="true"] .tb2 a.on {
 html[data-christmas="true"] .tb2 a.on .nav-item-icon {
   color: #ffffff;
 }
-html[data-christmas="true"] .tb2 a.on:hover {
-  background: linear-gradient(135deg, #ef2f25 0%, var(--xm-red) 46%, var(--xm-red-deep) 100%);
-  color: #ffffff;
+@media (hover: hover) {
+  html[data-christmas="true"] .tb2 a:hover,
+  html[data-christmas="true"] .tb2 .nav-more:hover {
+    background: color-mix(in srgb, var(--xm-navy-2) 13%, rgba(255, 255, 255, 0.6));
+    border-color: rgba(80, 123, 196, 0.5);
+    color: var(--xm-navy-2);
+    transform: none;
+    box-shadow: 0 8px 18px -12px rgba(11, 31, 75, 0.55);
+  }
+  html[data-christmas="true"][data-theme="dark"] .tb2 a:not(.on):hover,
+  html[data-christmas="true"][data-theme="dark"] .tb2 .nav-more:hover {
+    background: rgba(140, 175, 235, 0.18);
+    border-color: rgba(150, 185, 240, 0.42);
+    color: var(--xm-ink);
+  }
+  html[data-christmas="true"][data-theme="dark"] .tb2 a:not(.on):hover .nav-item-icon {
+    color: var(--xm-ink);
+  }
+  html[data-christmas="true"] .tb2 a.on:hover {
+    background: linear-gradient(135deg, #ef2f25 0%, var(--xm-red) 46%, var(--xm-red-deep) 100%);
+    color: #ffffff;
+  }
 }
 html[data-christmas="true"] .nav-active-indicator {
   background: transparent;

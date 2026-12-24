@@ -23,6 +23,7 @@ import { requireTenantContext } from '@/src/server/tenant/context';
 import { notifyNewsPublishedInApp } from '@/src/server/notifications';
 import { isPushDeliveryConfigured, pushDeps } from '@/src/server/push/runtime';
 import { sendNewsPublished } from '@/src/server/push/service';
+import { supportsNewsEngagement } from '@/src/server/news-engagement';
 
 /**
  * The video columns arrive with migration 018. Detect support once per process
@@ -60,6 +61,7 @@ async function GETHandler(req: Request) {
     const offset = (page - 1) * limit;
 
     const hasVideo = await supportsNewsVideo();
+    const hasEngagement = await supportsNewsEngagement();
     const rows = await query<{
       id: string;
       title: string | null;
@@ -82,6 +84,9 @@ async function GETHandler(req: Request) {
       authorHasAvatar: boolean;
       authorAvatarUrl: string | null;
       authorAvatarVersion: string | null;
+      likesCount: number;
+      commentsCount: number;
+      likedByMe: boolean;
       totalCount: number;
     }>(
       `SELECT
@@ -99,13 +104,25 @@ async function GETHandler(req: Request) {
          CASE WHEN u."avatar" IS NOT NULL AND u."avatar" <> '' AND u."avatar" NOT LIKE 'data:%'
            THEN u."avatar" ELSE NULL END AS "authorAvatarUrl",
          FLOOR(EXTRACT(EPOCH FROM u."updatedAt"))::bigint::text AS "authorAvatarVersion",
+         ${
+           hasEngagement
+             ? `(SELECT COUNT(*)::int FROM "news_likes" nl WHERE nl."postId" = n."id") AS "likesCount",
+         (SELECT COUNT(*)::int FROM "news_comments" nc WHERE nc."postId" = n."id" AND nc."deletedAt" IS NULL) AS "commentsCount",
+         EXISTS (
+           SELECT 1 FROM "news_likes" nl
+           WHERE nl."postId" = n."id" AND nl."userId" = $4::uuid
+         ) AS "likedByMe",`
+             : `0::int AS "likesCount",
+         0::int AS "commentsCount",
+         false AS "likedByMe",`
+         }
          COUNT(*) OVER()::int AS "totalCount"
        FROM "news" n
        LEFT JOIN "users" u ON u."id" = n."authorId"
        WHERE ($1::text IS NULL OR n."content" ILIKE '%' || $1 || '%' ESCAPE '\\' OR n."title" ILIKE '%' || $1 || '%' ESCAPE '\\')
        ORDER BY n."createdAt" DESC, n."id" DESC
        LIMIT $2 OFFSET $3`,
-      [search, limit, offset],
+      hasEngagement ? [search, limit, offset, auth.sub] : [search, limit, offset],
     );
 
     const total = rows[0]?.totalCount ?? 0;
@@ -138,6 +155,9 @@ async function GETHandler(req: Request) {
         authorId: r.authorId,
         createdAt: r.createdAt,
         updatedAt: r.updatedAt,
+        likesCount: Number(r.likesCount) || 0,
+        commentsCount: Number(r.commentsCount) || 0,
+        likedByMe: Boolean(r.likedByMe),
         author: r.authorId
           ? {
               id: r.authorId,

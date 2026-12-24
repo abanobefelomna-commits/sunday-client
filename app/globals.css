@@ -1486,6 +1486,29 @@ h2 {
   color: var(--pri);
 }
 
+/* Hover and keyboard-focus feedback for navigation links. Hover is limited to
+   devices that can really hover so a touch screen never keeps a stuck state. */
+@media (hover: hover) {
+  .tb2 a:not(.on):hover {
+    background: color-mix(in srgb, var(--pri) 11%, transparent);
+    color: var(--ink);
+  }
+
+  .tb2 a:not(.on):hover .nav-item-icon {
+    color: var(--pri);
+  }
+
+  .tb2 a.on:hover {
+    background: color-mix(in srgb, var(--pri) 8%, transparent);
+  }
+}
+
+.tb2 a:focus-visible,
+.nav-more:focus-visible {
+  outline: 2px solid var(--pri);
+  outline-offset: -2px;
+}
+
 .tb2 a > span {
   position: relative;
   z-index: 1;
@@ -1520,9 +1543,11 @@ h2 {
   cursor: pointer;
 }
 
-.nav-more:hover {
-  background: color-mix(in srgb, var(--pri) 8%, transparent);
-  color: var(--pri);
+@media (hover: hover) {
+  .nav-more:hover {
+    background: color-mix(in srgb, var(--pri) 8%, transparent);
+    color: var(--pri);
+  }
 }
 
 @media (max-width: 1023px) {

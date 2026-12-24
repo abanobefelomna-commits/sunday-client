@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * Verify an existing church database and, only when explicitly requested,
- * apply the pending tenant migrations 018 through 026 in order after
+ * apply the pending tenant migrations 018 through 027 in order after
  * confirming the target identity, migration history, and backup.
  * New tenant databases are provisioned through the generated schema bundle.
  *
  * Read-only:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug>
- * Apply all pending 018-026:
+ * Apply all pending 018-027:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug> \
  *     --apply --backup-reference <snapshot-id> --confirm-tenant-migration
  * Apply one migration:
@@ -56,6 +56,7 @@ const TARGETS = [
   '024_secondary_service',
   '025_media_metadata',
   '026_services_always_active',
+  '027_news_engagement',
 ];
 
 const requested = optionAll('--migration')
@@ -324,6 +325,48 @@ async function inspectTarget(name) {
         : 'services are not all active, a class has no service, or an account has no membership',
     };
   }
+  if (name === '027_news_engagement') {
+    const [objects] = await sql.query(
+      `SELECT
+         to_regclass('public.news_likes') IS NOT NULL AS "likesTable",
+         to_regclass('public.news_comments') IS NOT NULL AS "commentsTable"`,
+    );
+    if (objects?.likesTable !== true || objects?.commentsTable !== true) {
+      return { ok: false, detail: 'news_likes or news_comments table is missing' };
+    }
+    const indexes = await sql.query(
+      `SELECT indexname FROM pg_indexes
+       WHERE schemaname = 'public'
+         AND indexname = ANY($1::text[])`,
+      [['IDX_news_likes_user', 'IDX_news_comments_post', 'IDX_news_comments_author']],
+    );
+    const [pk] = await sql.query(
+      `SELECT COUNT(*)::int AS "columns"
+       FROM information_schema.key_column_usage k
+       JOIN information_schema.table_constraints t
+         ON t.constraint_name = k.constraint_name AND t.table_schema = k.table_schema
+       WHERE k.table_schema = 'public'
+         AND k.table_name = 'news_likes'
+         AND t.constraint_type = 'PRIMARY KEY'`,
+    );
+    const columns = await sql.query(
+      `SELECT table_name, column_name
+       FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND ((table_name = 'news_likes' AND column_name IN ('postId', 'userId'))
+           OR (table_name = 'news_comments' AND column_name IN ('id', 'postId', 'authorId', 'body', 'createdAt', 'updatedAt', 'deletedAt')))`,
+    );
+    const ok =
+      indexes.length === 3 &&
+      pk?.columns === 2 &&
+      columns.length === 9;
+    return {
+      ok,
+      detail: ok
+        ? 'news_likes (unique per member) and news_comments tables with indexes are present'
+        : 'news engagement columns, indexes or the like primary key are incomplete',
+    };
+  }
   return { ok: false, detail: 'unknown migration' };
 }
 
@@ -338,7 +381,7 @@ try {
   const missingTables = ['tenant_identity', 'tenant_migrations', 'users', 'servants', 'classes']
     .filter((name) => !tables.has(name));
   if (missingTables.length > 0) {
-    fail(`Tenant schema is not ready for migrations 018-026; missing required tables: ${missingTables.join(', ')}.`);
+    fail(`Tenant schema is not ready for migrations 018-027; missing required tables: ${missingTables.join(', ')}.`);
   }
 
   const identities = await sql.query(
@@ -394,7 +437,7 @@ try {
         fail(`${name} is recorded but its schema is incomplete; refusing to continue.`);
       }
     }
-    console.log('All target migrations 018-026 are already recorded and verified; no changes made.');
+    console.log('All target migrations 018-027 are already recorded and verified; no changes made.');
     process.exit(0);
   }
 

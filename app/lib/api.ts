@@ -44,6 +44,11 @@ export interface NewsItem {
   videoProvider?: "youtube" | "vimeo" | "file" | null;
   videoId?: string | null;
   videoThumbnail?: string | null;
+  /** Real like/comment counts from the database; 0 when engagement schema is absent. */
+  likesCount?: number;
+  commentsCount?: number;
+  /** Whether the signed-in member has liked this post. */
+  likedByMe?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -54,6 +59,48 @@ export interface NewsResponse {
   page: number;
   limit: number;
   totalPages: number;
+}
+
+export interface NewsComment {
+  id: string;
+  newsId: string;
+  content: string;
+  authorId: string;
+  authorName: string | null;
+  authorRole: string | null;
+  author: {
+    id: string;
+    name: string;
+    role: string;
+    avatar: string | null;
+    hasAvatar?: boolean;
+  } | null;
+  createdAt: string;
+  updatedAt: string;
+  canDelete: boolean;
+}
+
+export interface NewsCommentsResponse {
+  data: NewsComment[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface NewsLikeResponse {
+  liked: boolean;
+  likesCount: number;
+}
+
+export interface NewsCommentMutationResponse {
+  comment: NewsComment;
+  commentsCount: number;
+}
+
+export interface NewsCommentDeleteResponse {
+  deletedId: string;
+  commentsCount: number;
 }
 
 export interface ChurchIdentity {
@@ -1009,6 +1056,48 @@ export async function updateNews(
 
 export async function deleteNews(id: string): Promise<void> {
   return request(`/api/news/${id}`, { method: 'DELETE' });
+}
+
+export async function likeNews(id: string): Promise<NewsLikeResponse> {
+  return request(`/api/news/${id}/like`, { method: 'POST' });
+}
+
+export async function unlikeNews(id: string): Promise<NewsLikeResponse> {
+  return request(`/api/news/${id}/like`, { method: 'DELETE' });
+}
+
+export async function getNewsComments(
+  id: string,
+  page = 1,
+  limit = 20,
+  signal?: AbortSignal,
+): Promise<NewsCommentsResponse> {
+  const params = new URLSearchParams();
+  params.append('page', String(page));
+  params.append('limit', String(limit));
+  return request(`/api/news/${id}/comments?${params.toString()}`, {
+    cache: 'no-store',
+    signal,
+  });
+}
+
+export async function createNewsComment(
+  id: string,
+  content: string,
+): Promise<NewsCommentMutationResponse> {
+  return request(`/api/news/${id}/comments`, {
+    method: 'POST',
+    body: JSON.stringify({ content }),
+  });
+}
+
+export async function deleteNewsComment(
+  newsId: string,
+  commentId: string,
+): Promise<NewsCommentDeleteResponse> {
+  return request(`/api/news/${newsId}/comments/${commentId}`, {
+    method: 'DELETE',
+  });
 }
 
 // ======================== SYNAXARIUM ========================

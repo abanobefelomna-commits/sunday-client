@@ -8,6 +8,7 @@ import {
   validateNewsPostText,
   validateVideoUrl,
 } from '@/src/server/news-media';
+import { supportsNewsEngagement } from '@/src/server/news-engagement';
 
 let newsVideoColumns: boolean | null = null;
 async function supportsNewsVideo(): Promise<boolean> {
@@ -41,6 +42,7 @@ async function GETHandler(
     if (!UUID_PATTERN.test(id)) return notFound('الخبر غير موجود');
 
     const hasVideo = await supportsNewsVideo();
+    const hasEngagement = await supportsNewsEngagement();
     const row = await queryOne<{
       id: string;
       title: string | null;
@@ -63,6 +65,9 @@ async function GETHandler(
       authorHasAvatar: boolean;
       authorAvatarUrl: string | null;
       authorAvatarVersion: string | null;
+      likesCount: number;
+      commentsCount: number;
+      likedByMe: boolean;
     }>(
       `SELECT
          n."id", n."title", n."content",
@@ -78,12 +83,24 @@ async function GETHandler(
          (u."avatar" IS NOT NULL AND u."avatar" <> '') AS "authorHasAvatar",
          CASE WHEN u."avatar" IS NOT NULL AND u."avatar" <> '' AND u."avatar" NOT LIKE 'data:%'
            THEN u."avatar" ELSE NULL END AS "authorAvatarUrl",
-         FLOOR(EXTRACT(EPOCH FROM u."updatedAt"))::bigint::text AS "authorAvatarVersion"
+         FLOOR(EXTRACT(EPOCH FROM u."updatedAt"))::bigint::text AS "authorAvatarVersion",
+         ${
+           hasEngagement
+             ? `(SELECT COUNT(*)::int FROM "news_likes" nl WHERE nl."postId" = n."id") AS "likesCount",
+         (SELECT COUNT(*)::int FROM "news_comments" nc WHERE nc."postId" = n."id" AND nc."deletedAt" IS NULL) AS "commentsCount",
+         EXISTS (
+           SELECT 1 FROM "news_likes" nl
+           WHERE nl."postId" = n."id" AND nl."userId" = $2::uuid
+         ) AS "likedByMe"`
+             : `0::int AS "likesCount",
+         0::int AS "commentsCount",
+         false AS "likedByMe"`
+         }
        FROM "news" n
        LEFT JOIN "users" u ON u."id" = n."authorId"
        WHERE n."id" = $1
        LIMIT 1`,
-      [id],
+      hasEngagement ? [id, auth.sub] : [id],
     );
 
     if (!row) {
@@ -118,6 +135,9 @@ async function GETHandler(
       authorId: row.authorId,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
+      likesCount: Number(row.likesCount) || 0,
+      commentsCount: Number(row.commentsCount) || 0,
+      likedByMe: Boolean(row.likedByMe),
       author: row.authorId
         ? {
             id: row.authorId,

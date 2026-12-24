@@ -156,7 +156,10 @@ test('C6: registration selects a service and creates a pending membership', () =
   assert.match(page, /chooseServiceTitle/);
   // The service is sent only when the service step applies to the chosen role
   // (a priest registers once for the whole church).
-  assert.match(page, /serviceKey: serviceStepRequired \? selectedServiceKey : undefined/);
+  assert.match(
+    page,
+    /serviceKey:\s*serviceStepRequired && selectedRole !== "priest" \? selectedServiceKey : undefined/,
+  );
   assert.match(page, /selectedServiceKey/);
 });
 

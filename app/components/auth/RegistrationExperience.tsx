@@ -149,6 +149,8 @@ export function RegistrationExperience({
   // The service step is confirmed explicitly (Continue) so the choice can be
   // reviewed, changed and restored when the applicant goes back.
   const [serviceConfirmed, setServiceConfirmed] = useState(false);
+  const [directoryLoaded, setDirectoryLoaded] = useState(false);
+  const loadedDirectorySlugRef = useRef<string | null>(null);
   const submittingRef = useRef(false);
   const [classesLoading, setClassesLoading] = useState(false);
   const [churchName, setChurchName] = useState<string | null>(null);
@@ -182,21 +184,30 @@ export function RegistrationExperience({
       : key === "secondary"
         ? t("register.serviceSecondaryHint")
         : t("register.serviceSundaySchoolHint");
-  // Flow: church -> role -> service -> code (admin/priest) or form. A priest
-  // registers once for the whole church, so the service step never applies.
+  // Flow: church -> service -> role -> code (admin/priest) or form. The service
+  // step is always shown before the role step in a multi-service church, and
+  // nothing is preselected. A priest registers once for the whole church, so
+  // the chosen service never becomes a membership for that role.
   const roleUsesService = selectedRole !== null && selectedRole !== "priest";
-  const serviceStepRequired = needsServiceChoice && roleUsesService;
+  const serviceStepRequired = needsServiceChoice;
   const serviceReady = !serviceStepRequired || serviceConfirmed;
-  const showRoleSelection = Boolean(
-    !bootstrapping && !selectedRole && !registration && hasChurch,
-  );
+  const directoryReady = !hasChurch || directoryLoaded;
   const showServiceSelection = Boolean(
     !bootstrapping &&
       !registration &&
       hasChurch &&
-      selectedRole &&
+      directoryReady &&
       serviceStepRequired &&
-      !serviceConfirmed,
+      !serviceConfirmed &&
+      !selectedRole,
+  );
+  const showRoleSelection = Boolean(
+    !bootstrapping &&
+      !registration &&
+      hasChurch &&
+      directoryReady &&
+      serviceReady &&
+      !selectedRole,
   );
   const showCodeEntry =
     (selectedRole === "admin" || selectedRole === "priest") && serviceReady;
@@ -348,12 +359,16 @@ export function RegistrationExperience({
 
   // The public directory supplies both the active services (for the service
   // step) and their classes. It is fetched as soon as the church is known, so
-  // the service step can appear before the role step.
+  // the service step can appear before the role step. A service is never
+  // selected automatically: the applicant must pick one explicitly.
   useEffect(() => {
     if (!hasChurch || registration) return;
-    const slug = activeChurchSlug;
+    const slug = activeChurchSlug ?? "";
     const controller = new AbortController();
     const query = slug ? `?church=${encodeURIComponent(slug)}` : "";
+    if (loadedDirectorySlugRef.current !== slug) {
+      setDirectoryLoaded(false);
+    }
 
     const loadDirectory = async () => {
       setClassesLoading(true);
@@ -377,10 +392,9 @@ export function RegistrationExperience({
         if (controller.signal.aborted) return;
         setDirectoryClasses(nextClasses);
         setServices(nextServices);
-        setSelectedServiceKey((current) => {
-          if (current && nextServices.some((service) => service.key === current)) return current;
-          return nextServices.length === 1 ? nextServices[0].key : "";
-        });
+        setSelectedServiceKey((current) =>
+          current && nextServices.some((service) => service.key === current) ? current : "",
+        );
       } catch (caught) {
         if (caught instanceof DOMException && caught.name === "AbortError") return;
         if (controller.signal.aborted) return;
@@ -388,7 +402,11 @@ export function RegistrationExperience({
         setServices([]);
         toast.error(caught instanceof Error ? caught.message : t("register.classesFailed"));
       } finally {
-        if (!controller.signal.aborted) setClassesLoading(false);
+        if (!controller.signal.aborted) {
+          loadedDirectorySlugRef.current = slug;
+          setDirectoryLoaded(true);
+          setClassesLoading(false);
+        }
       }
     };
 
@@ -443,9 +461,8 @@ export function RegistrationExperience({
 
   const selectRole = (role: RegistrationRole) => {
     setSelectedRole(role);
-    // The previous service choice is kept (and shown selected) but must be
-    // confirmed again for the new role.
-    setServiceConfirmed(false);
+    // The confirmed service choice is kept: service was chosen before the
+    // role, so changing the role must not send the applicant back a step.
     setChurchCode("");
     setRegistration(null);
     setClassChoice("");
@@ -471,8 +488,10 @@ export function RegistrationExperience({
     setServiceConfirmed(true);
   };
 
-  // Back to the service step. The earlier choice is retained, not cleared.
+  // Back to the service step from role selection. The earlier choice is
+  // retained, not cleared, and the role must be chosen again after confirming.
   const changeService = () => {
+    setSelectedRole(null);
     setServiceConfirmed(false);
     setRegistration(null);
     setChurchName(null);
@@ -483,9 +502,9 @@ export function RegistrationExperience({
     setError(null);
   };
 
+  // Back to the role step while keeping the already-confirmed service.
   const returnToRoleSelection = () => {
     setSelectedRole(null);
-    setServiceConfirmed(false);
     setChurchCode("");
     setRegistration(null);
     setClassChoice("");
@@ -501,10 +520,6 @@ export function RegistrationExperience({
       setChurchName(null);
       setChurchSlug(null);
       setChurchCodeError(null);
-      return;
-    }
-    if (serviceStepRequired) {
-      changeService();
       return;
     }
     returnToRoleSelection();
@@ -564,7 +579,8 @@ export function RegistrationExperience({
         phone: phone.trim(),
         password,
         classId: needsClass ? classId : undefined,
-        serviceKey: serviceStepRequired ? selectedServiceKey : undefined,
+        serviceKey:
+          serviceStepRequired && selectedRole !== "priest" ? selectedServiceKey : undefined,
         churchCode: registration ? churchCode.trim() : undefined,
         churchSlug: activeChurchSlug || undefined,
         requestClassLeadership: selectedRole === "class_leader" || undefined,
@@ -682,7 +698,7 @@ export function RegistrationExperience({
             : roleLabel ?? t("register.roleServant")}
       </p>
       <p className={embedded ? "mt-1 text-[11px] text-slate-500 dark:text-slate-400" : "auth-roleSummaryNote"}>
-        {serviceStepRequired && selectedService ? (
+        {serviceStepRequired && roleUsesService && selectedService ? (
           <span className={embedded ? "mb-1 block font-semibold text-indigo-600 dark:text-indigo-300" : "auth-roleService"}>
             {t("register.selectedService")}:{" "}
             {serviceLabel(selectedService.key)}
@@ -850,18 +866,6 @@ export function RegistrationExperience({
             >
               <span>{isAr ? "متابعة" : "Continue"}</span>
             </button>
-            <button
-              type="button"
-              onClick={returnToRoleSelection}
-              className={
-                embedded
-                  ? "text-sm font-semibold text-indigo-600 underline dark:text-indigo-300"
-                  : "auth-backLink"
-              }
-            >
-              <BackIcon aria-hidden="true" />
-              {t("register.changeRole")}
-            </button>
           </section>
         )}
 
@@ -874,6 +878,17 @@ export function RegistrationExperience({
             <h2 id="registration-role-title" className="sr-only">
               {t("register.chooseRoleTitle")}
             </h2>
+            {serviceStepRequired && selectedService ? (
+              <p
+                className={
+                  embedded
+                    ? "text-xs font-semibold text-indigo-600 dark:text-indigo-300"
+                    : "auth-roleService"
+                }
+              >
+                {t("register.selectedService")}: {serviceLabel(selectedService.key)}
+              </p>
+            ) : null}
             <div className={embedded ? "grid grid-cols-1 sm:grid-cols-2 gap-3" : "auth-choiceGrid"}>
               {ROLE_OPTIONS.map(({ role, title, description, Icon }) => (
                 <button
@@ -924,6 +939,24 @@ export function RegistrationExperience({
                 {churchCodeError}
               </p>
             )}
+            {serviceStepRequired ? (
+              <button
+                type="button"
+                onClick={changeService}
+                data-change-service
+                className={
+                  embedded
+                    ? "text-sm font-semibold text-indigo-600 underline dark:text-indigo-300"
+                    : "auth-backLink"
+                }
+              >
+                <BackIcon
+                  className={embedded ? "me-1 inline h-4 w-4" : undefined}
+                  aria-hidden="true"
+                />
+                {t("register.changeService")}
+              </button>
+            ) : null}
           </section>
         )}
 
@@ -938,7 +971,7 @@ export function RegistrationExperience({
           >
             <button
               type="button"
-              onClick={serviceStepRequired ? changeService : returnToRoleSelection}
+              onClick={returnToRoleSelection}
               className={
                 embedded
                   ? "text-sm font-semibold text-indigo-600 underline dark:text-indigo-300"
@@ -949,7 +982,7 @@ export function RegistrationExperience({
                 className={embedded ? "me-1 inline h-4 w-4" : undefined}
                 aria-hidden="true"
               />
-              {serviceStepRequired ? t("register.changeService") : t("register.changeRole")}
+              {t("register.changeRole")}
             </button>
             <p className={embedded ? "text-sm font-bold text-slate-900 dark:text-slate-100" : "auth-roleSummaryValue"}>
               {selectedRole === "admin" ? t("register.roleAdmin") : t("register.rolePriest")}
@@ -1033,11 +1066,7 @@ export function RegistrationExperience({
                 className={embedded ? "me-1 inline h-4 w-4" : undefined}
                 aria-hidden="true"
               />
-              {registration
-                ? t("register.backToCode")
-                : serviceStepRequired
-                  ? t("register.changeService")
-                  : t("register.changeRole")}
+              {registration ? t("register.backToCode") : t("register.changeRole")}
             </button>
             {!embedded ? roleSummary : null}
             <div className={embedded ? "space-y-4" : "auth-fieldGrid"}>

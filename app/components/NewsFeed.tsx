@@ -26,17 +26,54 @@ import { describeNewsVideo, previewNewsVideoUrl } from "../lib/news-video";
 import {
   canWriteNews,
   createNews,
+  createNewsComment,
   deleteNews,
+  deleteNewsComment,
   getImageUrl,
   getNews,
+  getNewsComments,
+  likeNews,
+  unlikeNews,
   updateNews,
   type AuthUser,
+  type NewsComment,
   type NewsItem,
   type NewsResponse,
 } from "../lib/api";
 import { formatShortDateFor, initials } from "../lib/format";
 import { useI18n } from "../lib/app-i18n";
 import { invalidateDataCache, useCachedQuery } from "../lib/data-cache";
+
+const COMMENT_PAGE_SIZE = 20;
+const NEWS_COMMENT_MAX_LENGTH = 1000;
+
+interface EngagementState {
+  likesCount: number;
+  commentsCount: number;
+  likedByMe: boolean;
+}
+
+interface CommentThreadState {
+  items: NewsComment[];
+  page: number;
+  totalPages: number;
+  total: number;
+  loaded: boolean;
+  loading: boolean;
+  loadingMore: boolean;
+  error: string | null;
+}
+
+const EMPTY_COMMENT_THREAD: CommentThreadState = {
+  items: [],
+  page: 0,
+  totalPages: 0,
+  total: 0,
+  loaded: false,
+  loading: false,
+  loadingMore: false,
+  error: null,
+};
 
 interface NewsFeedProps {
   user: AuthUser | null;
@@ -73,11 +110,19 @@ export function NewsFeed({
   const [loadingMore, setLoadingMore] = useState(false);
   const [relativeNow, setRelativeNow] = useState<number | null>(null);
 
-  // Social interactions state (local / session)
-  const [likedPosts, setLikedPosts] = useState<Record<string, boolean>>({});
+  // Server-backed likes and comments. `engagement` holds optimistic/local
+  // overrides for posts while the feed itself keeps the server snapshot.
+  const [engagement, setEngagement] = useState<Record<string, EngagementState>>({});
+  const [pendingLikes, setPendingLikes] = useState<Record<string, boolean>>({});
+  const pendingLikesRef = useRef<Set<string>>(new Set());
   const [activeCommentPostId, setActiveCommentPostId] = useState<string | null>(null);
-  const [commentsMap, setCommentsMap] = useState<Record<string, string[]>>({});
-  const [newCommentText, setNewCommentText] = useState("");
+  const [commentThreads, setCommentThreads] = useState<Record<string, CommentThreadState>>({});
+  const [commentDrafts, setCommentDrafts] = useState<Record<string, string>>({});
+  const [postingComments, setPostingComments] = useState<Record<string, boolean>>({});
+  const postingCommentsRef = useRef<Set<string>>(new Set());
+  const [deletingComments, setDeletingComments] = useState<Record<string, boolean>>({});
+  const deletingCommentsRef = useRef<Set<string>>(new Set());
+  const commentLoadSeq = useRef<Record<string, number>>({});
 
   // Lightbox
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
@@ -122,6 +167,10 @@ export function NewsFeed({
       setAdditionalNews([]);
       setNextPage(2);
       setLoadingMore(false);
+      setEngagement({});
+      setCommentThreads({});
+      setCommentDrafts({});
+      setActiveCommentPostId(null);
     }, 0);
     return () => window.clearTimeout(resetTimer);
   }, [debouncedSearch, pageSize]);
@@ -133,6 +182,10 @@ export function NewsFeed({
   const refreshNews = async () => {
     setAdditionalNews([]);
     setNextPage(2);
+    setEngagement({});
+    setCommentThreads({});
+    setCommentDrafts({});
+    setActiveCommentPostId(null);
     invalidateDataCache({ types: ["news", "news.latest"], tags: ["news"] });
     await newsQuery.refetch();
   };
@@ -273,15 +326,158 @@ export function NewsFeed({
     }
   };
 
-  const toggleLike = (postId: string) => {
-    setLikedPosts((prev) => {
-      const isCurrentlyLiked = !!prev[postId];
-      const nextState = !isCurrentlyLiked;
-      if (nextState) {
+  const engagementFor = (item: NewsItem): EngagementState =>
+    engagement[item.id] ?? {
+      likesCount: item.likesCount ?? 0,
+      commentsCount: item.commentsCount ?? 0,
+      likedByMe: Boolean(item.likedByMe),
+    };
+
+  const patchEngagement = (item: NewsItem, patch: Partial<EngagementState>) => {
+    setEngagement((prev) => {
+      const current = prev[item.id] ?? {
+        likesCount: item.likesCount ?? 0,
+        commentsCount: item.commentsCount ?? 0,
+        likedByMe: Boolean(item.likedByMe),
+      };
+      return { ...prev, [item.id]: { ...current, ...patch } };
+    });
+  };
+
+  const toggleLike = async (item: NewsItem) => {
+    if (!user || pendingLikesRef.current.has(item.id)) return;
+    pendingLikesRef.current.add(item.id);
+    setPendingLikes((prev) => ({ ...prev, [item.id]: true }));
+
+    const previous = engagementFor(item);
+    const nextLiked = !previous.likedByMe;
+    // Optimistic update: the button reacts immediately, then the server's
+    // authoritative count replaces it (or the state rolls back on failure).
+    setEngagement((prev) => ({
+      ...prev,
+      [item.id]: {
+        ...(prev[item.id] ?? previous),
+        likedByMe: nextLiked,
+        likesCount: Math.max(0, previous.likesCount + (nextLiked ? 1 : -1)),
+      },
+    }));
+
+    try {
+      const result = nextLiked ? await likeNews(item.id) : await unlikeNews(item.id);
+      setEngagement((prev) => {
+        const current = prev[item.id] ?? previous;
+        return {
+          ...prev,
+          [item.id]: {
+            ...current,
+            likedByMe: result.liked,
+            likesCount: result.likesCount,
+          },
+        };
+      });
+      if (result.liked) {
         toast.success(t("news.likeToast"), { duration: 1500 });
       }
-      return { ...prev, [postId]: nextState };
+    } catch (error) {
+      setEngagement((prev) => {
+        const current = prev[item.id] ?? previous;
+        return {
+          ...prev,
+          [item.id]: {
+            ...current,
+            likedByMe: previous.likedByMe,
+            likesCount: previous.likesCount,
+          },
+        };
+      });
+      toast.error(
+        error instanceof Error && error.message ? error.message : t("news.likeError"),
+      );
+    } finally {
+      pendingLikesRef.current.delete(item.id);
+      setPendingLikes((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+    }
+  };
+
+  const loadComments = async (item: NewsItem, page: number, replace: boolean) => {
+    const postId = item.id;
+    if (replace) {
+      commentLoadSeq.current[postId] = (commentLoadSeq.current[postId] ?? 0) + 1;
+    }
+    const seq = commentLoadSeq.current[postId] ?? 0;
+    setCommentThreads((prev) => {
+      const current = prev[postId] ?? EMPTY_COMMENT_THREAD;
+      return {
+        ...prev,
+        [postId]: {
+          ...current,
+          loading: replace,
+          loadingMore: !replace,
+          error: null,
+        },
+      };
     });
+
+    try {
+      const response = await getNewsComments(postId, page, COMMENT_PAGE_SIZE);
+      if (seq !== (commentLoadSeq.current[postId] ?? 0)) return;
+      setCommentThreads((prev) => {
+        const current = prev[postId] ?? EMPTY_COMMENT_THREAD;
+        const existing = replace ? [] : current.items;
+        const seen = new Set(existing.map((comment) => comment.id));
+        const items = [
+          ...existing,
+          ...response.data.filter((comment) => !seen.has(comment.id)),
+        ];
+        return {
+          ...prev,
+          [postId]: {
+            items,
+            page: response.page,
+            totalPages: response.totalPages,
+            total: response.total,
+            loaded: true,
+            loading: false,
+            loadingMore: false,
+            error: null,
+          },
+        };
+      });
+      patchEngagement(item, { commentsCount: response.total });
+    } catch (error) {
+      if (seq !== (commentLoadSeq.current[postId] ?? 0)) return;
+      setCommentThreads((prev) => {
+        const current = prev[postId] ?? EMPTY_COMMENT_THREAD;
+        return {
+          ...prev,
+          [postId]: {
+            ...current,
+            loading: false,
+            loadingMore: false,
+            error:
+              error instanceof Error && error.message
+                ? error.message
+                : t("news.commentsLoadError"),
+          },
+        };
+      });
+    }
+  };
+
+  const toggleComments = (item: NewsItem) => {
+    if (activeCommentPostId === item.id) {
+      setActiveCommentPostId(null);
+      return;
+    }
+    setActiveCommentPostId(item.id);
+    const thread = commentThreads[item.id];
+    if (!thread?.loaded && !thread?.loading) {
+      void loadComments(item, 1, true);
+    }
   };
 
   const handleShare = (item: NewsItem) => {
@@ -294,16 +490,133 @@ export function NewsFeed({
     }
   };
 
-  const handleAddComment = (postId: string) => {
-    if (!newCommentText.trim()) return;
-    const author = user?.name || t("news.commentAuthorFallback");
-    const fullComment = `${author}: ${newCommentText.trim()}`;
-    setCommentsMap((prev) => ({
-      ...prev,
-      [postId]: [...(prev[postId] || []), fullComment],
-    }));
-    setNewCommentText("");
-    toast.success(t("news.commentAdded"));
+  const handleAddComment = async (item: NewsItem) => {
+    const postId = item.id;
+    if (!user || postingCommentsRef.current.has(postId)) return;
+    const content = (commentDrafts[postId] ?? "").trim();
+    if (!content) {
+      toast.error(t("news.commentRequired"));
+      return;
+    }
+    if (Array.from(content).length > NEWS_COMMENT_MAX_LENGTH) {
+      toast.error(t("news.commentTooLong"));
+      return;
+    }
+    const thread = commentThreads[postId];
+    if (thread?.loading) return;
+
+    postingCommentsRef.current.add(postId);
+    setPostingComments((prev) => ({ ...prev, [postId]: true }));
+    try {
+      const response = await createNewsComment(postId, content);
+      setCommentDrafts((prev) => ({ ...prev, [postId]: "" }));
+      setCommentThreads((prev) => {
+        const current = prev[postId] ?? { ...EMPTY_COMMENT_THREAD, loaded: true };
+        const exists = current.items.some((comment) => comment.id === response.comment.id);
+        const items = exists ? current.items : [...current.items, response.comment];
+        const total = response.commentsCount;
+        return {
+          ...prev,
+          [postId]: {
+            ...current,
+            items,
+            total,
+            totalPages: Math.max(1, Math.ceil(total / COMMENT_PAGE_SIZE)),
+            loaded: true,
+            loading: false,
+            loadingMore: false,
+            error: null,
+          },
+        };
+      });
+      patchEngagement(item, { commentsCount: response.commentsCount });
+      toast.success(t("news.commentAdded"));
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message ? error.message : t("news.commentError"),
+      );
+    } finally {
+      postingCommentsRef.current.delete(postId);
+      setPostingComments((prev) => {
+        const next = { ...prev };
+        delete next[postId];
+        return next;
+      });
+    }
+  };
+
+  const handleDeleteComment = async (item: NewsItem, comment: NewsComment) => {
+    const postId = item.id;
+    if (!user || deletingCommentsRef.current.has(comment.id)) return;
+    deletingCommentsRef.current.add(comment.id);
+    setDeletingComments((prev) => ({ ...prev, [comment.id]: true }));
+
+    const previousThread = commentThreads[postId];
+    const previousIndex = previousThread?.items.findIndex((entry) => entry.id === comment.id) ?? -1;
+    const previousEngagement = engagementFor(item);
+
+    // Optimistic removal; restored if the server rejects the delete.
+    setCommentThreads((prev) => {
+      const current = prev[postId];
+      if (!current) return prev;
+      return {
+        ...prev,
+        [postId]: {
+          ...current,
+          items: current.items.filter((entry) => entry.id !== comment.id),
+          total: Math.max(0, current.total - 1),
+        },
+      };
+    });
+    patchEngagement(item, {
+      commentsCount: Math.max(0, previousEngagement.commentsCount - 1),
+    });
+
+    try {
+      const response = await deleteNewsComment(postId, comment.id);
+      setCommentThreads((prev) => {
+        const current = prev[postId];
+        if (!current) return prev;
+        return {
+          ...prev,
+          [postId]: {
+            ...current,
+            total: response.commentsCount,
+            totalPages: Math.max(1, Math.ceil(response.commentsCount / COMMENT_PAGE_SIZE)),
+          },
+        };
+      });
+      patchEngagement(item, { commentsCount: response.commentsCount });
+      toast.success(t("news.commentDeleted"));
+    } catch (error) {
+      setCommentThreads((prev) => {
+        const current = prev[postId];
+        if (!current || current.items.some((entry) => entry.id === comment.id)) return prev;
+        const items = [...current.items];
+        const insertAt =
+          previousIndex >= 0 && previousIndex <= items.length ? previousIndex : items.length;
+        items.splice(insertAt, 0, comment);
+        return {
+          ...prev,
+          [postId]: {
+            ...current,
+            items,
+            total: current.total + 1,
+          },
+        };
+      });
+      patchEngagement(item, { commentsCount: previousEngagement.commentsCount });
+      toast.error(
+        error instanceof Error && error.message ? error.message : t("news.commentDeleteError"),
+      );
+    } finally {
+      deletingCommentsRef.current.delete(comment.id);
+      setDeletingComments((prev) => {
+        const next = { ...prev };
+        delete next[comment.id];
+        return next;
+      });
+    }
   };
 
   const timeAgo = (dateStr: string) => {
@@ -492,9 +805,15 @@ export function NewsFeed({
             const authorInitial = initials(authorName) === "?" ? "✝" : initials(authorName);
             const imageUrl = item.image ? getImageUrl(item.image) : null;
             const video = describeNewsVideo(item);
-            const isLiked = !!likedPosts[item.id];
-            const likesCount = (isLiked ? 1 : 0) + (item.isPinned ? 5 : 2);
-            const postComments = commentsMap[item.id] || [];
+            const engagementState = engagementFor(item);
+            const isLiked = engagementState.likedByMe;
+            const likesCount = engagementState.likesCount;
+            const commentsCount = engagementState.commentsCount;
+            const isLiking = !!pendingLikes[item.id];
+            const thread = commentThreads[item.id];
+            const commentDraft = commentDrafts[item.id] ?? "";
+            const isPostingComment = !!postingComments[item.id];
+            const initialCommentsLoading = !thread || (thread.loading && !thread.loaded);
 
             return (
               <article
@@ -608,21 +927,26 @@ export function NewsFeed({
                 {/* Reaction Summary Bar */}
                 <div className="px-4 py-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800/80">
                   <div className="flex items-center gap-1.5">
-                    <div className="flex -space-x-1 rtl:space-x-reverse">
-                      <span className="w-4 h-4 rounded-full bg-blue-600 flex items-center justify-center text-white text-[9px] shadow-sm">
-                        👍
-                      </span>
-                      <span className="w-4 h-4 rounded-full bg-rose-500 flex items-center justify-center text-white text-[9px] shadow-sm">
-                        ❤️
-                      </span>
-                    </div>
-                    <span className="font-semibold">{t("news.reactions", { count: likesCount })}</span>
+                    {likesCount > 0 ? (
+                      <>
+                        <div className="flex -space-x-1 rtl:space-x-reverse" aria-hidden="true">
+                          <span className="w-4 h-4 rounded-full bg-blue-600 flex items-center justify-center text-white text-[9px] shadow-sm">
+                            👍
+                          </span>
+                        </div>
+                        <span className="font-semibold">
+                          {t("news.reactions", { count: likesCount })}
+                        </span>
+                      </>
+                    ) : (
+                      <span>{t("news.noReactions")}</span>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-3">
                     <span>
-                      {postComments.length > 0
-                        ? t("news.comments", { count: postComments.length })
+                      {commentsCount > 0
+                        ? t("news.comments", { count: commentsCount })
                         : t("news.noComments")}
                     </span>
                     <span>•</span>
@@ -634,8 +958,11 @@ export function NewsFeed({
                 <div className="flex items-center divide-x divide-slate-100 dark:divide-slate-800/80 rtl:divide-x-reverse py-1">
                   <button
                     type="button"
-                    onClick={() => toggleLike(item.id)}
-                    className={`flex-1 flex items-center justify-center gap-2 py-2 text-sm font-semibold transition rounded-lg mx-1 ${
+                    onClick={() => void toggleLike(item)}
+                    disabled={isLiking}
+                    aria-pressed={isLiked}
+                    aria-busy={isLiking}
+                    className={`flex-1 flex items-center justify-center gap-2 py-2 text-sm font-semibold transition rounded-lg mx-1 disabled:opacity-60 disabled:cursor-wait ${
                       isLiked
                         ? "text-blue-600 dark:text-blue-400 bg-blue-50/70 dark:bg-blue-950/30"
                         : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
@@ -647,9 +974,8 @@ export function NewsFeed({
 
                   <button
                     type="button"
-                    onClick={() =>
-                      setActiveCommentPostId(activeCommentPostId === item.id ? null : item.id)
-                    }
+                    onClick={() => toggleComments(item)}
+                    aria-expanded={activeCommentPostId === item.id}
                     className="flex-1 flex items-center justify-center gap-2 py-2 text-sm font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition rounded-lg mx-1"
                   >
                     <MessageCircle className="w-4 h-4" />
@@ -669,38 +995,153 @@ export function NewsFeed({
                 {/* Comments Box (Toggleable) */}
                 {activeCommentPostId === item.id && (
                   <div className="px-4 py-3 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-800">
-                    {postComments.length > 0 && (
-                      <div className="space-y-2 mb-3">
-                        {postComments.map((c, i) => (
-                          <div
-                            key={i}
-                            className="text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 text-slate-700 dark:text-slate-300"
-                          >
-                            {c}
-                          </div>
-                        ))}
+                    {initialCommentsLoading ? (
+                      <div
+                        className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mb-3"
+                        role="status"
+                        aria-live="polite"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        <span>{t("news.commentsLoading")}</span>
                       </div>
-                    )}
+                    ) : null}
 
-                    <div className="flex items-center gap-2">
+                    {thread?.error ? (
+                      <div
+                        className="flex items-center justify-between gap-2 text-xs text-rose-600 dark:text-rose-400 mb-3"
+                        role="alert"
+                      >
+                        <span>{thread.error || t("news.commentsLoadError")}</span>
+                        <button
+                          type="button"
+                          className="underline shrink-0"
+                          onClick={() =>
+                            void loadComments(
+                              item,
+                              thread.loaded ? thread.page + 1 : 1,
+                              !thread.loaded,
+                            )
+                          }
+                        >
+                          {t("dashboard.retry")}
+                        </button>
+                      </div>
+                    ) : null}
+
+                    {thread && thread.items.length > 0 ? (
+                      <div className="space-y-2 mb-3">
+                        {thread.items.map((comment) => {
+                          const commentAuthorName =
+                            comment.authorName ||
+                            comment.author?.name ||
+                            t("news.commentAuthorFallback");
+                          const commentAuthorAvatar = comment.author?.avatar;
+                          const commentInitial =
+                            initials(commentAuthorName) === "?" ? "✝" : initials(commentAuthorName);
+                          const isDeleting = !!deletingComments[comment.id];
+                          return (
+                            <div
+                              key={comment.id}
+                              className={`flex items-start gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2 transition ${
+                                isDeleting ? "opacity-50" : ""
+                              }`}
+                            >
+                              {commentAuthorAvatar ? (
+                                <img
+                                  src={getImageUrl(commentAuthorAvatar)}
+                                  alt={commentAuthorName}
+                                  loading="lazy"
+                                  decoding="async"
+                                  className="w-7 h-7 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0"
+                                />
+                              ) : (
+                                <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white text-[10px] font-bold shrink-0">
+                                  {commentInitial}
+                                </div>
+                              )}
+                              <div className="flex-1 min-w-0">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mb-0.5">
+                                  <b className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                                    {commentAuthorName}
+                                  </b>
+                                  <time
+                                    dateTime={comment.createdAt}
+                                    title={formatShortDateFor(comment.createdAt, locale)}
+                                    className="text-[10px] text-slate-400"
+                                  >
+                                    {timeAgo(comment.createdAt)}
+                                  </time>
+                                </div>
+                                <p className="text-xs text-slate-700 dark:text-slate-300 whitespace-pre-wrap break-words">
+                                  {comment.content}
+                                </p>
+                              </div>
+                              {comment.canDelete ? (
+                                <button
+                                  type="button"
+                                  onClick={() => void handleDeleteComment(item, comment)}
+                                  disabled={isDeleting}
+                                  className="text-slate-400 hover:text-red-500 hover:bg-slate-100 dark:hover:bg-slate-800 p-1.5 rounded-full transition shrink-0 disabled:opacity-50"
+                                  title={t("news.deleteComment")}
+                                  aria-label={t("news.deleteComment")}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : thread?.loaded && !thread.error ? (
+                      <p className="text-xs text-slate-400 mb-3">{t("news.noComments")}</p>
+                    ) : null}
+
+                    {thread?.loaded && thread.page < thread.totalPages ? (
+                      <div className="flex justify-center mb-3">
+                        <button
+                          type="button"
+                          className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-60"
+                          onClick={() =>
+                            void loadComments(item, (thread?.page ?? 0) + 1, false)
+                          }
+                          disabled={!!thread.loadingMore}
+                        >
+                          {thread.loadingMore
+                            ? t("news.loadingMore")
+                            : t("news.commentsLoadMore")}
+                        </button>
+                      </div>
+                    ) : null}
+
+                    <form
+                      className="flex items-center gap-2"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleAddComment(item);
+                      }}
+                    >
                       <input
                         type="text"
                         placeholder={t("news.commentPlaceholder")}
-                        value={newCommentText}
-                        onChange={(e) => setNewCommentText(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") handleAddComment(item.id);
-                        }}
-                        className="flex-1 min-w-0 text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        aria-label={t("news.commentPlaceholder")}
+                        value={commentDraft}
+                        onChange={(e) =>
+                          setCommentDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))
+                        }
+                        maxLength={NEWS_COMMENT_MAX_LENGTH}
+                        disabled={initialCommentsLoading || isPostingComment}
+                        className="flex-1 min-w-0 text-xs px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:opacity-60"
                       />
                       <button
-                        type="button"
-                        onClick={() => handleAddComment(item.id)}
+                        type="submit"
                         className="btn sm shrink-0"
+                        disabled={
+                          initialCommentsLoading || isPostingComment || !commentDraft.trim()
+                        }
                       >
-                        {t("common.send")}
+                        {isPostingComment ? t("news.commentSending") : t("common.send")}
                       </button>
-                    </div>
+                    </form>
                   </div>
                 )}
               </article>
