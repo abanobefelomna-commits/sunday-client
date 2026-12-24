@@ -201,8 +201,8 @@ async function POSTHandler(req: Request) {
       if (rawServiceId) {
         if (!isUuid(rawServiceId)) return badRequest('معرّف الخدمة غير صالح');
         const svcRow = await queryOne<{ id: string }>(
-          `SELECT "id" FROM "services" WHERE "id" = $1 AND "churchId" = $2 AND "isActive" = true LIMIT 1`,
-          [rawServiceId, tenantId],
+          `SELECT "id" FROM "services" WHERE "id" = $1 AND "isActive" = true LIMIT 1`,
+          [rawServiceId],
         );
         if (!svcRow) return badRequest('الخدمة المختارة غير متاحة');
         if (access.serviceScoped && !access.allServices && !adminServiceIds.includes(svcRow.id)) {
@@ -235,8 +235,7 @@ async function POSTHandler(req: Request) {
           }
         } else {
           const defaultSvc = await queryOne<{ id: string }>(
-            `SELECT "id" FROM "services" WHERE "churchId" = $1 AND "key" = 'sunday_school' AND "isActive" = true LIMIT 1`,
-            [tenantId],
+            `SELECT "id" FROM "services" WHERE "key" = 'sunday_school' AND "isActive" = true LIMIT 1`,
           );
           resolvedServiceId = defaultSvc?.id ?? null;
         }

@@ -21,20 +21,16 @@ const baseAccess = {
   servantRole: 'خادم',
 };
 
-test('the directory lists every church class without sensitive data', () => {
+test('the directory lists the service classes without sensitive data', () => {
   assert.match(directoryRoute, /if \(!user\) return unauthorized\(\)/);
   assert.match(directoryRoute, /FROM "classes"[\s\S]*"churchId" = \$1/);
-  assert.match(
-    directoryRoute,
-    /if \(!canReadClass\(access, row\.id\)\) \{\s*return \{\s*id: row\.id,\s*name: row\.name,\s*grade: row\.grade,\s*canEnter: false as const,\s*\};/,
-  );
-  assert.match(directoryRoute, /canEnter:\s*true as const/);
+  assert.match(directoryRoute, /canEnter: canOpenClassDetails\(access, row\.id\)/);
   assert.doesNotMatch(directoryRoute, /childrenCount|servantsCount|"phone"|"email"/);
   assert.doesNotMatch(directoryRoute, /readScopeClassIds\(|hasBroadClassRead\(/);
 });
 
 test('class detail and every class-linked action stay permission-scoped', () => {
-  assert.match(classDetailRoute, /if \(!canReadClass\(access, id\)\) return forbidden\(\)/);
+  assert.match(classDetailRoute, /if \(!canOpenClassDetails\(access, id\)\) return forbidden\(\)/);
 
   const guarded = [
     ['app/api/classes/[id]/library/route.ts', /canReadClass\(access/],

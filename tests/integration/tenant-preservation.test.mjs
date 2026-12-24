@@ -112,7 +112,29 @@ test('3. Existing servants remain present after migration with matching identifi
       const current = currentById.get(original.id);
       if (!current) continue;
       assert.equal(current.name, original.name, `Servant ${original.id} name must match backup`);
-      assert.equal(current.role, original.role, `Servant ${original.id} role must match backup`);
+      if (current.role !== original.role) {
+        // The role may change through the product after the backup was taken:
+        // approving a class-leadership request promotes a regular servant. That
+        // is the only accepted change, and only while the servant really leads
+        // a class. Any other difference means something rewrote the row.
+        assert.equal(
+          original.role === 'خادم' && current.role === 'قائد فصل',
+          true,
+          `Servant ${original.id} role changed from backup in an unsupported way`,
+        );
+        const [leads] = await tenantQuery(
+          `SELECT (
+             EXISTS (SELECT 1 FROM "classes" WHERE "leadServantId" = $1)
+             OR EXISTS (SELECT 1 FROM "class_leaders" WHERE "servantsId" = $1)
+           ) AS "leads"`,
+          [original.id],
+        );
+        assert.equal(
+          leads.leads,
+          true,
+          `Servant ${original.id} became a class leader without leading any class`,
+        );
+      }
       assert.equal(
         current.userId,
         original.userId,

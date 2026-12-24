@@ -198,6 +198,10 @@ test('assistant composer auto-resizes and preserves keyboard sending', () => {
   assert.match(source, /useIsomorphicLayoutEffect/);
   assert.match(source, /addEventListener\("resize", resizeComposer\)/);
   assert.match(source, /COMPOSER_MAX_HEIGHT/);
-  assert.match(source, /e\.key === "Enter" && !e\.shiftKey/);
-  assert.match(source, /disabled=\{!input\.trim\(\) && pendingAttachments\.length === 0\}/);
+  // Enter sends with a hardware keyboard, Shift+Enter keeps a new line, and
+  // touch keyboards keep Enter as a new line (the send button sends).
+  assert.match(source, /e\.key !== "Enter" \|\| e\.shiftKey/);
+  assert.match(source, /\(pointer: coarse\)/);
+  assert.match(source, /const canSend = input\.trim\(\)\.length > 0 \|\| pendingAttachments\.length > 0/);
+  assert.match(source, /disabled=\{!canSend\}/);
 });

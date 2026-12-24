@@ -1,10 +1,11 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne } from '@/src/server/db';
-import { authorizeClass, getAuthUser, jsonResponse, notFound, badRequest, forbidden, serverError, unauthorized } from '@/src/server/middleware';
+import { authorizeClass, canViewClassSummary, getAccessContext, getAuthUser, jsonResponse, notFound, badRequest, forbidden, serverError, unauthorized } from '@/src/server/middleware';
 import { mediaVersion, processUploadedImage, serveBinaryImage, UploadValidationError } from '@/src/server/upload';
 import { requireTenantContext } from '@/src/server/tenant/context';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { isUuid } from '@/src/server/validation';
+import { hasServicesSchema } from '@/src/server/services';
 
 async function GETHandler(
   req: Request,
@@ -15,15 +16,22 @@ async function GETHandler(
     if (!user) return unauthorized();
     const { id } = await params;
     if (!isUuid(id)) return badRequest('معرّف الفصل غير صالح');
-    if (!(await authorizeClass(user, id))) return forbidden();
+    const access = await getAccessContext(user);
     const tenantId = requireTenantContext().churchId;
 
-    const cls = await queryOne<{ image: string | null; updatedAt: Date | null }>(
-      `SELECT "image", "updatedAt" FROM "classes"
+    // The cover thumbnail is part of the class summary: any active member of
+    // the class's service may read it. Writing it stays class-scoped below.
+    const cls = await queryOne<{ image: string | null; updatedAt: Date | null; serviceId: string | null }>(
+      `SELECT "image", "updatedAt", ${(await hasServicesSchema())
+        ? `COALESCE("serviceId", (SELECT s."id" FROM "services" s WHERE s."key" = 'sunday_school' LIMIT 1))`
+        : 'NULL::uuid'} AS "serviceId"
+       FROM "classes"
        WHERE "id" = $1 AND "churchId" = $2 AND "deletedAt" IS NULL LIMIT 1`,
       [id, tenantId],
     );
-    if (!cls?.image) return notFound('الصورة غير موجودة');
+    if (!cls) return notFound('الصورة غير موجودة');
+    if (!canViewClassSummary(access, cls.serviceId)) return forbidden();
+    if (!cls.image) return notFound('الصورة غير موجودة');
 
     const response = serveBinaryImage(req, cls.image, mediaVersion(cls.updatedAt));
     if (!response) return notFound('الصورة غير موجودة');

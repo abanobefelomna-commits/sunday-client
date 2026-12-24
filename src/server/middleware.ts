@@ -2,8 +2,9 @@
 import { ACCESS_COOKIE, verifyAccessToken, type JwtUserPayload } from './auth';
 import { query, queryOne } from './db';
 import {
-  canReadClass,
+  canOpenClassDetails,
   isClassLeaderAccess,
+  isServiceScopedAccess,
   isMissingRelationError,
   isPriestAccess,
   resolvePrivilegedAccess,
@@ -37,11 +38,14 @@ export {
   canManageServantRecord,
   canManageServantsInClass,
   canReadAttendanceAudit,
+  canOpenClassDetails,
   canReadClass,
   canReadServantAttendance,
   canWriteClass,
   canWriteServantAttendance,
+  canViewClassSummary,
   canViewPrivateNotes,
+  classSummaryServiceIds,
   effectiveClassIds,
   hasBroadClassRead,
   isChurchWideAttendanceManager,
@@ -283,8 +287,10 @@ export async function authorizeClass(
   allowPrivileged = true,
 ) {
   const access = await getAccessContext(user);
-  if (allowPrivileged && access.privileged) return true;
-  return canReadClass(access, classId);
+  // `privileged` is evaluated for the selected service only, so in a
+  // multi-service church it must not short-circuit the per-class scope check.
+  if (allowPrivileged && access.privileged && !isServiceScopedAccess(access)) return true;
+  return canOpenClassDetails(access, classId);
 }
 
 /**

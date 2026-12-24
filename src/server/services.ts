@@ -270,6 +270,14 @@ export async function upsertServiceMembership(input: {
   role: ServiceMembershipRole;
   status: ServiceMembershipStatus;
   decidedBy?: string | null;
+  /**
+   * Default true (legacy behaviour: an existing row is overwritten). Pass
+   * false to create the membership only when none exists for this
+   * (user, service): an existing row is never changed, and the call returns
+   * false. Registration uses this so no path can silently rewrite a role or
+   * status that already exists.
+   */
+  overwrite?: boolean;
 }): Promise<boolean> {
   if (!(await hasServicesSchema())) return false;
   const service = await queryOne<{ id: string }>(
@@ -277,6 +285,19 @@ export async function upsertServiceMembership(input: {
     [input.serviceKey],
   );
   if (!service) return false;
+
+  if (input.overwrite === false) {
+    const inserted = await query<{ id: string }>(
+      `INSERT INTO "user_service_memberships"
+         ("id", "userId", "serviceId", "role", "status", "decidedBy", "decidedAt", "createdAt")
+       VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5,
+               CASE WHEN $4 = 'pending' THEN NULL ELSE now() END, now())
+       ON CONFLICT ("userId", "serviceId") DO NOTHING
+       RETURNING "id"`,
+      [input.userId, service.id, input.role, input.status, input.decidedBy ?? null],
+    );
+    return inserted.length > 0;
+  }
 
   await query(
     `INSERT INTO "user_service_memberships"

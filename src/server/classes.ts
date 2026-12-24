@@ -159,8 +159,8 @@ export async function ensureDefaultClasses(options: { force?: boolean } = {}): P
  * Seed the default classes of one service. Called for every church's
  * non-Sunday-school services by `ensureDefaultClasses` and by tenant
  * provisioning. The insertion is keyed by
- * (churchId, serviceId, grade) so restoring or re-activating a service never
- * duplicates a class or overwrites a renamed one.
+ * (churchId, serviceId, grade) so re-running it never duplicates a class,
+ * overwrites a renamed one or brings back one the church deleted.
  */
 export async function ensureServiceDefaultClasses(serviceKey: string): Promise<number> {
   const seeds = SERVICE_DEFAULT_CLASSES[serviceKey];
@@ -186,7 +186,6 @@ export async function ensureServiceDefaultClasses(serviceKey: string): Promise<n
        SELECT 1 FROM "classes" existing
        WHERE existing."churchId" = $1
          AND existing."serviceId" = $2
-         AND existing."deletedAt" IS NULL
          AND existing."grade"::text = defaults.grade
      )
      ON CONFLICT DO NOTHING

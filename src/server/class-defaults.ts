@@ -15,16 +15,16 @@ export const DEFAULT_CLASSES = [
  * "finished service" label.
  */
 export const PREPARATORY_CLASSES = [
-  { grade: 'prep_first', name: 'Preparatory 1', sortOrder: 1 },
-  { grade: 'prep_second', name: 'Preparatory 2', sortOrder: 2 },
-  { grade: 'prep_third', name: 'Preparatory 3', sortOrder: 3 },
+  { grade: 'prep_first', name: 'أولى إعدادي', sortOrder: 1 },
+  { grade: 'prep_second', name: 'ثانية إعدادي', sortOrder: 2 },
+  { grade: 'prep_third', name: 'ثالثة إعدادي', sortOrder: 3 },
 ] as const;
 
 /** Secondary service defaults; the third class is the end of that service. */
 export const SECONDARY_CLASSES = [
-  { grade: 'secondary_first', name: 'Secondary 1', sortOrder: 1 },
-  { grade: 'secondary_second', name: 'Secondary 2', sortOrder: 2 },
-  { grade: 'secondary_third', name: 'Secondary 3', sortOrder: 3 },
+  { grade: 'secondary_first', name: 'أولى ثانوي', sortOrder: 1 },
+  { grade: 'secondary_second', name: 'ثانية ثانوي', sortOrder: 2 },
+  { grade: 'secondary_third', name: 'ثالثة ثانوي', sortOrder: 3 },
 ] as const;
 
 export type DefaultClassSeed = {

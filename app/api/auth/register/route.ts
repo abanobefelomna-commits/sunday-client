@@ -219,12 +219,23 @@ export async function POST(req: Request) {
         // applicant picked in the form must be that same service: a code for
         // one service can never register an administrator of another.
         const requestedServiceKeyInput = normalizeServiceKey(body.serviceKey);
+        // The registration flow is church -> service -> role -> data, so in a
+        // multi-service church an administrator must also have chosen the
+        // service explicitly, and it must be the service the code is bound to.
+        // A priest registers once for the whole church: any service value sent
+        // with a priest registration is ignored and never becomes a membership.
+        const activeServices = authorizedRole === 'priest' ? [] : await listActiveServices();
+        const serviceScopedRegistration = activeServices.length > 1 && authorizedRole !== 'priest';
+        let adminCodeService: ServiceKey = DEFAULT_SERVICE_KEY;
         if (authorizedRole === 'admin') {
-          const codeService: ServiceKey = isServiceKey(resolvedCode?.serviceKey)
+          adminCodeService = isServiceKey(resolvedCode?.serviceKey)
             ? resolvedCode!.serviceKey!
             : DEFAULT_SERVICE_KEY;
-          if (requestedServiceKeyInput && requestedServiceKeyInput !== codeService) {
+          if (requestedServiceKeyInput && requestedServiceKeyInput !== adminCodeService) {
             return badRequest('رمز المسؤول مخصص لخدمة أخرى غير التي اخترتها');
+          }
+          if (serviceScopedRegistration && !requestedServiceKeyInput) {
+            return badRequest('اختر الخدمة التي تريد إدارتها');
           }
         }
 
@@ -232,8 +243,6 @@ export async function POST(req: Request) {
         // church has more than one active service. A single-service church
         // keeps the legacy automatic membership, and a tenant without the
         // services schema never sees this step.
-        const activeServices = isPrivileged ? [] : await listActiveServices();
-        const serviceScopedRegistration = activeServices.length > 1;
         let requestedServiceKey: ServiceKey | null = null;
         if (!isPrivileged) {
           if (serviceScopedRegistration) {
@@ -408,22 +417,19 @@ export async function POST(req: Request) {
         // where every account belongs to that service automatically.
         try {
           if (authorizedRole === 'admin') {
-            const requestedService = isServiceKey(resolvedCode?.serviceKey)
-              ? resolvedCode!.serviceKey!
-              : DEFAULT_SERVICE_KEY;
+            // Admin of exactly the code's service. There is deliberately no
+            // fallback to another service: if this fails the registration is
+            // rolled back, so an administrator never lands in Sunday school (or
+            // any other service) they were not authorised for.
             const granted = await upsertServiceMembership({
               userId: user.id,
-              serviceKey: requestedService,
+              serviceKey: adminCodeService,
               role: 'admin',
               status: 'active',
+              overwrite: false,
             });
-            if (!granted && requestedService !== DEFAULT_SERVICE_KEY) {
-              await upsertServiceMembership({
-                userId: user.id,
-                serviceKey: DEFAULT_SERVICE_KEY,
-                role: 'admin',
-                status: 'active',
-              });
+            if (!granted && (await listActiveServices()).length > 0) {
+              throw new Error('Administrator service membership was not recorded.');
             }
           } else if (!isPrivileged) {
             if (serviceScopedRegistration && requestedServiceKey) {
@@ -434,6 +440,7 @@ export async function POST(req: Request) {
                 serviceKey: requestedServiceKey,
                 role: leadershipRequestIntent ? 'class_leader' : 'servant',
                 status: 'pending',
+                overwrite: false,
               });
               if (!created) {
                 throw new Error('Service membership was not recorded.');
@@ -476,6 +483,14 @@ export async function POST(req: Request) {
           }
 
           try {
+            // In a multi-service church only priests and the administrators of
+            // the requested service are notified (not every admin account).
+            const notifyServiceId = serviceScopedRegistration && requestedServiceKey
+              ? (await queryOne<{ id: string }>(
+                  `SELECT "id" FROM "services" WHERE "key" = $1 LIMIT 1`,
+                  [requestedServiceKey],
+                ))?.id ?? null
+              : null;
             const title = requestKind === 'membership'
               ? 'طلب انضمام خادم إلى فصل'
               : 'طلب اعتماد قائد فصل جديد';
@@ -499,6 +514,15 @@ export async function POST(req: Request) {
                  LEFT JOIN "servants" s ON s."userId" = u."id"
                  WHERE u."isActive" = true
                    AND (u."role" IN ('admin', 'priest') OR s."role" IN ('مسؤول', 'أب كاهن'))
+                   AND (
+                     $5::uuid IS NULL
+                     OR u."role" = 'priest' OR s."role" = 'أب كاهن'
+                     OR EXISTS (
+                       SELECT 1 FROM "user_service_memberships" m
+                       WHERE m."userId" = u."id" AND m."serviceId" = $5::uuid
+                         AND m."role" = 'admin' AND m."status" = 'active'
+                     )
+                   )
                ) managers
                ON CONFLICT ("userId", "dedupeKey") WHERE "dedupeKey" IS NOT NULL DO NOTHING`,
               [
@@ -506,6 +530,7 @@ export async function POST(req: Request) {
                 requestedClass.id,
                 `class-request:${user.id}:${requestedClass.id}`,
                 title,
+                notifyServiceId,
               ],
             );
           } catch (notificationError) {

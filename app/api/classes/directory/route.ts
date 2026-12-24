@@ -5,7 +5,8 @@ import { canManageClassStructure } from '@/src/server/access';
 import { requireTenantContext } from '@/src/server/tenant/context';
 import { mediaDescriptorFromMeta } from '@/src/server/upload';
 import {
-  canReadClass,
+  canOpenClassDetails,
+  classSummaryServiceIds,
   getAccessContext,
   getAuthUser,
   jsonResponse,
@@ -26,14 +27,15 @@ type DirectoryRow = {
 };
 
 /**
- * Church-wide class directory for the classes page.
+ * Class summary list for the classes page (`canViewClassSummary`).
  *
- * Every authenticated member of the church may see the name and grade of every
- * class so they can find their own class. Everything else (children, servant
- * lists, counts, descriptions, images) is only returned for classes the user
- * is actually allowed to open. This deliberately does not broaden
- * `readScopeClassIds`/`hasBroadClassRead`, so attendance, reports, problems,
- * library and care data stay scoped.
+ * Every active member of the current service sees the name, grade, cover
+ * thumbnail and description of every class of that service, so they can find
+ * their own class. In a multi-service church the list is limited to the
+ * service the account is viewing (decided on the server, never by a client
+ * `serviceId`). `canEnter` is `canOpenClassDetails`: the only per-class
+ * decision, and it never exposes children, servants, counts, attendance,
+ * visitations or reports. Those stay behind the class detail routes.
  */
 async function GETHandler(req: Request) {
   try {
@@ -42,10 +44,27 @@ async function GETHandler(req: Request) {
     const access = await getAccessContext(user);
     await ensureDefaultClasses();
 
+    const serviceIds = classSummaryServiceIds(access);
+    if (serviceIds !== null && serviceIds.length === 0) {
+      // Pending / rejected / membership-less account: no class summaries.
+      return jsonResponse({ data: [] });
+    }
+
     const { searchParams } = new URL(req.url);
     const includeInactive =
       canManageClassStructure(access) && searchParams.get('includeInactive') === 'true';
     const tenantId = requireTenantContext().churchId;
+
+    // The service column is only referenced when scoping applies, which can
+    // only happen once the services schema exists (legacy tenants stay valid).
+    const serviceFilter =
+      serviceIds === null
+        ? ''
+        : `AND COALESCE("serviceId",
+             (SELECT s."id" FROM "services" s WHERE s."key" = 'sunday_school' LIMIT 1))
+             = ANY($3::uuid[])`;
+    const params: unknown[] = [tenantId, includeInactive];
+    if (serviceIds !== null) params.push(serviceIds);
 
     const rows = await query<DirectoryRow>(
       `SELECT "id", "name", "grade", "description",
@@ -58,19 +77,13 @@ async function GETHandler(req: Request) {
        WHERE "churchId" = $1
          AND "deletedAt" IS NULL
          AND ($2::boolean OR "isActive" = true)
-       ORDER BY "sortOrder" ASC, "createdAt" ASC, "id" ASC`,
-      [tenantId, includeInactive],
+         ${serviceFilter}
+       ORDER BY "sortOrder" ASC, "createdAt" ASC, "id" ASC
+       LIMIT 200`,
+      params,
     );
 
     const data = rows.map((row) => {
-      if (!canReadClass(access, row.id)) {
-        return {
-          id: row.id,
-          name: row.name,
-          grade: row.grade,
-          canEnter: false as const,
-        };
-      }
       const media = mediaDescriptorFromMeta(
         { hasMedia: row.hasImage, externalUrl: row.imageUrl, version: row.imageVersion },
         `/api/classes/${row.id}/image`,
@@ -85,7 +98,7 @@ async function GETHandler(req: Request) {
         imageVersion: media.version,
         isActive: row.isActive,
         sortOrder: row.sortOrder,
-        canEnter: true as const,
+        canEnter: canOpenClassDetails(access, row.id),
       };
     });
 

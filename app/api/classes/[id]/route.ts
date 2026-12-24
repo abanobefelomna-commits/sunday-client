@@ -5,6 +5,7 @@ import {
   canManageClassStructure,
   canManageClassStructureForClass,
   canViewServantContact,
+  isServiceScopedAccess,
 } from '@/src/server/access';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { requireTenantContext } from '@/src/server/tenant/context';
@@ -12,7 +13,7 @@ import {
   getAuthUser,
   getAccessContext,
   invalidateAccessContextCache,
-  canReadClass,
+  canOpenClassDetails,
   effectiveClassIds,
   hasBroadClassRead,
   jsonResponse,
@@ -42,7 +43,8 @@ async function GETHandler(
     if (!isUuid(id)) return badRequest('معرّف الفصل غير صالح');
 
     const access = await getAccessContext(user);
-    if (!canReadClass(access, id)) return forbidden();
+    // canOpenClassDetails: assigned/led class or administered service only.
+    if (!canOpenClassDetails(access, id)) return forbidden();
     const tenantId = requireTenantContext().churchId;
 
     const cls = await queryOne<{
@@ -151,7 +153,7 @@ async function GETHandler(
       // classes the current servant cannot read. Scoped users only see the
       // children of their own readable classes; broad-read churches keep the
       // legacy behaviour.
-      if (!access.privileged && !hasBroadClassRead(access)) {
+      if ((!access.privileged || isServiceScopedAccess(access)) && !hasBroadClassRead(access)) {
         childrenQuery += ` AND "classId" = ANY($1::uuid[])`;
         childrenParams.push(effectiveClassIds(access));
       }

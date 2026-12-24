@@ -91,8 +91,14 @@ test('registration payload sends serviceKey for servants/leaders/admins but neve
 });
 
 test('server requires a valid service in multi-service churches and auto-assigns a single service', () => {
-  assert.match(route, /const activeServices = isPrivileged \? \[\] : await listActiveServices\(\);/);
-  assert.match(route, /const serviceScopedRegistration = activeServices\.length > 1;/);
+  assert.match(
+    route,
+    /const activeServices = authorizedRole === 'priest' \? \[\] : await listActiveServices\(\);/,
+  );
+  assert.match(
+    route,
+    /const serviceScopedRegistration = activeServices\.length > 1 && authorizedRole !== 'priest';/,
+  );
   assert.match(
     route,
     /if \(serviceScopedRegistration\) \{\s*const match = activeServices\.find\(\s*\(service\) => service\.key === requestedServiceKeyInput,\s*\);\s*if \(!match\) \{\s*return badRequest\('اختر الخدمة التي تريد الانضمام إليها'\);\s*\}\s*requestedServiceKey = match\.key;/,
@@ -109,7 +115,7 @@ test('server requires a valid service in multi-service churches and auto-assigns
 test('server validates admin code service, class service, and duplicate accounts', () => {
   assert.match(
     route,
-    /if \(requestedServiceKeyInput && requestedServiceKeyInput !== codeService\) \{\s*return badRequest\('رمز المسؤول مخصص لخدمة أخرى غير التي اخترتها'\);/,
+    /if \(requestedServiceKeyInput && requestedServiceKeyInput !== adminCodeService\) \{\s*return badRequest\('رمز المسؤول مخصص لخدمة أخرى غير التي اخترتها'\);/,
   );
   assert.match(route, /JOIN "services" s ON s\."id" = c\."serviceId"/);
   assert.match(route, /if \(!inService\?\.present\) \{\s*return badRequest\('الفصل المختار لا يتبع الخدمة المحددة'\);/);
@@ -120,6 +126,7 @@ test('server validates admin code service, class service, and duplicate accounts
 
 test('existing service memberships are preserved when joining or registering for a service', () => {
   assert.match(services, /ON CONFLICT \("userId", "serviceId"\) DO UPDATE/);
+  assert.match(services, /ON CONFLICT \("userId", "serviceId"\) DO NOTHING/);
   assert.doesNotMatch(route, /DELETE FROM "user_service_memberships"/);
   assert.match(joinServiceRoute, /A new service never creates a new account: it adds one membership/);
   assert.match(joinServiceRoute, /if \(target\.membership\?\.status === 'pending'\)/);

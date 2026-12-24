@@ -175,21 +175,21 @@ test('the Virgin Mary church and its data survive with an active invitation code
   assert.equal(church.status, 'active');
   assert.equal(church.isLifetimeFree, true);
 
-  const [codes] = await platform.query(
-    `SELECT array_agg("purpose" ORDER BY "purpose") AS purposes FROM "church_codes"
-     WHERE "churchId" = $1 AND "revoked" = false`,
+  // Platform migration 009 deliberately allows several concurrent single-use
+  // administrator and priest invitation codes per church (and 016 binds an
+  // administrator code to a service). Only the shared join code is a
+  // one-per-church code, so that is the only purpose with a uniqueness rule.
+  const [joinCodes] = await platform.query(
+    `SELECT count(*)::int AS c FROM "church_codes"
+     WHERE "churchId" = $1 AND "purpose" = 'join' AND "revoked" = false`,
     [EXISTING_CHURCH_ID],
   );
-  assert.deepEqual(
-    codes.purposes,
-    ['admin', 'join', 'priest'],
-    'the church must have one active code for joining, admin registration, and priest registration',
-  );
+  assert.equal(joinCodes.c, 1, 'the church must have exactly one active shared join code');
 
   const duplicates = await platform.query(
-    `SELECT "churchId", "purpose" FROM "church_codes"
-     WHERE "revoked" = false
-     GROUP BY "churchId", "purpose" HAVING count(*) > 1`,
+    `SELECT "churchId" FROM "church_codes"
+     WHERE "revoked" = false AND "purpose" = 'join'
+     GROUP BY "churchId" HAVING count(*) > 1`,
   );
-  assert.equal(duplicates.length, 0, 'no church may have two active codes with the same purpose');
+  assert.equal(duplicates.length, 0, 'no church may have two active shared join codes');
 });

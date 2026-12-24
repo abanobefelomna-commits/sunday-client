@@ -7,6 +7,7 @@ import {
   invalidateAccessContextCache,
   jsonResponse,
   badRequest,
+  conflict,
   forbidden,
   notFound,
   unauthorized,
@@ -15,21 +16,21 @@ import {
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { isUuid } from '@/src/server/validation';
 import { requireSameOrigin } from '@/src/server/security';
-import { isClassInServiceScope, isServiceScopedAccess } from '@/src/server/access';
+import {
+  canReviewMembershipRequests,
+  isClassInServiceScope,
+  isServiceScopedAccess,
+} from '@/src/server/access';
 import {
   CLASS_MEMBERSHIP_REQUEST_NOTE,
   classRequestKind,
   type ClassRequestKind,
 } from '@/src/server/class-requests';
 
-function canManageMembership(access: { role: string; servantRole: string | null }): boolean {
-  return (
-    access.role === 'admin' ||
-    access.role === 'priest' ||
-    access.servantRole === 'مسؤول' ||
-    access.servantRole === 'أب كاهن'
-  );
-}
+// The account role is global, so in a multi-service church the reviewer must
+// also administer the selected service (an admin of service A is only a
+// servant in service B and cannot decide requests there).
+const canManageMembership = canReviewMembershipRequests;
 
 async function GETHandler(req: Request) {
   try {
@@ -112,7 +113,37 @@ async function POSTHandler(req: Request) {
       if (!isClassInServiceScope(access, candidate.classId)) {
         return forbidden('الطلب يخص فصلًا خارج نطاق خدمتك');
       }
+      if (candidate.userId === access.userId) {
+        return forbidden('لا يمكنك البت في طلبك بنفسك');
+      }
       const kind = classRequestKind(candidate.decisionNote);
+
+      // In a multi-service church a class (membership or leadership) can only
+      // be granted to an account whose membership in that class's service is
+      // already approved. Being active in another service, or having a pending
+      // or rejected one here, never lets a class request bypass the service
+      // approval. Legacy / single-service churches are unchanged.
+      if (action === 'approve' && access.serviceScoped === true) {
+        const serviceMember = await queryOne<{ active: boolean }>(
+          `SELECT EXISTS (
+             SELECT 1
+             FROM "classes" c
+             JOIN "user_service_memberships" m
+               ON m."serviceId" = COALESCE(
+                    c."serviceId",
+                    (SELECT "id" FROM "services" WHERE "key" = 'sunday_school' LIMIT 1)
+                  )
+             WHERE c."id" = $1 AND m."userId" = $2 AND m."status" = 'active'
+           ) AS "active"`,
+          [candidate.classId, candidate.userId],
+        );
+        if (!serviceMember?.active) {
+          return conflict(
+            'اعتمد عضوية الخادم في خدمة هذا الفصل أولًا ثم أعد المحاولة',
+            'SERVICE_MEMBERSHIP_REQUIRED',
+          );
+        }
+      }
 
       if (action === 'reject') {
         const request = await queryOne<{ id: string; userId: string; classId: string }>(

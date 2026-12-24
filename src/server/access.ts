@@ -292,6 +292,61 @@ export function canReadClass(access: AccessContext, classId: string | null | und
   return effectiveClassIds(access).includes(classId);
 }
 
+/**
+ * Services whose class summaries the account may list: `null` means the whole
+ * church (legacy and single-service churches, or a priest without a switcher
+ * choice). In a multi-service church the list is exactly the one service the
+ * account is currently viewing, so a member of one service never sees the
+ * classes of another. An account without an active membership gets `[]`.
+ */
+export function classSummaryServiceIds(
+  access: Pick<
+    AccessContext,
+    'serviceScoped' | 'allServices' | 'selectedServiceId' | 'serviceIds'
+  >,
+): string[] | null {
+  if (!access.serviceScoped) return null;
+  if (access.allServices) {
+    return access.selectedServiceId ? [access.selectedServiceId] : null;
+  }
+  const selected = access.selectedServiceId;
+  if (selected && (access.serviceIds ?? []).includes(selected)) return [selected];
+  return [];
+}
+
+/**
+ * Permission 1: may the account SEE a class in the class list (name, grade,
+ * cover thumbnail, safe description)? Every active member of the class's
+ * service qualifies. This never grants access to children, attendance,
+ * visitations, assignments or reports.
+ *
+ * `classServiceId` must already resolve a missing value to Sunday school.
+ */
+export function canViewClassSummary(
+  access: Pick<
+    AccessContext,
+    'serviceScoped' | 'allServices' | 'selectedServiceId' | 'serviceIds'
+  >,
+  classServiceId: string | null | undefined,
+): boolean {
+  const scope = classSummaryServiceIds(access);
+  if (scope === null) return true;
+  return !!classServiceId && scope.includes(classServiceId);
+}
+
+/**
+ * Permission 2: may the account OPEN a class (children, attendance, library,
+ * reports, ...)? Only for classes inside its own scope: assigned classes for a
+ * servant, the led class for a class leader, the administered service for a
+ * service administrator. Always independent of `canViewClassSummary`.
+ */
+export function canOpenClassDetails(
+  access: AccessContext,
+  classId: string | null | undefined,
+): boolean {
+  return canReadClass(access, classId) && isClassInServiceScope(access, classId);
+}
+
 /** True when the user may change care/attendance data for this class. */
 export function canWriteClass(access: AccessContext, classId: string | null | undefined): boolean {
   if (access.privileged && !isServiceScopedAccess(access)) return true;
@@ -498,6 +553,45 @@ export function isPrivilegedRole(role: string | null | undefined, servantRole: s
     ['admin', 'priest'].includes(role || '') ||
     ['مسؤول', 'أب كاهن'].includes(servantRole || '')
   );
+}
+
+/**
+ * Who may review membership / class requests.
+ *
+ * The account-level role (`users.role = 'admin'`) is global to the account, so
+ * on its own it must never be enough inside a multi-service church: an account
+ * that administers service A and is only a servant in service B would
+ * otherwise approve requests in B. In a service-scoped church the *selected*
+ * service must also be one the account administers (`access.privileged` is
+ * already resolved per selected service by `resolveServicePrivilege`).
+ * Priests are church-wide; legacy / single-service churches are unchanged.
+ */
+export function canReviewMembershipRequests(
+  access: Pick<AccessContext, 'role' | 'servantRole' | 'privileged' | 'serviceScoped' | 'allServices'>,
+): boolean {
+  if (!isPrivilegedRole(access.role, access.servantRole)) return false;
+  if (!isServiceScopedAccess(access)) return true;
+  return access.privileged === true;
+}
+
+/**
+ * Decision on one pending service membership.
+ * - nobody decides their own membership (no self-approval);
+ * - a service administrator decides only memberships of services they
+ *   administer, and never an `admin` membership (only a priest grants that);
+ * - priests decide any service of the church.
+ */
+export function canDecideServiceMembership(
+  access: Pick<
+    AccessContext,
+    'userId' | 'serviceScoped' | 'allServices' | 'adminServiceIds'
+  >,
+  candidate: { userId: string; serviceId: string; role: string },
+): boolean {
+  if (candidate.userId === access.userId) return false;
+  if (!access.serviceScoped || access.allServices) return true;
+  if (candidate.role === 'admin') return false;
+  return (access.adminServiceIds ?? []).includes(candidate.serviceId);
 }
 
 /**

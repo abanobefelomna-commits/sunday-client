@@ -16,7 +16,7 @@ import { recordAudit, requestIp } from '@/src/server/audit';
 import { isUuid } from '@/src/server/validation';
 import { requireSameOrigin } from '@/src/server/security';
 import { hasServicesSchema, type ServiceKey } from '@/src/server/services';
-import { isPrivilegedRole } from '@/src/server/access';
+import { canDecideServiceMembership, canReviewMembershipRequests } from '@/src/server/access';
 
 type PendingMembership = {
   id: string;
@@ -31,9 +31,9 @@ type PendingMembership = {
   requestedAt: Date;
 };
 
-function canManageMembership(access: { role: string; servantRole: string | null }): boolean {
-  return isPrivilegedRole(access.role, access.servantRole);
-}
+// Account-level role alone is not enough in a multi-service church: the
+// reviewer must administer the selected service (see access.ts).
+const canManageMembership = canReviewMembershipRequests;
 
 /**
  * Pending service memberships.
@@ -126,11 +126,10 @@ async function POSTHandler(req: Request) {
     );
     if (!candidate) return notFound('الطلب غير موجود أو تمت مراجعته مسبقًا');
 
-    if (
-      access.serviceScoped &&
-      !access.allServices &&
-      !(access.adminServiceIds ?? []).includes(candidate.serviceId)
-    ) {
+    if (candidate.userId === access.userId) {
+      return forbidden('لا يمكنك البت في طلب انضمامك بنفسك');
+    }
+    if (!canDecideServiceMembership(access, candidate)) {
       return forbidden('لا تملك صلاحية إدارة هذه الخدمة');
     }
 

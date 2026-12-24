@@ -192,7 +192,6 @@ async function seedTenantServices(sql: TenantSql, churchId: string): Promise<voi
            SELECT 1 FROM "classes" existing
            WHERE existing."churchId" = $1
              AND existing."serviceId" = s."id"
-             AND existing."deletedAt" IS NULL
              AND existing."grade"::text = defaults.grade
          )
        ON CONFLICT DO NOTHING`,
