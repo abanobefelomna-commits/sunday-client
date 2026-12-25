@@ -260,7 +260,9 @@ export default function AppHeader() {
   const canViewAllServices = user?.canViewAllServices === true;
   // A servant, class leader or administrator may ask to join another service with
   // the same account. Priests already reach every service.
-  const canJoinAnotherService = !canViewAllServices && switcherServices.length > 0;
+  // Any signed-in non-priest account may open the join page, even one whose
+  // first request is still pending. The server re-checks every request.
+  const canJoinAnotherService = !canViewAllServices && Boolean(user);
 
   // The seeded service names are English, so the header uses the same Arabic
   // labels as the registration screen and falls back to the stored name for

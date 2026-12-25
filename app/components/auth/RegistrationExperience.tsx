@@ -866,6 +866,41 @@ export function RegistrationExperience({
             >
               <span>{isAr ? "متابعة" : "Continue"}</span>
             </button>
+            {/* Same account, new service: the person signs in first. Nothing here
+                looks an account up, so no registered email or phone is revealed;
+                the sign-in itself decides whether an account exists. */}
+            <div
+              className={
+                embedded
+                  ? "rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 p-3 text-center"
+                  : "auth-fieldHint"
+              }
+              data-has-account-hint
+            >
+              <span>
+                {isAr
+                  ? "لديك حساب بالفعل في خدمة أخرى؟"
+                  : "Already have an account in another service?"}{" "}
+              </span>
+              <Link
+                href={withChurchParam(
+                  `/login?next=${encodeURIComponent(
+                    selectedServiceKey
+                      ? `/join-service?service=${selectedServiceKey}`
+                      : "/join-service",
+                  )}`,
+                  activeChurchSlug,
+                )}
+                data-has-account-link
+                className={
+                  embedded
+                    ? "font-bold text-indigo-600 underline dark:text-indigo-300"
+                    : "auth-backLink"
+                }
+              >
+                {isAr ? "سجّل الدخول وانضم من هنا" : "Sign in and join from here"}
+              </Link>
+            </div>
           </section>
         )}
 

@@ -98,6 +98,7 @@ function LoginExperience() {
   const { t, locale, setLocale } = useI18n();
   const church = useChurchContext();
   const isAr = locale === "ar";
+  const joinIntent = (searchParams.get("next") ?? "").startsWith("/join-service");
 
   // Wipe any leftover offline cache, SW page cache, or stale profile from a
   // prior logged-out/expired session when landing on login unauthenticated.
@@ -470,6 +471,9 @@ function LoginExperience() {
           ? "كنيسة السيدة العذراء مريم"
           : "St. Mary Coptic Orthodox Church",
     loginTitle: isAr ? "تسجيل الدخول" : "Sign in",
+    joinIntent: isAr
+      ? "سجّل دخولك بحسابك الحالي لتنضم إلى الخدمة. لو ما عندكش حساب، سجّل حسابًا جديدًا من الرابط الموجود أسفل النموذج."
+      : "Sign in with your existing account to join the service. If you have no account, create a new one from the link below the form.",
     loginSub: isAr
       ? "أدخل بريدك الإلكتروني وكلمة المرور للوصول إلى مساحتك الرعوية."
       : "Enter your email and password to reach your ministry space.",
@@ -541,6 +545,11 @@ function LoginExperience() {
 
               <h1>{copy.loginTitle}</h1>
               <p className="ssa-sub">{copy.loginSub}</p>
+              {joinIntent ? (
+                <p className="ssa-sub" data-join-intent>
+                  {copy.joinIntent}
+                </p>
+              ) : null}
 
               <div className="ssa-field">
                 <div className="ssa-f">

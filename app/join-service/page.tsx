@@ -55,6 +55,7 @@ export default function JoinServicePage() {
   const [code, setCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const preselectDoneRef = useRef(false);
 
   const text = useMemo(
     () => ({
@@ -126,6 +127,20 @@ export default function JoinServicePage() {
         classes: body.classes ?? [],
       });
       setError(null);
+      // Arriving from the registration screen ("I already have an account")
+      // pre-selects the service chosen there. It is only a convenience: the
+      // server still validates the service, role and class on submit.
+      if (!preselectDoneRef.current) {
+        preselectDoneRef.current = true;
+        const wanted = new URLSearchParams(window.location.search).get("service");
+        const match = (body.services ?? []).find((service) => service.key === wanted);
+        const open =
+          !!match &&
+          (!match.membership ||
+            match.membership.status === "rejected" ||
+            (match.membership.status === "active" && match.membership.role !== "admin"));
+        if (match && open && body.hasAllServices !== true) setServiceKey(match.key);
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : text.loadFailed);
     } finally {
