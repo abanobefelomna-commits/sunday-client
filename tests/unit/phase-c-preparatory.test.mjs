@@ -183,8 +183,13 @@ test('C8: class-leader tools stay inside the active service scope', () => {
   const requests = read('app/api/class-leader-requests/route.ts');
   const invitations = read('app/api/class-leader-invitations/route.ts');
 
-  assert.match(requests, /isClassInServiceScope\(access, candidate\.classId\)/);
-  assert.match(requests, /isServiceScopedAccess\(access\) \? access\.classIds : null/);
+  // Requests are visible/decidable only for classes of the selected service
+  // AND of services the reviewer administers; a foreign request is reported
+  // as missing.
+  assert.match(requests, /classScope !== null && !classScope\.includes\(candidate\.classId\)/);
+  assert.match(requests, /loadServiceClassIds\(access\.adminServiceIds \?\? \[\]\)/);
+  assert.match(requests, /access\.classIds\.filter\(\(id\) => administered\.has\(id\)\)/);
+  assert.match(requests, /canReviewMembershipRequests/);
   assert.match(requests, /c\."id" = ANY\(\$5::uuid\[\]\)/);
   assert.match(requests, /c\."id" = ANY\(\$4::uuid\[\]\)/);
 

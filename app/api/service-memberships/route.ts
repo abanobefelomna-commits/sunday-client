@@ -126,6 +126,15 @@ async function POSTHandler(req: Request) {
     );
     if (!candidate) return notFound('الطلب غير موجود أو تمت مراجعته مسبقًا');
 
+    // A request of a service this account does not administer is invisible:
+    // it is reported exactly like a missing request.
+    if (
+      access.serviceScoped &&
+      !access.allServices &&
+      !(access.adminServiceIds ?? []).includes(candidate.serviceId)
+    ) {
+      return notFound('الطلب غير موجود أو تمت مراجعته مسبقًا');
+    }
     if (candidate.userId === access.userId) {
       return forbidden('لا يمكنك البت في طلب انضمامك بنفسك');
     }

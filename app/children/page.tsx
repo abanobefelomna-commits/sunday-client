@@ -11,6 +11,7 @@ import {
   Search,
   Trash2,
   UserRound,
+  UsersRound,
 } from "lucide-react";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
@@ -41,6 +42,7 @@ import {
 } from "../lib/api";
 import { formatDateFor, initials, todayIso } from "../lib/format";
 import { useI18n } from "../lib/app-i18n";
+import { isYouthServiceKey, readCurrentServiceKey } from "../lib/service-context";
 import { useOnlineStatus } from "../lib/use-online-status";
 import {
   invalidateDataCache,
@@ -77,6 +79,7 @@ export default function ChildrenPage() {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedClassId, setSelectedClassId] = useState<string>("all");
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [isYouth, setIsYouth] = useState(false);
 
   const [showModal, setShowModal] = useState(false);
   const [editingChild, setEditingChild] = useState<ChildItem | null>(null);
@@ -100,7 +103,10 @@ export default function ChildrenPage() {
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => {
-      if (active) setCurrentUser(getStoredUser());
+      if (!active) return;
+      const stored = getStoredUser();
+      setCurrentUser(stored);
+      setIsYouth(isYouthServiceKey(readCurrentServiceKey(stored)));
     });
     return () => {
       active = false;
@@ -165,6 +171,15 @@ export default function ChildrenPage() {
   }, [formClassId]);
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const isEn = locale === "en";
+  // Preparatory / secondary services serve youth: same page, youth wording.
+  const youthCopy = {
+    title: t("nav.youth"),
+    none: isEn ? "No youth yet" : "لا يوجد شباب",
+    noneHint: isEn
+      ? "No youth have been added to this service yet."
+      : "لم تتم إضافة أي شباب إلى هذه الخدمة بعد.",
+  };
 
   // Warm the next page after the current one renders, so pagination feels
   // instant without issuing the request twice (the hook dedupes by key).
@@ -322,10 +337,15 @@ export default function ChildrenPage() {
         <PageHeader
           eyebrow={
             <>
-              <Baby className="h-4 w-4" aria-hidden="true" /> {t("children.eyebrow")}
+              {isYouth ? (
+                <UsersRound className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <Baby className="h-4 w-4" aria-hidden="true" />
+              )}{" "}
+              {isYouth ? youthCopy.title : t("children.eyebrow")}
             </>
           }
-          title={t("nav.children")}
+          title={isYouth ? youthCopy.title : t("nav.children")}
           subtitle={t("children.subtitle")}
           actions={
             canAddChild ? (
@@ -394,12 +414,20 @@ export default function ChildrenPage() {
             <SkeletonRows rows={5} height={72} />
           ) : !childrenQuery.data ? null : children.length === 0 ? (
             <EmptyState
-              icon="🧒"
-              title={debouncedSearch ? t("children.noResults") : t("children.noChildren")}
+              icon={isYouth ? "👥" : "🧒"}
+              title={
+                debouncedSearch
+                  ? t("children.noResults")
+                  : isYouth
+                    ? youthCopy.none
+                    : t("children.noChildren")
+              }
               description={
                 debouncedSearch
                   ? t("children.noResultsHint")
-                  : t("children.noChildrenHint")
+                  : isYouth
+                    ? youthCopy.noneHint
+                    : t("children.noChildrenHint")
               }
               action={
                 canAddChild ? (

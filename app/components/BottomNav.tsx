@@ -13,6 +13,7 @@ import {
   visibleSecondaryNav,
   type NavItem,
 } from "../lib/navigation";
+import { readCurrentServiceKey } from "../lib/service-context";
 import { LayoutGrid, Snowflake, X } from "lucide-react";
 import { ChristmasArt, useChristmasArtAvailable } from "./ChristmasArt";
 import { useChristmasModeOptional } from "./ChristmasModeProvider";
@@ -21,6 +22,7 @@ export default function BottomNav() {
   const pathname = usePathname();
   const [openedAtPath, setOpenedAtPath] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
+  const [serviceKey, setServiceKey] = useState<string | null>(null);
   const moreOpen = openedAtPath === pathname;
   const reduceMotion = useReducedMotion();
   const { t } = useI18n();
@@ -29,7 +31,11 @@ export default function BottomNav() {
   const hasGoldenCross = useChristmasArtAvailable("golden-cross");
 
   useEffect(() => {
-    const sync = () => setUser(getStoredUser());
+    const sync = () => {
+      const stored = getStoredUser();
+      setUser(stored);
+      setServiceKey(readCurrentServiceKey(stored));
+    };
     sync();
     window.addEventListener("ss:identity-change", sync);
     return () => window.removeEventListener("ss:identity-change", sync);
@@ -42,8 +48,8 @@ export default function BottomNav() {
 
   // Permission-aware, and deliberately without a notifications entry: the
   // unread bell in the top bar is the single place notifications live.
-  const primary = visiblePrimaryNav(user);
-  const secondary = visibleSecondaryNav(user);
+  const primary = visiblePrimaryNav(user, serviceKey);
+  const secondary = visibleSecondaryNav(user, serviceKey);
 
   const isActive = (href: string) =>
     pathname === href ||

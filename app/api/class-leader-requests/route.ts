@@ -18,9 +18,10 @@ import { isUuid } from '@/src/server/validation';
 import { requireSameOrigin } from '@/src/server/security';
 import {
   canReviewMembershipRequests,
-  isClassInServiceScope,
   isServiceScopedAccess,
+  type AccessContext,
 } from '@/src/server/access';
+import { loadServiceClassIds } from '@/src/server/services';
 import {
   CLASS_MEMBERSHIP_REQUEST_NOTE,
   classRequestKind,
@@ -32,6 +33,19 @@ import {
 // servant in service B and cannot decide requests there).
 const canManageMembership = canReviewMembershipRequests;
 
+/**
+ * Classes whose requests this reviewer may even SEE. `null` = every class
+ * (priests, legacy and single-service churches). In a multi-service church it
+ * is the selected-service classes intersected with the classes of services the
+ * account administers, so a request of another service is never listed to,
+ * counted for or decidable by an administrator of a different service.
+ */
+async function reviewableClassIds(access: AccessContext): Promise<string[] | null> {
+  if (!isServiceScopedAccess(access)) return null;
+  const administered = new Set(await loadServiceClassIds(access.adminServiceIds ?? []));
+  return access.classIds.filter((id) => administered.has(id));
+}
+
 async function GETHandler(req: Request) {
   try {
     const user = await getAuthUser(req);
@@ -40,7 +54,7 @@ async function GETHandler(req: Request) {
     if (!canManageMembership(access)) return forbidden();
 
     const { churchId } = requireTenantContext();
-    const classScope = isServiceScopedAccess(access) ? access.classIds : null;
+    const classScope = await reviewableClassIds(access);
     const requests = await query<{
       id: string;
       userId: string;
@@ -85,7 +99,7 @@ async function POSTHandler(req: Request) {
     const access = await getAccessContext(user);
     if (!canManageMembership(access)) return forbidden();
     const { churchId } = requireTenantContext();
-    const classScope = isServiceScopedAccess(access) ? access.classIds : null;
+    const classScope = await reviewableClassIds(access);
 
     const body = await req.json().catch(() => null) as Record<string, unknown> | null;
     if (!body || typeof body !== 'object') return badRequest('بيانات الطلب غير صالحة');
@@ -110,8 +124,10 @@ async function POSTHandler(req: Request) {
         [body.requestId, churchId],
       );
       if (!candidate) return notFound('الطلب غير موجود أو تمت مراجعته مسبقًا');
-      if (!isClassInServiceScope(access, candidate.classId)) {
-        return forbidden('الطلب يخص فصلًا خارج نطاق خدمتك');
+      if (classScope !== null && !classScope.includes(candidate.classId)) {
+        // Indistinguishable from a missing request: other services' requests
+        // are not even acknowledged to exist.
+        return notFound('الطلب غير موجود أو تمت مراجعته مسبقًا');
       }
       if (candidate.userId === access.userId) {
         return forbidden('لا يمكنك البت في طلبك بنفسك');

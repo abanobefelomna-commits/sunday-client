@@ -389,7 +389,7 @@ test('class requests cannot bypass service approval', () => {
 
   assert.match(route, /SERVICE_MEMBERSHIP_REQUIRED/);
   assert.match(route, /m\."status" = 'active'/);
-  assert.match(route, /isClassInServiceScope\(access, candidate\.classId\)/);
+  assert.match(route, /classScope !== null && !classScope\.includes\(candidate\.classId\)/);
   assert.match(route, /candidate\.userId === access\.userId/);
 });
 

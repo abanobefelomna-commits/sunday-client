@@ -13,6 +13,7 @@ import {
   TrendingUp,
   User,
   Users,
+  UsersRound,
 } from "lucide-react";
 import type { NavIconName } from "../lib/navigation";
 
@@ -20,6 +21,7 @@ import type { NavIconName } from "../lib/navigation";
 export const NAV_ICONS: Record<NavIconName, typeof LayoutDashboard> = {
   dashboard: LayoutDashboard,
   children: Baby,
+  youth: UsersRound,
   attendance: CalendarCheck,
   followUps: HeartHandshake,
   analytics: BarChart3,

@@ -1,9 +1,11 @@
 import type { AuthUser } from "./api";
 import type { AppMessageKey } from "./app-i18n";
+import { isYouthServiceKey } from "./service-context";
 
 export type NavIconName =
   | "dashboard"
   | "children"
+  | "youth"
   | "attendance"
   | "followUps"
   | "analytics"
@@ -96,14 +98,31 @@ export function visibleNavItems(user: AuthUser | null | undefined): NavItem[] {
   return user ? NAV_ITEMS : [];
 }
 
-export function visiblePrimaryNav(user: AuthUser | null | undefined): NavItem[] {
-  return visibleNavItems(user).filter((item) =>
-    (PRIMARY_NAV_HREFS as readonly string[]).includes(item.href),
-  );
+/**
+ * In the preparatory and secondary services the people page is about youth,
+ * so it gets the "Youth" label and a people icon. Same route and permission.
+ */
+export function navItemForService(item: NavItem, serviceKey?: string | null): NavItem {
+  if (item.href === "/children" && isYouthServiceKey(serviceKey)) {
+    return { ...item, key: "nav.youth", icon: "youth" };
+  }
+  return item;
 }
 
-export function visibleSecondaryNav(user: AuthUser | null | undefined): NavItem[] {
-  return visibleNavItems(user).filter(
-    (item) => !(PRIMARY_NAV_HREFS as readonly string[]).includes(item.href),
-  );
+export function visiblePrimaryNav(
+  user: AuthUser | null | undefined,
+  serviceKey?: string | null,
+): NavItem[] {
+  return visibleNavItems(user)
+    .filter((item) => (PRIMARY_NAV_HREFS as readonly string[]).includes(item.href))
+    .map((item) => navItemForService(item, serviceKey));
+}
+
+export function visibleSecondaryNav(
+  user: AuthUser | null | undefined,
+  serviceKey?: string | null,
+): NavItem[] {
+  return visibleNavItems(user)
+    .filter((item) => !(PRIMARY_NAV_HREFS as readonly string[]).includes(item.href))
+    .map((item) => navItemForService(item, serviceKey));
 }

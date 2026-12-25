@@ -43,6 +43,7 @@ const ar = {
   // Navigation and shell
   "nav.dashboard": "لوحة التحكم",
   "nav.children": "الأطفال",
+  "nav.youth": "الشباب",
   "nav.attendance": "الحضور",
   "nav.followUps": "المتابعات الرعوية",
   "nav.problems": "مشاكل الفصول",
@@ -1732,6 +1733,7 @@ const en: Record<AppMessageKey, string> = {
 
   "nav.dashboard": "Dashboard",
   "nav.children": "Children",
+  "nav.youth": "Youth",
   "nav.attendance": "Attendance",
   "nav.followUps": "Follow-ups",
   "nav.problems": "Class problems",
@@ -3387,7 +3389,7 @@ export function tableFor(locale: Locale): Record<AppMessageKey, string> {
 /** Services whose members are teenagers and young adults, not children. */
 const YOUTH_SERVICE_KEYS = new Set(["preparatory", "secondary"]);
 
-type Audience = "children" | "youth";
+export type Audience = "children" | "youth";
 
 /**
  * Which audience the active service serves. The server-resolved
@@ -3423,6 +3425,11 @@ function subscribeAudience(onChange: () => void): () => void {
     window.removeEventListener("ss:identity-change", onChange);
     window.removeEventListener("storage", onChange);
   };
+}
+
+/** "youth" while the preparatory or secondary service is active, else "children". */
+export function useAudience(): Audience {
+  return useSyncExternalStore<Audience>(subscribeAudience, readAudience, () => "children");
 }
 
 const YOUTH_AR_PATTERN =
