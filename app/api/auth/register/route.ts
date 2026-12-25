@@ -9,6 +9,7 @@ import {
   sessionCookie,
   signAccessToken,
   validatePasswordStrength,
+  verifyPassword,
 } from '@/src/server/auth';
 import {
   badRequest,
@@ -38,6 +39,7 @@ import {
   requireSameOrigin,
 } from '@/src/server/security';
 import { rateLimitDurable } from '@/src/server/rate-limit';
+import { recordAudit, requestIp } from '@/src/server/audit';
 import { isUuid } from '@/src/server/validation';
 import { CLASS_MEMBERSHIP_REQUEST_NOTE } from '@/src/server/class-requests';
 import {
@@ -46,6 +48,8 @@ import {
   isServiceKey,
   listActiveServices,
   normalizeServiceKey,
+  createServiceMembershipRequest,
+  loadUserServiceStatuses,
   upsertServiceMembership,
   type ServiceKey,
 } from '@/src/server/services';
@@ -295,6 +299,184 @@ export async function POST(req: Request) {
           }
           if (leadershipRequestIntent && requestedClass.grade === 'general') {
             return badRequest('اختر فصلًا ابتدائيًا لطلب القيادة');
+          }
+        }
+
+        // An account that already exists in this church may register for
+        // ANOTHER service. A service never needs a second account (sign-in
+        // resolves one account per email), so the person proves ownership with
+        // the account's own password and one pending membership, plus the class
+        // they picked, is added to it. Nothing else about the account changes.
+        // Registering again for a service they already belong to is rejected.
+        if (!isPrivileged && serviceScopedRegistration && requestedServiceKey && !resolvedCode) {
+          const account = await queryOne<{
+            id: string;
+            name: string;
+            email: string;
+            phone: string | null;
+            password: string | null;
+            role: string;
+            servantRole: string | null;
+            grades: string[];
+            avatar: string | null;
+            isActive: boolean;
+          }>(
+            `SELECT "id", "name", "email", "phone", "password", "role", "servantRole",
+                    "grades", "avatar", "isActive"
+             FROM "users" WHERE lower("email") = $1 LIMIT 1`,
+            [email],
+          );
+          if (account) {
+            // This path accepts a password, so it is throttled per account too:
+            // it must never become a way around the sign-in lockouts.
+            const accountLimit = await rateLimitDurable(`register-existing:${account.id}`, 5, 60 * 60);
+            if (!accountLimit.allowed) return rateLimitedResponse(accountLimit.retryAfterSeconds);
+
+            const passwordOk = account.isActive && account.password
+              ? await verifyPassword(account.password, password)
+              : false;
+            if (!passwordOk || (account.phone ?? '') !== phone) {
+              // Same generic answer as before: nothing is revealed about the account.
+              return conflict('تعذر إكمال التسجيل بالبيانات المدخلة');
+            }
+            if (account.role === 'priest') {
+              return badRequest('الكاهن لديه وصول تلقائي إلى جميع الخدمات');
+            }
+
+            const statuses = await loadUserServiceStatuses(account.id);
+            const target = statuses.find((entry) => entry.key === requestedServiceKey);
+            if (!target) return badRequest('الخدمة غير متاحة');
+            if (target.membership?.status === 'pending') {
+              return conflict('لديك طلب انضمام قيد المراجعة في هذه الخدمة');
+            }
+            if (target.membership?.status === 'active') {
+              return conflict('أنت مسجل بالفعل في هذه الخدمة بنفس البيانات');
+            }
+
+            if (leadershipRequestIntent && !requestedClass) {
+              return badRequest('اختر الفصل الذي تريد قيادته');
+            }
+            const servant = await queryOne<{ id: string }>(
+              `SELECT "id" FROM "servants" WHERE "userId" = $1 LIMIT 1`,
+              [account.id],
+            );
+            if (requestedClass && !servant) return serverError('تعذر ربط الطلب بسجل الخادم');
+
+            const outcome = await createServiceMembershipRequest({
+              userId: account.id,
+              serviceKey: requestedServiceKey,
+              role: leadershipRequestIntent ? 'class_leader' : 'servant',
+              status: 'pending',
+              servantId: requestedClass ? servant!.id : null,
+              classId: requestedClass ? requestedClass.id : null,
+              classRequestNote: leadershipRequestIntent ? null : CLASS_MEMBERSHIP_REQUEST_NOTE,
+            });
+            if (!outcome.ok) {
+              return outcome.code === 'ALREADY_MEMBER'
+                ? conflict('لديك عضوية أو طلب انضمام قائم في هذه الخدمة')
+                : badRequest('الخدمة غير متاحة');
+            }
+
+            try {
+              await query(
+                `INSERT INTO "notifications"
+                   ("id", "userId", "type", "title", "body", "entityType", "entityId", "link", "dedupeKey", "createdAt")
+                 SELECT uuid_generate_v4(), managers."id", 'church_announcement',
+                        'طلب انضمام إلى خدمة',
+                        $3,
+                        'service_membership', $1, '/servants',
+                        $5::text || managers."id"::text,
+                        now()
+                 FROM (
+                   SELECT DISTINCT u."id"
+                   FROM "users" u
+                   WHERE u."isActive" = true
+                     AND u."id" <> $2
+                     AND (
+                       u."role" = 'priest'
+                       OR EXISTS (
+                         SELECT 1 FROM "user_service_memberships" m
+                         JOIN "services" s ON s."id" = m."serviceId"
+                         WHERE m."userId" = u."id" AND m."role" = 'admin'
+                           AND m."status" = 'active' AND s."key" = $4
+                       )
+                     )
+                 ) managers
+                 ON CONFLICT ("userId", "dedupeKey") WHERE "dedupeKey" IS NOT NULL DO NOTHING`,
+                [
+                  outcome.membershipId,
+                  account.id,
+                  `يوجد طلب انضمام جديد إلى ${target.name}: ${account.name}`,
+                  requestedServiceKey,
+                  `service-membership-request:${outcome.membershipId}:`,
+                ],
+              );
+            } catch (notificationError) {
+              console.error('[register] service request notification failed:', notificationError instanceof Error ? notificationError.name : 'UnknownError');
+            }
+            try {
+              await recordAudit({
+                actorId: account.id,
+                action: 'service_membership.requested',
+                entityType: 'user_service_membership',
+                entityId: outcome.membershipId,
+                before: null,
+                after: {
+                  serviceKey: requestedServiceKey,
+                  role: leadershipRequestIntent ? 'class_leader' : 'servant',
+                  status: outcome.status,
+                  classRequested: outcome.classRequested,
+                  viaRegistration: true,
+                },
+                ip: requestIp(req),
+              });
+            } catch {
+              // Auditing is best effort here; the membership request is already saved.
+            }
+
+            invalidateAccessContextCache(account.id);
+            const sessionPayload = {
+              sub: account.id,
+              role: account.role,
+              name: account.name,
+              email: account.email,
+              tid: tenant.churchId,
+            };
+            const access = await getAccessContext(sessionPayload);
+            const accessToken = await signAccessToken(sessionPayload);
+            const refreshToken = await issueRefreshToken(account.id);
+            const res = NextResponse.json({
+              message: 'تمت إضافة طلب الانضمام إلى هذه الخدمة على حسابك الحالي. بانتظار موافقة المسؤول.',
+              existingAccount: true,
+              user: {
+                id: account.id,
+                name: account.name,
+                email: account.email,
+                phone: account.phone,
+                role: account.role,
+                grades: account.grades,
+                avatar: account.avatar,
+                servantRole: access.servantRole,
+                servantId: access.servantId,
+                classIds: access.classIds,
+                ledClassIds: access.ledClassIds ?? [],
+                permissions: access.permissions,
+                services: access.serviceScoped ? (access.availableServices ?? []) : [],
+                canViewAllServices: access.allServices === true,
+                selectedServiceKey: access.selectedServiceKey ?? null,
+              },
+              church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
+            });
+            const [accessName, accessValue, accessOptions] = accessCookie(accessToken);
+            res.cookies.set(accessName, accessValue, accessOptions);
+            const [refreshName, refreshValue, refreshOptions] = refreshCookie(
+              refreshToken.token,
+              refreshToken.expiresAt,
+            );
+            res.cookies.set(refreshName, refreshValue, refreshOptions);
+            const [sessionName, sessionValue, sessionOptions] = sessionCookie(refreshToken.expiresAt);
+            res.cookies.set(sessionName, sessionValue, sessionOptions);
+            return applyTenantCookie(res, tenant.slug);
           }
         }
 

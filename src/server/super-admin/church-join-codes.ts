@@ -79,6 +79,13 @@ export class ClassLeaderCodeManagementError extends Error {
 }
 
 let readinessPromise: Promise<ChurchCodeSchemaReadiness> | null = null;
+let readinessCheckedAt = 0;
+/**
+ * The schema check is cached only briefly: a migration applied while the
+ * server is running (or a one-off failed check) must not stay cached until the
+ * next restart, otherwise the dashboard keeps reporting a migration as missing.
+ */
+const READINESS_TTL_MS = 30_000;
 
 const MIGRATION_NAMES = [
   '008_church_code_expiry_audit',
@@ -236,7 +243,11 @@ async function detectChurchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadin
 }
 
 export function churchCodeSchemaReadiness(): Promise<ChurchCodeSchemaReadiness> {
-  if (!readinessPromise) readinessPromise = detectChurchCodeSchemaReadiness();
+  const now = Date.now();
+  if (!readinessPromise || now - readinessCheckedAt > READINESS_TTL_MS) {
+    readinessCheckedAt = now;
+    readinessPromise = detectChurchCodeSchemaReadiness();
+  }
   return readinessPromise;
 }
 

@@ -32,7 +32,7 @@ test('three services each have their default classes, with the requested Arabic 
   );
   // The Sunday-school defaults are untouched.
   assert.equal(DEFAULT_CLASSES.length, 8);
-  assert.deepEqual(DEFAULT_CLASSES.map((item) => item.name).slice(0, 2), ['Nursery', 'Class 1']);
+  assert.deepEqual(DEFAULT_CLASSES.map((item) => item.name).slice(0, 2), ['حضانة', 'أولى ابتدائي']);
 
   // A class name is unique per church (UQ_classes_tenant_name_key), so the six
   // new names must not collide with each other or with the Sunday defaults.

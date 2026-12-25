@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useLocale } from "../components/LocaleProvider";
 import { localeTag, type Locale } from "./locale";
 
@@ -3384,14 +3384,89 @@ export function tableFor(locale: Locale): Record<AppMessageKey, string> {
   return TABLES[locale === "ar" ? "ar" : "en"];
 }
 
+/** Services whose members are teenagers and young adults, not children. */
+const YOUTH_SERVICE_KEYS = new Set(["preparatory", "secondary"]);
+
+type Audience = "children" | "youth";
+
+/**
+ * Which audience the active service serves. The server-resolved
+ * `selectedServiceKey` of the stored profile wins; the `ss_service` cookie
+ * written by the header switcher is the fallback right after a reload.
+ */
+function readAudience(): Audience {
+  if (typeof window === "undefined") return "children";
+  try {
+    let key = "";
+    const raw = window.localStorage.getItem("ss_user");
+    if (raw) {
+      const parsed = JSON.parse(raw) as {
+        selectedServiceKey?: string | null;
+        user?: { selectedServiceKey?: string | null };
+      };
+      key = parsed.selectedServiceKey ?? parsed.user?.selectedServiceKey ?? "";
+    }
+    if (!key) {
+      const cookie = /(?:^|;\s*)ss_service=([^;]*)/.exec(document.cookie);
+      key = cookie ? decodeURIComponent(cookie[1]) : "";
+    }
+    return YOUTH_SERVICE_KEYS.has(key) ? "youth" : "children";
+  } catch {
+    return "children";
+  }
+}
+
+function subscribeAudience(onChange: () => void): () => void {
+  window.addEventListener("ss:identity-change", onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener("ss:identity-change", onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+const YOUTH_AR_PATTERN =
+  /(^|[^\u0621-\u063A\u0641-\u064A])((?:وال|بال|لل|ال|و|ب|ل)?)(أطفال|طفل)(كم|هم|ها|ك|ه|نا|ي)?(ًا|اً|ً)?(?![\u0621-\u063A\u0641-\u064A])/g;
+
+/**
+ * Wording for the preparatory and secondary services: the same screens, but
+ * "children" becomes "youth" / "member" (الشباب / مخدوم). Applied to the translated
+ * text, so every current and future string is covered without per-page edits.
+ */
+function youthWording(text: string, locale: Locale): string {
+  if (locale === "ar") {
+    if (text === "بنت") return "فتاة";
+    if (text === "ولد") return "شاب";
+    return text.replace(
+      YOUTH_AR_PATTERN,
+      (_match, lead: string, prefix: string, base: string, suffix?: string, tanween?: string) =>
+        `${lead}${prefix}${base === "طفل" ? "مخدوم" : "شباب"}${suffix ?? ""}${tanween ?? ""}`,
+    );
+  }
+  return text
+    .replace(/\bchildren\b/g, "youth")
+    .replace(/\bChildren\b/g, "Youth")
+    .replace(/\bchild\b/g, "member")
+    .replace(/\bChild\b/g, "Member");
+}
+
 export function useI18n() {
   const { locale, direction, setLocale } = useLocale();
+  const audience = useSyncExternalStore<Audience>(
+    subscribeAudience,
+    readAudience,
+    () => "children",
+  );
 
   return useMemo(() => {
     const table = tableFor(locale);
     const tag = localeTag(locale);
 
-    const t: Translate = (key, vars) => interpolate(table[key] ?? key, vars);
+    const t: Translate = (key, vars) => {
+      const raw = table[key];
+      if (raw === undefined) return interpolate(key, vars);
+      return interpolate(audience === "youth" ? youthWording(raw, locale) : raw, vars);
+    };
 
     const number = (value?: number | null): string =>
       value === null || value === undefined || Number.isNaN(value)
@@ -3404,5 +3479,5 @@ export function useI18n() {
         : `${new Intl.NumberFormat(tag, { maximumFractionDigits: 0 }).format(value)}%`;
 
     return { locale, direction, setLocale, t, number, percent, tag };
-  }, [locale, direction, setLocale]);
+  }, [locale, direction, setLocale, audience]);
 }

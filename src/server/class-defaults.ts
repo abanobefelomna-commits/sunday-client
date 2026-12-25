@@ -1,12 +1,12 @@
 export const DEFAULT_CLASSES = [
-  { grade: 'nursery', name: 'Nursery', sortOrder: 1 },
-  { grade: 'first', name: 'Class 1', sortOrder: 2 },
-  { grade: 'second', name: 'Class 2', sortOrder: 3 },
-  { grade: 'third', name: 'Class 3', sortOrder: 4 },
-  { grade: 'fourth', name: 'Class 4', sortOrder: 5 },
-  { grade: 'fifth', name: 'Class 5', sortOrder: 6 },
-  { grade: 'sixth', name: 'Class 6', sortOrder: 7 },
-  { grade: 'general', name: 'General Group', sortOrder: 8 },
+  { grade: 'nursery', name: 'حضانة', sortOrder: 1 },
+  { grade: 'first', name: 'أولى ابتدائي', sortOrder: 2 },
+  { grade: 'second', name: 'ثانية ابتدائي', sortOrder: 3 },
+  { grade: 'third', name: 'ثالثة ابتدائي', sortOrder: 4 },
+  { grade: 'fourth', name: 'رابعة ابتدائي', sortOrder: 5 },
+  { grade: 'fifth', name: 'خامسة ابتدائي', sortOrder: 6 },
+  { grade: 'sixth', name: 'سادسة ابتدائي', sortOrder: 7 },
+  { grade: 'general', name: 'الفقرة العامة', sortOrder: 8 },
 ] as const;
 
 /**
@@ -25,6 +25,22 @@ export const SECONDARY_CLASSES = [
   { grade: 'secondary_first', name: 'أولى ثانوي', sortOrder: 1 },
   { grade: 'secondary_second', name: 'ثانية ثانوي', sortOrder: 2 },
   { grade: 'secondary_third', name: 'ثالثة ثانوي', sortOrder: 3 },
+] as const;
+
+/**
+ * The English names Sunday school classes were first seeded with. A class that
+ * still carries one of these exact names was never renamed by an administrator,
+ * so it is safe to switch it to the Arabic default.
+ */
+export const LEGACY_DEFAULT_CLASS_NAMES = [
+  { grade: 'nursery', name: 'Nursery' },
+  { grade: 'first', name: 'Class 1' },
+  { grade: 'second', name: 'Class 2' },
+  { grade: 'third', name: 'Class 3' },
+  { grade: 'fourth', name: 'Class 4' },
+  { grade: 'fifth', name: 'Class 5' },
+  { grade: 'sixth', name: 'Class 6' },
+  { grade: 'general', name: 'General Group' },
 ] as const;
 
 export type DefaultClassSeed = {

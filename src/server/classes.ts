@@ -1,6 +1,6 @@
 import { query, queryOne } from './db';
 import { requireTenantContext } from './tenant/context';
-import { DEFAULT_CLASSES, SERVICE_DEFAULT_CLASSES } from './class-defaults';
+import { DEFAULT_CLASSES, LEGACY_DEFAULT_CLASS_NAMES, SERVICE_DEFAULT_CLASSES } from './class-defaults';
 import { hasServicesSchema } from './services';
 
 export { DEFAULT_CLASSES } from './class-defaults';
@@ -56,6 +56,7 @@ export async function ensureDefaultClasses(options: { force?: boolean } = {}): P
   if (inflight && !options.force) return inflight;
 
   const task = (async () => {
+    await renameLegacyDefaultClassNames(churchId);
     const grades = DEFAULT_CLASSES.map((item) => item.grade);
 
     if (!options.force) {
@@ -200,6 +201,49 @@ export async function ensureServiceDefaultClasses(serviceKey: string): Promise<n
   );
 
   return inserted.length;
+}
+
+/**
+ * Switch the original English default names ("Nursery", "Class 1" ...) to the
+ * Arabic defaults. Only a class that still has the exact English default name
+ * for its grade is touched, so names an administrator chose are never changed,
+ * and a rename is skipped when the Arabic name is already taken in the church.
+ * A failure here must never block seeding, so it is logged and swallowed.
+ */
+async function renameLegacyDefaultClassNames(churchId: string): Promise<void> {
+  try {
+    const grades = LEGACY_DEFAULT_CLASS_NAMES.map((item) => item.grade as string);
+    const oldNames = LEGACY_DEFAULT_CLASS_NAMES.map((item) => item.name as string);
+    const newNames = LEGACY_DEFAULT_CLASS_NAMES.map((item) => {
+      const seed = DEFAULT_CLASSES.find((entry) => entry.grade === item.grade);
+      return (seed ? seed.name : item.name) as string;
+    });
+    await query(
+      `UPDATE "classes" AS c
+       SET "name" = legacy."newName",
+           "nameKey" = lower(trim(legacy."newName")),
+           "updatedAt" = now()
+       FROM unnest($2::text[], $3::text[], $4::text[])
+         AS legacy("grade", "oldName", "newName")
+       WHERE c."churchId" = $1
+         AND c."deletedAt" IS NULL
+         AND c."grade"::text = legacy."grade"
+         AND c."name" = legacy."oldName"
+         AND NOT EXISTS (
+           SELECT 1 FROM "classes" other
+           WHERE other."churchId" = $1
+             AND other."deletedAt" IS NULL
+             AND other."id" <> c."id"
+             AND lower(trim(other."name")) = lower(trim(legacy."newName"))
+         )`,
+      [churchId, grades, oldNames, newNames],
+    );
+  } catch (error) {
+    console.error(
+      '[classes] legacy default name update skipped:',
+      error instanceof Error ? error.name : 'UnknownError',
+    );
+  }
 }
 
 export async function restoreDefaultClasses(): Promise<void> {
