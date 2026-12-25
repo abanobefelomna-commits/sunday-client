@@ -72,6 +72,43 @@ export async function notifySuperAdminMembershipCodeGenerated(input: {
   }
 }
 
+/** Best-effort; carries the request id, names and role only. */
+export async function notifySuperAdminRoleRequested(input: {
+  churchId: string;
+  churchName: string;
+  requestId: string;
+  applicantName: string;
+  requestedRole: 'admin' | 'priest';
+}): Promise<boolean> {
+  if (!(await supported())) return false;
+  try {
+    const churchName = input.churchName.trim().slice(0, 120) || 'a church';
+    const applicant = input.applicantName.trim().slice(0, 80) || 'A member';
+    const roleLabel = input.requestedRole === 'priest' ? 'priest' : 'administrator';
+    const rows = await platformQuery<{ id: string }>(
+      `INSERT INTO "super_admin_notifications"
+         ("id", "type", "title", "body", "entityType", "entityId", "link", "dedupeKey", "createdAt")
+       VALUES (uuid_generate_v4(), 'role_requested', $1, $2,
+               'role_request', $3, '/super-admin/dashboard#role-requests', $4, now())
+       ON CONFLICT ("dedupeKey") DO NOTHING
+       RETURNING "id"`,
+      [
+        `Role request — ${churchName}`,
+        `${applicant} asked to become ${roleLabel} in ${churchName}. Review it in the Super Admin dashboard.`,
+        input.requestId,
+        `role-request:${input.requestId}`,
+      ],
+    );
+    return rows.length > 0;
+  } catch (error) {
+    console.error(
+      '[super-admin-notifications] role request insert failed:',
+      error instanceof Error ? error.name : 'UnknownError',
+    );
+    return false;
+  }
+}
+
 export async function listSuperAdminNotifications(limit = 20): Promise<{
   data: SuperAdminNotification[];
   unread: number;

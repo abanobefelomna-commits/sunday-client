@@ -93,7 +93,7 @@ test('registration payload sends serviceKey for servants/leaders/admins but neve
 test('server requires a valid service in multi-service churches and auto-assigns a single service', () => {
   assert.match(
     route,
-    /const activeServices = authorizedRole === 'priest' \? \[\] : await listActiveServices\(\);/,
+    /const activeServices = authorizedRole === 'priest' \|\| roleRequest === 'priest'\s*\?\s*\[\]\s*:\s*await listActiveServices\(\);/,
   );
   assert.match(
     route,

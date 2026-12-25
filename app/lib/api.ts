@@ -854,6 +854,8 @@ export interface RegistrationResult {
   message: string;
   user: AuthUser;
   church?: ChurchIdentity;
+  /** Set when the applicant requested an administrator/priest role. */
+  roleRequest?: 'pending' | 'failed' | null;
 }
 
 export async function registerUser(payload: {
@@ -866,6 +868,8 @@ export async function registerUser(payload: {
   serviceKey?: string;
   churchCode?: string;
   churchSlug?: string;
+  /** Intent only; the server never grants this role without Super Admin approval. */
+  requestedRole?: 'admin' | 'priest';
 }): Promise<RegistrationResult> {
   const result = await request<RegistrationResult>('/api/auth/register', {
     method: 'POST',
@@ -2108,7 +2112,8 @@ export interface AppNotification {
     | 'news_published'
     | 'video_post_published'
     | 'church_announcement'
-    | 'synaxarium_daily';
+    | 'synaxarium_daily'
+    | 'role_decision';
   title: string;
   body: string | null;
   entityType: string | null;

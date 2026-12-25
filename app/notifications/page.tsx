@@ -15,6 +15,7 @@ import {
   Newspaper,
   RefreshCw,
   Settings2,
+  ShieldCheck,
   UserRound,
 } from "lucide-react";
 import AppHeader from "../components/AppHeader";
@@ -92,6 +93,11 @@ const TYPE_META: Record<
     labelKey: "notifications.typeSynaxarium",
     tone: "violet",
     icon: <CalendarCheck className="h-4 w-4" />,
+  },
+  role_decision: {
+    labelKey: "notifications.typeRoleDecision",
+    tone: "ok",
+    icon: <ShieldCheck className="h-4 w-4" />,
   },
 };
 

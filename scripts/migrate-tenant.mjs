@@ -7,7 +7,7 @@
  *
  * Read-only:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug>
- * Apply all pending 018-027:
+ * Apply all pending 018-028:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug> \
  *     --apply --backup-reference <snapshot-id> --confirm-tenant-migration
  * Apply one migration:
@@ -57,6 +57,7 @@ const TARGETS = [
   '025_media_metadata',
   '026_services_always_active',
   '027_news_engagement',
+  '028_role_decision_notifications',
 ];
 
 const requested = optionAll('--migration')
@@ -109,6 +110,19 @@ const priorFiles = files.filter((name) => {
 
 /** Verify the key schema objects each migration is responsible for. */
 async function inspectTarget(name) {
+  if (name === '028_role_decision_notifications') {
+    const rows = await sql.query(
+      `SELECT pg_get_constraintdef(oid) AS "definition"
+       FROM pg_constraint
+       WHERE conrelid = to_regclass('public.notifications')
+         AND conname = 'notifications_type_check'`,
+    );
+    const ok = String(rows[0]?.definition ?? '').includes('role_decision');
+    return {
+      ok,
+      detail: ok ? 'role_decision notification type allowed' : 'role_decision notification type missing',
+    };
+  }
   if (name === '018_branding_news_synaxarium') {
     const rows = await sql.query(
       `SELECT table_name, column_name
@@ -381,7 +395,7 @@ try {
   const missingTables = ['tenant_identity', 'tenant_migrations', 'users', 'servants', 'classes']
     .filter((name) => !tables.has(name));
   if (missingTables.length > 0) {
-    fail(`Tenant schema is not ready for migrations 018-027; missing required tables: ${missingTables.join(', ')}.`);
+    fail(`Tenant schema is not ready for migrations 018-028; missing required tables: ${missingTables.join(', ')}.`);
   }
 
   const identities = await sql.query(
@@ -437,7 +451,7 @@ try {
         fail(`${name} is recorded but its schema is incomplete; refusing to continue.`);
       }
     }
-    console.log('All target migrations 018-027 are already recorded and verified; no changes made.');
+    console.log('All target migrations 018-028 are already recorded and verified; no changes made.');
     process.exit(0);
   }
 

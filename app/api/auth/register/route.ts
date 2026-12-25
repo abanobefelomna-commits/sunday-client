@@ -40,6 +40,13 @@ import {
 } from '@/src/server/security';
 import { rateLimitDurable } from '@/src/server/rate-limit';
 import { recordAudit, requestIp } from '@/src/server/audit';
+import {
+  createRoleRequest,
+  isRoleRequestRole,
+  roleRequestsSupported,
+  type RoleRequestRole,
+} from '@/src/server/platform/role-requests';
+import { notifySuperAdminRoleRequested } from '@/src/server/platform/super-admin-notifications';
 import { isUuid } from '@/src/server/validation';
 import { CLASS_MEMBERSHIP_REQUEST_NOTE } from '@/src/server/class-requests';
 import {
@@ -89,6 +96,12 @@ export async function POST(req: Request) {
     church?: string;
     churchSlug?: string;
     churchCode?: string;
+    /**
+     * Optional request for the administrator or priest role. It never grants
+     * anything: the account is created as an ordinary servant and the Super
+     * Admin decides the request.
+     */
+    requestedRole?: unknown;
     /** Legacy field; deliberately ignored. */
     grades?: unknown;
     /** Legacy field; deliberately ignored. */
@@ -118,6 +131,29 @@ export async function POST(req: Request) {
     return badRequest('طلب قيادة الفصل غير صالح');
   }
   const leadershipRequestIntent = body.requestClassLeadership === true;
+
+  if (
+    body.requestedRole !== undefined &&
+    body.requestedRole !== null &&
+    body.requestedRole !== '' &&
+    body.requestedRole !== 'servant' &&
+    body.requestedRole !== 'class_leader' &&
+    !isRoleRequestRole(body.requestedRole)
+  ) {
+    return badRequest('الدور المطلوب غير صالح');
+  }
+  // An admin/priest registration code (the optional legacy path) wins over a
+  // role request: only one of the two ever applies.
+  const roleRequest: RoleRequestRole | null =
+    !String(body.churchCode ?? '').trim() && isRoleRequestRole(body.requestedRole)
+      ? body.requestedRole
+      : null;
+  if (roleRequest && !(await roleRequestsSupported())) {
+    return NextResponse.json(
+      { error: 'طلبات الأدوار غير متاحة حاليًا. حاول لاحقًا.', code: 'ROLE_REQUESTS_UNAVAILABLE' },
+      { status: 503 },
+    );
+  }
 
   // One registration code is validated centrally. The server resolves its
   // purpose, church, and authorized role; the client cannot choose a role and
@@ -228,7 +264,9 @@ export async function POST(req: Request) {
         // service explicitly, and it must be the service the code is bound to.
         // A priest registers once for the whole church: any service value sent
         // with a priest registration is ignored and never becomes a membership.
-        const activeServices = authorizedRole === 'priest' ? [] : await listActiveServices();
+        const activeServices = authorizedRole === 'priest' || roleRequest === 'priest'
+          ? []
+          : await listActiveServices();
         const serviceScopedRegistration = activeServices.length > 1 && authorizedRole !== 'priest';
         let adminCodeService: ServiceKey = DEFAULT_SERVICE_KEY;
         if (authorizedRole === 'admin') {
@@ -308,7 +346,7 @@ export async function POST(req: Request) {
         // the account's own password and one pending membership, plus the class
         // they picked, is added to it. Nothing else about the account changes.
         // Registering again for a service they already belong to is rejected.
-        if (!isPrivileged && serviceScopedRegistration && requestedServiceKey && !resolvedCode) {
+        if (!isPrivileged && !roleRequest && serviceScopedRegistration && requestedServiceKey && !resolvedCode) {
           const account = await queryOne<{
             id: string;
             name: string;
@@ -742,6 +780,36 @@ export async function POST(req: Request) {
         consumedRolePurpose = null;
         roleCodeId = null; invalidateAccessContextCache(user.id);
 
+        // Requested administrator/priest role: the account above is an ordinary
+        // servant. The request goes to the Super Admin queue; nothing is granted
+        // until it is approved there.
+        let roleRequestState: 'pending' | 'failed' | null = null;
+        if (roleRequest) {
+          try {
+            const created = await createRoleRequest({
+              churchId: tenant.churchId,
+              tenantUserId: user.id,
+              applicantName: user.name,
+              applicantEmail: user.email,
+              requestedRole: roleRequest,
+              serviceKey: roleRequest === 'admin' ? (requestedServiceKey ?? DEFAULT_SERVICE_KEY) : null,
+            });
+            roleRequestState = created.ok ? 'pending' : 'failed';
+            if (created.ok && created.created) {
+              await notifySuperAdminRoleRequested({
+                churchId: tenant.churchId,
+                churchName: tenant.name,
+                requestId: created.id,
+                applicantName: user.name,
+                requestedRole: roleRequest,
+              });
+            }
+          } catch (roleRequestError) {
+            roleRequestState = 'failed';
+            console.error('[register] role request failed:', roleRequestError instanceof Error ? roleRequestError.name : 'UnknownError');
+          }
+        }
+
         const payload = {
           sub: user.id,
           role: user.role,
@@ -753,7 +821,12 @@ export async function POST(req: Request) {
         const accessToken = await signAccessToken(payload);
         const refreshToken = await issueRefreshToken(user.id);
         const res = NextResponse.json({
-          message: serviceScopedRegistration
+          roleRequest: roleRequestState,
+          message: roleRequestState === 'pending'
+            ? 'تم إنشاء حسابك كخادم، وتم إرسال طلب الدور إلى المشرف العام للموافقة عليه.'
+            : roleRequestState === 'failed'
+              ? 'تم إنشاء حسابك كخادم، لكن تعذر إرسال طلب الدور. أعد الطلب من حسابك لاحقًا.'
+              : serviceScopedRegistration
             ? 'تم إنشاء الحساب. طلب الانضمام إلى الخدمة بانتظار موافقة المسؤول.'
             : requestedClass
               ? leadershipRequestIntent

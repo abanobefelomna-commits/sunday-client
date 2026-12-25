@@ -32,7 +32,7 @@ test('role selection offers four paths with no code field for servant or class l
   );
   assert.match(
     page,
-    /const showRegistrationForm = Boolean\(\s*registration \|\|\s*\(\(selectedRole === "servant" \|\| selectedRole === "class_leader"\) && serviceReady\),?\s*\);/,
+    /const showRegistrationForm = Boolean\(\s*registration \|\|\s*\(\(selectedRole === "servant" \|\| selectedRole === "class_leader"\) && serviceReady\) \|\|\s*\(requestMode &&\s*selectedRole !== null &&\s*CODE_ROLES\.includes\(selectedRole\) &&\s*serviceReady\),?\s*\);/,
   );
   // A priest registers once for the whole church, so the service step skips them.
   assert.match(

@@ -142,6 +142,9 @@ export function RegistrationExperience({
   const [churchCode, setChurchCode] = useState("");
   const [selectedRole, setSelectedRole] = useState<RegistrationRole | null>(null);
   const [registration, setRegistration] = useState<ResolvedRegistration | null>(null);
+  // Administrator/priest without an invitation code: the account is created as
+  // an ordinary servant and a role request goes to the Super Admin.
+  const [requestMode, setRequestMode] = useState(false);
   const [classChoice, setClassChoice] = useState("");
   const [directoryClasses, setDirectoryClasses] = useState<PublicClass[]>([]);
   const [services, setServices] = useState<PublicService[]>([]);
@@ -213,7 +216,11 @@ export function RegistrationExperience({
     (selectedRole === "admin" || selectedRole === "priest") && serviceReady;
   const showRegistrationForm = Boolean(
     registration ||
-      ((selectedRole === "servant" || selectedRole === "class_leader") && serviceReady),
+      ((selectedRole === "servant" || selectedRole === "class_leader") && serviceReady) ||
+      (requestMode &&
+        selectedRole !== null &&
+        CODE_ROLES.includes(selectedRole) &&
+        serviceReady),
   );
   const roleLabel = registration
     ? t(registration.role === "admin" ? "register.roleAdmin" : "register.rolePriest")
@@ -461,6 +468,7 @@ export function RegistrationExperience({
 
   const selectRole = (role: RegistrationRole) => {
     setSelectedRole(role);
+    setRequestMode(false);
     // The confirmed service choice is kept: service was chosen before the
     // role, so changing the role must not send the applicant back a step.
     setChurchCode("");
@@ -492,6 +500,7 @@ export function RegistrationExperience({
   // retained, not cleared, and the role must be chosen again after confirming.
   const changeService = () => {
     setSelectedRole(null);
+    setRequestMode(false);
     setServiceConfirmed(false);
     setRegistration(null);
     setChurchName(null);
@@ -505,6 +514,7 @@ export function RegistrationExperience({
   // Back to the role step while keeping the already-confirmed service.
   const returnToRoleSelection = () => {
     setSelectedRole(null);
+    setRequestMode(false);
     setChurchCode("");
     setRegistration(null);
     setClassChoice("");
@@ -515,6 +525,11 @@ export function RegistrationExperience({
   };
 
   const returnFromRegistration = () => {
+    if (requestMode) {
+      setRequestMode(false);
+      setError(null);
+      return;
+    }
     if (registration) {
       setRegistration(null);
       setChurchName(null);
@@ -538,7 +553,7 @@ export function RegistrationExperience({
       toast.error(t("register.serviceRequired"));
       return;
     }
-    if (showCodeEntry && !registration) {
+    if (showCodeEntry && !registration && !requestMode) {
       setError(t("register.registrationCodeRequired"));
       toast.error(t("register.registrationCodeRequired"));
       return;
@@ -582,6 +597,12 @@ export function RegistrationExperience({
         serviceKey:
           serviceStepRequired && selectedRole !== "priest" ? selectedServiceKey : undefined,
         churchCode: registration ? churchCode.trim() : undefined,
+        // Intent only: the server creates an ordinary servant and asks the
+        // Super Admin to approve this role. It never grants the role itself.
+        requestedRole:
+          requestMode && !registration && (selectedRole === "admin" || selectedRole === "priest")
+            ? selectedRole
+            : undefined,
         churchSlug: activeChurchSlug || undefined,
         requestClassLeadership: selectedRole === "class_leader" || undefined,
       });
@@ -695,7 +716,9 @@ export function RegistrationExperience({
           ? (locale === "en" ? "Servant · leadership request pending" : "خادم · طلب قيادة بانتظار الموافقة")
           : selectedRole === "servant"
             ? (locale === "en" ? "Servant · class request pending" : "خادم · طلب فصل بانتظار الموافقة")
-            : roleLabel ?? t("register.roleServant")}
+            : requestMode
+              ? (locale === "en" ? "Servant · role request pending approval" : "خادم · طلب صلاحية بانتظار الموافقة")
+              : roleLabel ?? t("register.roleServant")}
       </p>
       <p className={embedded ? "mt-1 text-[11px] text-slate-500 dark:text-slate-400" : "auth-roleSummaryNote"}>
         {serviceStepRequired && roleUsesService && selectedService ? (
@@ -995,7 +1018,7 @@ export function RegistrationExperience({
           </section>
         )}
 
-        {showCodeEntry && (
+        {showCodeEntry && !requestMode && (
           <section
             className={
               embedded
@@ -1065,6 +1088,26 @@ export function RegistrationExperience({
               {selectedRole === "admin"
                 ? t("register.adminCodeHint")
                 : t("register.priestCodeHint")}
+            </p>
+            <button
+              type="button"
+              data-request-role
+              onClick={() => {
+                setRequestMode(true);
+                setChurchCodeError(null);
+                setError(null);
+              }}
+              disabled={loading || churchCodeLoading}
+              className={embedded ? "btn ghost sm w-full" : "auth-secondaryBtn"}
+            >
+              {isAr
+                ? "معنديش كود — ابعت طلب للموافقة"
+                : "No code — send an approval request"}
+            </button>
+            <p className={embedded ? "text-xs text-slate-500 dark:text-slate-400" : "auth-fieldHint"}>
+              {isAr
+                ? "هتدخل كخادم عادي أولًا، وطلبك هيوصل لإدارة المنصة، ولما توافق عليه هتتغير صلاحياتك ويوصلك إشعار."
+                : "You start as a regular servant. Your request goes to the platform team and you get a notification once it is decided."}
             </p>
             {churchName && (
               <p

@@ -74,10 +74,10 @@ export default function JoinServicePage() {
       roleAdmin: isAr ? "مسؤول" : "Administrator",
       classLabel: isAr ? "الفصل" : "Class",
       classOptional: isAr ? "بدون تحديد فصل الآن" : "No class for now",
-      codeLabel: isAr ? "رمز المسؤول الخاص بهذه الخدمة" : "Administrator code for this service",
+      codeLabel: isAr ? "رمز المسؤول (اختياري)" : "Administrator code (optional)",
       codeHint: isAr
-        ? "كل خدمة لها رمز مسؤول مستقل، وصفة المسؤول في خدمة أخرى لا تنتقل إليك."
-        : "Each service has its own administrator code. Being an administrator elsewhere does not carry over.",
+        ? "لا تحتاج إلى رمز: اترك الخانة فارغة وسيصل طلبك إلى المشرف العام للموافقة عليه، وتبقى خادمًا حتى ذلك الحين."
+        : "No code needed: leave this empty and your request goes to the Super Admin for approval. You stay a servant until then.",
       submit: isAr ? "إرسال الطلب" : "Send request",
       submitting: isAr ? "جارٍ الإرسال…" : "Sending…",
       pendingNote: isAr
@@ -92,7 +92,6 @@ export default function JoinServicePage() {
       loadFailed: isAr ? "تعذر تحميل الخدمات" : "Could not load services",
       pickService: isAr ? "اختر الخدمة أولًا" : "Choose a service first",
       pickClass: isAr ? "اختر الفصل" : "Choose a class",
-      needCode: isAr ? "أدخل رمز المسؤول" : "Enter the administrator code",
       unavailable: isAr ? "لا يمكن التقديم على هذه الخدمة حاليًا" : "This service is not open for a new request",
     }),
     [isAr],
@@ -198,7 +197,6 @@ export default function JoinServicePage() {
     if (!selected) return setError(text.pickService);
     if (!canApply(selected)) return setError(text.unavailable);
     if (effectiveRole === "class_leader" && !effectiveClassId) return setError(text.pickClass);
-    if (effectiveRole === "admin" && !code.trim()) return setError(text.needCode);
 
     submittingRef.current = true;
     setSubmitting(true);
@@ -211,7 +209,7 @@ export default function JoinServicePage() {
           serviceKey: selected.key,
           role: effectiveRole,
           classId: effectiveRole === "admin" ? undefined : effectiveClassId || undefined,
-          churchCode: effectiveRole === "admin" ? code.trim() : undefined,
+          churchCode: effectiveRole === "admin" ? code.trim() || undefined : undefined,
         }),
       });
       const body = (await response.json().catch(() => ({}))) as {

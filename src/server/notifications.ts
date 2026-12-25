@@ -13,7 +13,8 @@ export type NotificationType =
   | 'synaxarium_daily'
   | 'news_post_class'
   | 'news_comment_new'
-  | 'news_report_new';
+  | 'news_report_new'
+  | 'role_decision';
 
 export interface NotificationPreferences {
   followUpAssigned: boolean;
@@ -69,6 +70,7 @@ const TYPE_TO_PREFERENCE: Record<NotificationType, keyof NotificationPreferences
   news_post_class: 'newsPublished',
   news_comment_new: 'newsPublished',
   news_report_new: 'classProblems',
+  role_decision: 'churchCode',
 };
 
 export interface PreferenceColumns {

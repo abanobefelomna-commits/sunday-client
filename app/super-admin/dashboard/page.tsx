@@ -70,6 +70,21 @@ interface ChurchJoinCode {
   usedCount: number;
 }
 
+interface RoleRequestItem {
+  id: string;
+  churchId: string;
+  churchName: string;
+  churchSlug: string;
+  tenantUserId: string;
+  applicantName: string;
+  applicantEmail: string | null;
+  requestedRole: "admin" | "priest";
+  serviceKey: string | null;
+  status: "pending" | "approved" | "rejected";
+  decidedAt: string | null;
+  createdAt: string;
+}
+
 interface SuperAdminNotification {
   id: string;
   type: string;
@@ -167,6 +182,24 @@ function managedCodeStatusClass(status: ChurchJoinCode["status"]): string {
   return "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300";
 }
 
+function roleRequestRoleLabel(role: RoleRequestItem["requestedRole"], locale: string): string {
+  if (locale === "en") return role === "priest" ? "Priest" : "Administrator";
+  return role === "priest" ? "أب كاهن" : "مسؤول";
+}
+
+function roleRequestStatusLabel(status: RoleRequestItem["status"], locale: string): string {
+  if (locale === "en") {
+    return status === "approved" ? "Approved" : status === "rejected" ? "Rejected" : "Pending review";
+  }
+  return status === "approved" ? "تمت الموافقة" : status === "rejected" ? "مرفوض" : "قيد المراجعة";
+}
+
+function roleRequestStatusClass(status: RoleRequestItem["status"]): string {
+  if (status === "approved") return "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300";
+  if (status === "rejected") return "border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/50 dark:text-red-300";
+  return "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300";
+}
+
 export default function SuperAdminDashboardPage() {
   const router = useRouter();
   const { locale, direction, number } = useI18n();
@@ -183,7 +216,16 @@ export default function SuperAdminDashboardPage() {
   const [notifications, setNotifications] = useState<SuperAdminNotification[]>([]);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [markingNotifications, setMarkingNotifications] = useState(false);
-  const [activeTab, setActiveTab] = useState<"codes" | "churches" | "join-codes">("codes");
+  const [roleRequests, setRoleRequests] = useState<RoleRequestItem[]>([]);
+  const [pendingRoleRequests, setPendingRoleRequests] = useState(0);
+  const [roleRequestsUnavailable, setRoleRequestsUnavailable] = useState(false);
+  const [decidingRoleRequestId, setDecidingRoleRequestId] = useState<string | null>(null);
+  const [roleRequestFilter, setRoleRequestFilter] = useState<
+    "all" | "pending" | "approved" | "rejected"
+  >("all");
+  const [activeTab, setActiveTab] = useState<
+    "codes" | "churches" | "join-codes" | "role-requests"
+  >("codes");
   const [adminServiceSelections, setAdminServiceSelections] = useState<
     Record<string, "sunday_school" | "preparatory" | "secondary">
   >({});
@@ -222,13 +264,14 @@ export default function SuperAdminDashboardPage() {
 
   async function loadData() {
     try {
-      const [authRes, codesRes, churchesRes, joinCodesRes, statsRes, notificationsRes] = await Promise.all([
+      const [authRes, codesRes, churchesRes, joinCodesRes, statsRes, notificationsRes, roleRequestsRes] = await Promise.all([
         fetch("/api/super-admin/me"),
         fetch("/api/super-admin/codes", { cache: "no-store" }),
         fetch("/api/super-admin/churches"),
         fetch("/api/super-admin/church-join-codes", { cache: "no-store" }),
         fetch("/api/super-admin/dashboard-stats", { cache: "no-store" }),
         fetch("/api/super-admin/notifications", { cache: "no-store" }),
+        fetch("/api/super-admin/role-requests?status=all&limit=100", { cache: "no-store" }),
       ]);
 
       if (!authRes.ok) {
@@ -282,6 +325,24 @@ export default function SuperAdminDashboardPage() {
         setNotifications([]);
         setUnreadNotifications(0);
       }
+      if (roleRequestsRes.ok) {
+        const roleRequestsData = await roleRequestsRes.json() as {
+          data?: RoleRequestItem[];
+          pending?: number;
+        };
+        const nextRequests = roleRequestsData.data ?? [];
+        setRoleRequests(nextRequests);
+        setPendingRoleRequests(
+          typeof roleRequestsData.pending === "number"
+            ? roleRequestsData.pending
+            : nextRequests.filter((request) => request.status === "pending").length,
+        );
+        setRoleRequestsUnavailable(false);
+      } else {
+        setRoleRequests([]);
+        setPendingRoleRequests(0);
+        setRoleRequestsUnavailable(roleRequestsRes.status === 503);
+      }
     } catch (err) {
       console.error("Dashboard data load error:", err);
       toast.error("حدث خطأ أثناء تحميل البيانات");
@@ -296,6 +357,23 @@ export default function SuperAdminDashboardPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const applyHash = () => {
+      const hash = window.location.hash.replace(/^#/, "");
+      if (
+        hash === "codes" ||
+        hash === "churches" ||
+        hash === "join-codes" ||
+        hash === "role-requests"
+      ) {
+        setActiveTab(hash);
+      }
+    };
+    applyHash();
+    window.addEventListener("hashchange", applyHash);
+    return () => window.removeEventListener("hashchange", applyHash);
   }, []);
 
   async function handleMarkNotificationsRead(id?: string) {
@@ -317,6 +395,82 @@ export default function SuperAdminDashboardPage() {
       toast.error(err instanceof Error ? err.message : "تعذر تحديث التنبيهات");
     } finally {
       setMarkingNotifications(false);
+    }
+  }
+
+  function openNotification(item: SuperAdminNotification) {
+    const link = item.link || "";
+    if (link.includes("#role-requests")) setActiveTab("role-requests");
+    else if (link.includes("#church-codes")) setActiveTab("join-codes");
+    if (!item.readAt) void handleMarkNotificationsRead(item.id);
+  }
+
+  async function handleRoleRequestDecision(
+    request: RoleRequestItem,
+    decision: "approve" | "reject",
+  ) {
+    if (decidingRoleRequestId) return;
+    const roleLabel = roleRequestRoleLabel(request.requestedRole, locale);
+    const confirmation = decision === "approve"
+      ? (locale === "en"
+        ? `Approve ${request.applicantName} as ${roleLabel} in ${request.churchName}? Their permissions are granted immediately.`
+        : `هل توافق على ترقية "${request.applicantName}" إلى ${roleLabel} في كنيسة "${request.churchName}"؟ سيتم منح الصلاحيات فورًا.`)
+      : (locale === "en"
+        ? `Reject the ${roleLabel} request from ${request.applicantName}? The applicant will be notified.`
+        : `هل ترفض طلب ${roleLabel} المقدم من "${request.applicantName}"؟ سيتم إبلاغ مقدم الطلب.`);
+    if (!window.confirm(confirmation)) return;
+
+    setDecidingRoleRequestId(request.id);
+    try {
+      const res = await fetch("/api/super-admin/role-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: request.id, decision }),
+      });
+      const data = await res.json().catch(() => ({})) as {
+        success?: boolean;
+        code?: string;
+        message?: string;
+      };
+      if (!res.ok || !data.success) {
+        const codeMessages: Record<string, string> = {
+          ALREADY_DECIDED: locale === "en"
+            ? "This request was already decided by another session."
+            : "تم البت في هذا الطلب بالفعل من جلسة أخرى.",
+          APPLY_FAILED: locale === "en"
+            ? "Could not apply the decision to the church database. The request is still pending; try again."
+            : "تعذر تطبيق القرار على قاعدة بيانات الكنيسة. الطلب ما زال قيد المراجعة، حاول مرة أخرى.",
+          APPLICANT_NOT_FOUND: locale === "en"
+            ? "The applicant account no longer exists, so the request was closed."
+            : "حساب مقدم الطلب لم يعد موجودًا، فتم إغلاق الطلب.",
+          INVALID_REQUEST: locale === "en" ? "Invalid request." : "الطلب غير صالح.",
+          ROLE_REQUESTS_UNAVAILABLE: locale === "en"
+            ? "Role requests are unavailable until platform migration 021 is applied."
+            : "طلبات الأدوار غير متاحة حتى يتم تطبيق ترحيل المنصة 021.",
+          UNAVAILABLE: locale === "en"
+            ? "Role requests are temporarily unavailable. Try again shortly."
+            : "طلبات الأدوار غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.",
+        };
+        throw new Error(
+          data.message ||
+            codeMessages[data.code || ""] ||
+            (locale === "en" ? "Could not save the decision." : "تعذر حفظ القرار."),
+        );
+      }
+      toast.success(
+        decision === "approve"
+          ? (locale === "en"
+            ? `${request.applicantName} is now ${roleLabel}.`
+            : `تمت ترقية ${request.applicantName} إلى ${roleLabel}.`)
+          : (locale === "en"
+            ? `The ${roleLabel} request from ${request.applicantName} was rejected.`
+            : `تم رفض طلب ${roleLabel} المقدم من ${request.applicantName}.`),
+      );
+      await loadData();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : (locale === "en" ? "Could not save the decision." : "تعذر حفظ القرار."));
+    } finally {
+      setDecidingRoleRequestId(null);
     }
   }
 
@@ -679,6 +833,14 @@ export default function SuperAdminDashboardPage() {
       (c.creatorEmail && c.creatorEmail.toLowerCase().includes(churchSearch.toLowerCase()))
   );
 
+  const filteredRoleRequests = roleRequests.filter(
+    (request) => roleRequestFilter === "all" || request.status === roleRequestFilter,
+  );
+  const roleRequestFilterLabel = (filter: "all" | "pending" | "approved" | "rejected") =>
+    locale === "en"
+      ? { all: "All", pending: "Pending", approved: "Approved", rejected: "Rejected" }[filter]
+      : { all: "الكل", pending: "قيد المراجعة", approved: "موافق عليها", rejected: "مرفوضة" }[filter];
+
   const canManageChurchCodes = Boolean(codeReadiness?.migration008Applied);
   const canIssuePurposeCode = () => {
     if (!codeReadiness?.migration008Applied) return false;
@@ -879,6 +1041,17 @@ export default function SuperAdminDashboardPage() {
                 ) : null}
               </h2>
               <div className="flex items-center gap-2">
+                {pendingRoleRequests > 0 ? (
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => setActiveTab("role-requests")}
+                  >
+                    {locale === "en"
+                      ? `Role requests (${number(pendingRoleRequests)})`
+                      : `طلبات الأدوار (${number(pendingRoleRequests)})`}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="btn ghost sm"
@@ -915,16 +1088,28 @@ export default function SuperAdminDashboardPage() {
                       {new Date(item.createdAt).toLocaleString(locale === "en" ? "en-US" : "ar-EG")}
                     </p>
                   </div>
-                  {!item.readAt ? (
-                    <button
-                      type="button"
-                      className="btn ghost sm shrink-0"
-                      disabled={markingNotifications}
-                      onClick={() => void handleMarkNotificationsRead(item.id)}
-                    >
-                      {locale === "en" ? "Mark read" : "تم الاطلاع"}
-                    </button>
-                  ) : null}
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {item.link ? (
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        disabled={markingNotifications}
+                        onClick={() => openNotification(item)}
+                      >
+                        {locale === "en" ? "Open" : "فتح"}
+                      </button>
+                    ) : null}
+                    {!item.readAt ? (
+                      <button
+                        type="button"
+                        className="btn ghost sm shrink-0"
+                        disabled={markingNotifications}
+                        onClick={() => void handleMarkNotificationsRead(item.id)}
+                      >
+                        {locale === "en" ? "Mark read" : "تم الاطلاع"}
+                      </button>
+                    ) : null}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -1049,7 +1234,7 @@ export default function SuperAdminDashboardPage() {
         </div>
 
         {/* Section Tabs */}
-        <div className="flex border-b border-slate-200 dark:border-slate-800 gap-4">
+        <div className="flex border-b border-slate-200 dark:border-slate-800 gap-4 overflow-x-auto">
           <button
             onClick={() => setActiveTab("codes")}
             className={`pb-3 px-2 text-sm font-bold flex items-center gap-2 border-b-2 transition-colors ${
@@ -1083,6 +1268,19 @@ export default function SuperAdminDashboardPage() {
           >
             <KeyRound className="w-4 h-4" />
             <span>رموز الكنائس لكل دور ({churchJoinCodes.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab("role-requests")}
+            className={`pb-3 px-2 text-sm font-bold flex items-center gap-2 border-b-2 transition-colors ${
+              activeTab === "role-requests"
+                ? "border-indigo-600 text-indigo-600 dark:text-indigo-400"
+                : "border-transparent text-slate-500 hover:text-slate-700 dark:hover:text-slate-300"
+            }`}
+          >
+            <Shield className="w-4 h-4" />
+            <span>
+              {locale === "en" ? "Role requests" : "طلبات الأدوار"} ({number(pendingRoleRequests)})
+            </span>
           </button>
         </div>
 
@@ -1578,6 +1776,147 @@ export default function SuperAdminDashboardPage() {
                 </table>
               </div>
             </div>
+          </div>
+        )}
+
+        {activeTab === "role-requests" && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-xs leading-6 text-indigo-900 dark:border-indigo-900/60 dark:bg-indigo-950/30 dark:text-indigo-200">
+              {locale === "en"
+                ? "Members who ask for the Administrator or Priest role without a code start as ordinary servants. Approval promotes the member in their church and notifies them; rejection leaves their account unchanged and notifies them too."
+                : "الأعضاء الذين يطلبون دور المسؤول أو الأب الكاهن بدون كود يبدأون كخادم عادي. الموافقة ترقّي العضو في كنيسته وتُرسل له إشعارًا، والرفض يُبقي حسابه كما هو ويُرسل له إشعارًا أيضًا."}
+            </div>
+
+            {roleRequestsUnavailable ? (
+              <div
+                role="status"
+                className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs leading-6 text-red-800 dark:border-red-900/60 dark:bg-red-950/30 dark:text-red-200"
+              >
+                {locale === "en"
+                  ? "Role requests are unavailable because Platform Migration 021 has not been verified. Apply the platform migration to enable approval and rejection."
+                  : "طلبات الأدوار غير متاحة لأن Migration 021 للمنصة لم يتم التحقق منه. طبّق ترحيل المنصة لتفعيل الموافقة والرفض."}
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  {(["all", "pending", "approved", "rejected"] as const).map((filter) => (
+                    <button
+                      key={filter}
+                      type="button"
+                      onClick={() => setRoleRequestFilter(filter)}
+                      className={`rounded-full border px-3 py-1.5 text-xs font-bold transition-colors ${
+                        roleRequestFilter === filter
+                          ? "border-indigo-600 bg-indigo-600 text-white"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                      }`}
+                    >
+                      {roleRequestFilterLabel(filter)}
+                      {filter === "pending" ? ` (${number(pendingRoleRequests)})` : ""}
+                    </button>
+                  ))}
+                </div>
+
+                {filteredRoleRequests.length === 0 ? (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-400 dark:border-slate-800 dark:bg-slate-900">
+                    {locale === "en"
+                      ? "No role requests in this view."
+                      : "لا توجد طلبات أدوار في هذا العرض."}
+                  </div>
+                ) : (
+                  <div className="grid gap-3 lg:grid-cols-2">
+                    {filteredRoleRequests.map((request) => (
+                      <article
+                        key={request.id}
+                        className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <h3 className="break-words text-sm font-bold text-slate-900 dark:text-slate-100">
+                              {request.applicantName}
+                            </h3>
+                            {request.applicantEmail ? (
+                              <p className="break-all text-[11px] text-slate-500" dir="ltr">
+                                {request.applicantEmail}
+                              </p>
+                            ) : null}
+                          </div>
+                          <span
+                            className={`shrink-0 rounded-full border px-2 py-1 text-[10px] font-bold ${roleRequestStatusClass(request.status)}`}
+                          >
+                            {roleRequestStatusLabel(request.status, locale)}
+                          </span>
+                        </div>
+
+                        <dl className="grid grid-cols-2 gap-x-3 gap-y-2 text-[11px]">
+                          <div>
+                            <dt className="text-slate-500">{locale === "en" ? "Requested role" : "الدور المطلوب"}</dt>
+                            <dd className="mt-0.5 font-bold text-slate-800 dark:text-slate-200">
+                              {roleRequestRoleLabel(request.requestedRole, locale)}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt className="text-slate-500">{locale === "en" ? "Church" : "الكنيسة"}</dt>
+                            <dd className="mt-0.5 break-words font-bold text-slate-800 dark:text-slate-200">
+                              {request.churchName}
+                              <span className="block font-mono text-[10px] font-normal text-slate-500" dir="ltr">
+                                {request.churchSlug}
+                              </span>
+                            </dd>
+                          </div>
+                          {request.requestedRole === "admin" ? (
+                            <div>
+                              <dt className="text-slate-500">{locale === "en" ? "Service" : "الخدمة"}</dt>
+                              <dd className="mt-0.5 text-slate-800 dark:text-slate-200">
+                                {serviceKeyLabel(request.serviceKey, locale)}
+                              </dd>
+                            </div>
+                          ) : null}
+                          <div>
+                            <dt className="text-slate-500">{locale === "en" ? "Submitted" : "تاريخ الطلب"}</dt>
+                            <dd className="mt-0.5 text-slate-800 dark:text-slate-200">
+                              {formatDate(request.createdAt, locale)}
+                            </dd>
+                          </div>
+                          {request.decidedAt ? (
+                            <div>
+                              <dt className="text-slate-500">{locale === "en" ? "Decided" : "تاريخ القرار"}</dt>
+                              <dd className="mt-0.5 text-slate-800 dark:text-slate-200">
+                                {formatDate(request.decidedAt, locale)}
+                              </dd>
+                            </div>
+                          ) : null}
+                        </dl>
+
+                        {request.status === "pending" ? (
+                          <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+                            <button
+                              type="button"
+                              disabled={decidingRoleRequestId !== null}
+                              onClick={() => void handleRoleRequestDecision(request, "approve")}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                            >
+                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                              {decidingRoleRequestId === request.id
+                                ? (locale === "en" ? "Saving..." : "جارٍ الحفظ...")
+                                : (locale === "en" ? "Approve" : "موافقة")}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={decidingRoleRequestId !== null}
+                              onClick={() => void handleRoleRequestDecision(request, "reject")}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 px-3 py-2 text-xs font-bold text-red-700 hover:bg-red-50 disabled:opacity-50 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/40"
+                            >
+                              <Ban className="h-3.5 w-3.5" aria-hidden="true" />
+                              {locale === "en" ? "Reject" : "رفض"}
+                            </button>
+                          </div>
+                        ) : null}
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         )}
       </main>

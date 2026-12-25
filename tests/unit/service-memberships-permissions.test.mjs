@@ -342,7 +342,10 @@ test('registration never trusts a client role and never auto-joins Sunday school
 
   assert.doesNotMatch(register, /body\.role\b/, 'the client role field must stay ignored');
   // Priests register once for the whole church; any service value is dropped.
-  assert.match(register, /authorizedRole === 'priest' \? \[\] : await listActiveServices\(\)/);
+  assert.match(
+    register,
+    /authorizedRole === 'priest' \|\| roleRequest === 'priest'\s*\?\s*\[\]\s*:\s*await listActiveServices\(\)/,
+  );
   // Multi-service registration: explicit service, pending membership.
   assert.match(register, /serviceScopedRegistration && requestedServiceKey/);
   assert.match(register, /status: 'pending',\s*overwrite: false/);

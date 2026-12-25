@@ -20,6 +20,7 @@ export const REQUIRED_PLATFORM_TABLES = [
   'platform_migrations',
   'platform_refresh_tokens',
   'platform_settings',
+  'privileged_role_requests',
   'provisioning_jobs',
   'rate_limit_buckets',
   'subscription_events',
@@ -88,6 +89,19 @@ export const REQUIRED_PLATFORM_COLUMNS = {  churches: [
     'consumedAt',
   ],
   user_memberships: ['id', 'churchId', 'userId', 'email', 'phone', 'isActive'],
+  privileged_role_requests: [
+    'id',
+    'churchId',
+    'tenantUserId',
+    'applicantName',
+    'applicantEmail',
+    'requestedRole',
+    'serviceKey',
+    'status',
+    'decidedBy',
+    'decidedAt',
+    'createdAt',
+  ],
 };
 
 /**

@@ -37,6 +37,8 @@ import {
   releaseChurchRoleCode,
 } from '@/src/server/platform/church-code-redemption';
 import { resolveRegistrationCode } from '@/src/server/platform/registration-codes';
+import { createRoleRequest, roleRequestsSupported } from '@/src/server/platform/role-requests';
+import { notifySuperAdminRoleRequested } from '@/src/server/platform/super-admin-notifications';
 
 /**
  * Join another service with the account that is already signed in.
@@ -202,7 +204,49 @@ async function POSTHandler(req: Request) {
     // ---- Administrator: needs a code issued for exactly this service --------
     if (role === 'admin') {
       const rawCode = typeof body.churchCode === 'string' ? body.churchCode.trim() : '';
-      if (!rawCode || rawCode.length > 64) return badRequest('أدخل رمز المسؤول الخاص بهذه الخدمة');
+
+      // No code: ask the Super Admin instead. The account stays exactly what it
+      // is now (nothing is granted, no membership changes) until the request is
+      // approved there.
+      if (!rawCode) {
+        if (!(await roleRequestsSupported())) {
+          return serverError('طلبات الأدوار غير متاحة حاليًا. حاول لاحقًا.');
+        }
+        const tenant = requireTenantContext();
+        const created = await createRoleRequest({
+          churchId,
+          tenantUserId: access.userId,
+          applicantName: account.name,
+          applicantEmail: user.email ?? null,
+          requestedRole: 'admin',
+          serviceKey,
+        });
+        if (!created.ok) return serverError('تعذر إرسال طلب الدور الآن');
+        if (created.created) {
+          await notifySuperAdminRoleRequested({
+            churchId,
+            churchName: tenant.name,
+            requestId: created.id,
+            applicantName: account.name,
+            requestedRole: 'admin',
+          });
+          await recordAudit({
+            actorId: access.userId,
+            action: 'role_request.created',
+            entityType: 'role_request',
+            entityId: created.id,
+            before: null,
+            after: { serviceKey, role: 'admin' },
+            ip: requestIp(req),
+          });
+        }
+        return jsonResponse({
+          success: true,
+          roleRequest: 'pending',
+          message: 'تم إرسال طلب المسؤول إلى المشرف العام. ستبقى خادمًا إلى أن تتم الموافقة.',
+        });
+      }
+      if (rawCode.length > 64) return badRequest('أدخل رمز المسؤول الخاص بهذه الخدمة');
       let resolved;
       try {
         resolved = await resolveRegistrationCode(rawCode);

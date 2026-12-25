@@ -146,6 +146,12 @@ if (problems.length === 0) {
   if (tables.has('platform_migrations')) {
     const migrations = await sql.query(`SELECT "name" FROM "platform_migrations" ORDER BY "name"`);
     console.log(`Recorded platform migrations: ${migrations.map((row) => row.name).join(', ') || '(none)'}`);
+    const appliedPlatformMigrations = new Set(
+      migrations.map((row) => String(row.name).replace(/\.sql$/i, '')),
+    );
+    if (!appliedPlatformMigrations.has('021_privileged_role_requests')) {
+      fail('Platform migration 021_privileged_role_requests is not recorded.');
+    }
   }
 
   if (tables.has('churches')) {
@@ -293,7 +299,19 @@ if (problems.length === 0) {
           if (leadershipIndexes.length !== 2) {
             fail(`${tenantLabel}: migration 020 indexes are incomplete.`);
           }
-          console.log(`  ${tenantLabel}: connection, identity, history through 020, and required schema checked.`);
+          if (!appliedTenantMigrations.has('028_role_decision_notifications')) {
+            fail(`${tenantLabel}: migration 028_role_decision_notifications is not recorded.`);
+          }
+          const notificationTypeConstraint = await tenantSql.query(
+            `SELECT pg_get_constraintdef(oid) AS "definition"
+             FROM pg_constraint
+             WHERE conrelid = to_regclass('public.notifications')
+               AND conname = 'notifications_type_check'`,
+          );
+          if (!String(notificationTypeConstraint[0]?.definition ?? '').includes('role_decision')) {
+            fail(`${tenantLabel}: migration 028 notification type constraint is incomplete.`);
+          }
+          console.log(`  ${tenantLabel}: connection, identity, history through 028, and required schema checked.`);
         } catch {
           fail(`Deep tenant verification failed for ${tenantLabel}.`);
         }

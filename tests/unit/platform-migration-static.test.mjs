@@ -70,6 +70,9 @@ test('platform preflight is read-only', () => {
   assert.match(source, /Outbound email delivery remains disabled/);
   assert.match(source, /020_class_leader_approval/);
   assert.match(source, /migration history through 019 is incomplete/);
+  assert.match(source, /021_privileged_role_requests/);
+  assert.match(source, /028_role_decision_notifications/);
+  assert.match(source, /migration 028 notification type constraint is incomplete/);
 });
 
 test('the platform schema inventory covers the registry tables', () => {
@@ -87,6 +90,7 @@ test('the platform schema inventory covers the registry tables', () => {
     'tenant_connections',
     'platform_admins',
     'platform_settings',
+    'privileged_role_requests',
   ]) {
     assert.match(source, new RegExp(`['"]${table}['"]`), `inventory is missing ${table}`);
     assert.match(
