@@ -1,3 +1,4 @@
+import { isMissingRelationError } from './access';
 import { query, queryOne } from './db';
 import { getTenantContext, TenantContextMissingError } from './tenant/context';
 import {
@@ -126,13 +127,24 @@ function tenantCacheKey(): string | null {
  * `classes.serviceId` column. A missing schema keeps every legacy path intact.
  */
 export async function hasServicesSchema(): Promise<boolean> {
+  try {
+    return await checkServicesSchema();
+  } catch {
+    // A transient read failure must not take the site down: non-permission
+    // callers fall back to legacy single-service behaviour. Permission
+    // decisions use `checkServicesSchema`, which does not swallow errors.
+    return false;
+  }
+}
+
+async function checkServicesSchema(): Promise<boolean> {
   const key = tenantCacheKey();
   if (!key) return false;
 
   const cached = schemaCache.get(key);
   if (cached && cached.expiresAt > Date.now()) return cached.present;
 
-  try {
+  {
     const row = await queryOne<{ servicesTable: boolean; serviceIdColumn: boolean }>(
       `SELECT
          to_regclass('public.services') IS NOT NULL AS "servicesTable",
@@ -146,10 +158,6 @@ export async function hasServicesSchema(): Promise<boolean> {
     const present = Boolean(row?.servicesTable && row.serviceIdColumn);
     schemaCache.set(key, { present, expiresAt: Date.now() + SCHEMA_CACHE_TTL_MS });
     return present;
-  } catch {
-    // A transient read failure must not take the site down or change access:
-    // fall back to legacy single-service behaviour.
-    return false;
   }
 }
 
@@ -183,7 +191,7 @@ export async function loadServiceAccess(
     serviceKeyById: {},
   };
 
-  if (!(await hasServicesSchema())) return empty;
+  if (!(await checkServicesSchema())) return empty;
 
   try {
     const [services, memberships] = await Promise.all([
@@ -232,8 +240,11 @@ export async function loadServiceAccess(
       serviceScoped: activeServices.length > 1,
       serviceKeyById,
     };
-  } catch {
-    return empty;
+  } catch (error) {
+    // Only a genuinely missing table keeps the legacy snapshot. Any other
+    // failure must not widen access, so the request fails closed.
+    if (isMissingRelationError(error)) return empty;
+    throw error;
   }
 }
 

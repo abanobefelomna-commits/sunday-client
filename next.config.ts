@@ -17,14 +17,17 @@ const contentSecurityPolicy = [
     isAppCheckClientEnabled ? " https://www.google.com https://www.gstatic.com" : ""
   }${isProduction ? "" : " 'unsafe-eval'"}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-  "img-src 'self' data: blob:",
+  // News videos: YouTube posters and the two embedded players. Direct mp4/webm
+  // links may be on any HTTPS host, so only <video> sources allow `https:`.
+  "img-src 'self' data: blob: https://i.ytimg.com",
+  "media-src 'self' blob: https:",
   "font-src 'self' data: https://fonts.gstatic.com",
   `connect-src 'self' https://va.vercel-scripts.com https://vitals.vercel-insights.com https://firebaseinstallations.googleapis.com https://fcmregistrations.googleapis.com https://fcm.googleapis.com${
     isAppCheckClientEnabled
       ? " https://content-firebaseappcheck.googleapis.com https://www.google.com"
       : ""
   }${isProduction ? "" : " ws: wss:"}`,
-  `frame-src 'self' https://challenges.cloudflare.com${
+  `frame-src 'self' https://challenges.cloudflare.com https://www.youtube-nocookie.com https://player.vimeo.com${
     isAppCheckClientEnabled ? " https://www.google.com" : ""
   }`,
   "worker-src 'self' blob:",
