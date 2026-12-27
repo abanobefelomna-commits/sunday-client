@@ -168,6 +168,41 @@ export async function listRoleRequests(
   return { data, pending: pendingRow?.pending ?? 0 };
 }
 
+/** The queue a church priest sees: this church only. */
+export async function listPendingRoleRequestsForChurch(
+  churchId: string,
+): Promise<Array<Pick<RoleRequestRecord, 'id' | 'tenantUserId' | 'applicantName' | 'applicantEmail' | 'requestedRole' | 'serviceKey' | 'createdAt'>>> {
+  if (!(await roleRequestsSupported())) return [];
+  return platformQuery(
+    `SELECT "id", "tenantUserId", "applicantName", "applicantEmail", "requestedRole", "serviceKey", "createdAt"
+     FROM "privileged_role_requests"
+     WHERE "churchId" = $1 AND "status" = 'pending'
+     ORDER BY "createdAt" ASC
+     LIMIT 100`,
+    [churchId],
+  );
+}
+
+/**
+ * Ownership check before a priest decides: the request is pending, belongs to
+ * their church and is not their own. A request never changes church, so this
+ * stays true until it is claimed.
+ */
+export async function isPendingRoleRequestOfChurch(
+  id: string,
+  churchId: string,
+  deciderUserId: string,
+): Promise<boolean> {
+  if (!(await roleRequestsSupported())) return false;
+  const row = await platformQueryOne<{ id: string }>(
+    `SELECT "id" FROM "privileged_role_requests"
+     WHERE "id" = $1 AND "churchId" = $2 AND "tenantUserId" <> $3 AND "status" = 'pending'
+     LIMIT 1`,
+    [id, churchId, deciderUserId],
+  );
+  return Boolean(row);
+}
+
 /**
  * Atomically take a pending request. Two Super Admin tabs deciding the same
  * request cannot both win: only the update that still sees `pending` returns a

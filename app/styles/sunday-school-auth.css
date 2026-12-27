@@ -472,6 +472,18 @@
   animation-delay: 0s !important;
 }
 
+/* The intro plays once per device (cookie read by the root layout). */
+:root[data-intro-seen] .ssa-intro {
+  display: none;
+}
+
+:root[data-intro-seen] .ssa-root .ssa-card,
+:root[data-intro-seen] .ssa-root .ssa-arch path,
+:root[data-intro-seen] .ssa-root .ssa-form > *,
+:root[data-intro-seen] .ssa-root .ssa-art svg * {
+  animation-delay: 0s !important;
+}
+
 .ssa-top,
 .ssa-row,
 .ssa-foot {

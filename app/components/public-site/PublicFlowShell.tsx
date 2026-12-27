@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Church, Globe2 } from "lucide-react";
 import { localeLabels, supportedLocales } from "./messages";
 import { sharedPublicCopy } from "./shared-copy";
+import { documentationLabel } from "./documentation";
 import { usePublicLocale } from "./use-public-locale";
 
 export function PublicFlowShell({ children }: { children: React.ReactNode }) {
@@ -38,7 +39,7 @@ export function PublicFlowShell({ children }: { children: React.ReactNode }) {
         <span className={"pf-flowCredit"}>
           {messages.developerLabel}: <strong>{messages.developerName}</strong>
         </span>
-        <span><Link href="/privacy">{messages.privacy}</Link><Link href="/terms">{messages.terms}</Link></span>
+        <span><Link href="/documentation">{documentationLabel(locale)}</Link><Link href="/privacy">{messages.privacy}</Link><Link href="/terms">{messages.terms}</Link></span>
       </footer>
     </div>
   );

@@ -3,6 +3,8 @@
  * Client-only actions; nothing here uploads or logs recipient data.
  */
 
+import { normalizePhone } from "./phone";
+
 export interface RecipientUser {
   role?: string | null;
   servantRole?: string | null;
@@ -80,7 +82,10 @@ export function buildWhatsAppUrl(
   rawPhone: string | null | undefined,
   message: string,
 ): string | null {
-  const phone = normalizeEgyptianPhone(rawPhone);
+  // Numbers outside Egypt are written with their country code (+ or 00).
+  const typed = String(rawPhone ?? "").trim();
+  const abroad = /^(\+|00)/.test(typed) ? normalizePhone(typed) : null;
+  const phone = abroad?.startsWith("+") ? abroad.slice(1) : normalizeEgyptianPhone(rawPhone);
   if (!phone) return null;
   return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
 }

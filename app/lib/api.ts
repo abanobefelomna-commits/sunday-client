@@ -542,6 +542,7 @@ const PUBLIC_PAGE_PATHS = new Set([
   '/join',
   '/privacy',
   '/terms',
+  '/documentation',
 ]);
 
 function isPublicPage(): boolean {
@@ -862,6 +863,7 @@ export async function registerUser(payload: {
   name: string;
   email: string;
   phone: string;
+  phoneCountry?: string;
   password: string;
   requestClassLeadership?: boolean;
   classId?: string;

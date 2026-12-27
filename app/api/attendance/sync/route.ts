@@ -14,6 +14,7 @@ import {
 } from '@/src/server/middleware';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { notifyAttendanceAlert } from '@/src/server/notifications';
+import { openFollowUpsForConsecutiveAbsences } from '@/src/server/auto-followups';
 import { todayIso } from '@/src/server/validation';
 import {
   prepareBatchOperations,
@@ -428,6 +429,7 @@ async function POSTHandler(req: Request) {
               .map(([id]) => id);
 
             if (absentIds.length === 0) continue;
+            await openFollowUpsForConsecutiveAbsences(absentIds, access.userId);
             const counts = await query<{ childId: string; absences: number }>(
               `SELECT "childId", COUNT(*)::int AS absences
                FROM "attendance"

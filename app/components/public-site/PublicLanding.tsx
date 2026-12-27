@@ -1,5 +1,7 @@
 "use client";
 
+import { documentationLabel } from "./documentation";
+
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -210,7 +212,7 @@ function ProductPreview({ messages }: { messages: LandingMessages }) {
   );
 }
 
-function PublicFooter({ messages }: { messages: LandingMessages }) {
+function PublicFooter({ messages, locale }: { messages: LandingMessages; locale: string }) {
   return (
     <footer className={"ps-footer"}>
       <div className={"ps-footerMain"}>
@@ -223,6 +225,7 @@ function PublicFooter({ messages }: { messages: LandingMessages }) {
           <Link href="#features">{messages.nav.features}</Link>
           <Link href="/churches">{messages.nav.churches}</Link>
           <Link href="#faq">{messages.nav.faq}</Link>
+          <Link href="/documentation">{documentationLabel(locale)}</Link>
           <Link href="/privacy">{messages.privacy}</Link>
           <Link href="/terms">{messages.terms}</Link>
           <Link href="/login">{messages.login}</Link>
@@ -413,7 +416,7 @@ export default function PublicLanding() {
           </div>
         </MotionInView>
       </main>
-      <PublicFooter messages={messages} />
+      <PublicFooter messages={messages} locale={locale} />
     </div>
   );
 }

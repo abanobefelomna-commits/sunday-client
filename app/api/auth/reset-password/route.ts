@@ -12,6 +12,7 @@ import { isEmailDeliveryActive } from '@/src/server/email';
 import { badRequest, invalidateAccessContextCache, jsonResponse, serverError } from '@/src/server/middleware';
 import { getRequestIp, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
 import { rateLimitDurable } from '@/src/server/rate-limit';
+import { normalizePhone } from '@/app/lib/phone';
 
 const INVALID_RESET_CODE_MESSAGE = 'الكود غير صحيح أو انتهت صلاحيته';
 
@@ -73,7 +74,9 @@ export async function POST(req: Request) {
       const code = typeof body.code === 'string' ? body.code.trim() : '';
       const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
       const rawIdentifier = String(body.email || body.phone || '').trim();
-      const identifier = body.email ? normalizeEmail(rawIdentifier) : rawIdentifier;
+      const identifier = rawIdentifier.includes('@')
+        ? normalizeEmail(rawIdentifier)
+        : normalizePhone(rawIdentifier) ?? rawIdentifier;
 
       if (!identifier || !code || !newPassword) {
         return badRequest('البريد الإلكتروني، الكود، وكلمة المرور الجديدة مطلوبة');
@@ -86,8 +89,8 @@ export async function POST(req: Request) {
       const user = await queryOne<{ id: string }>(
         isEmail
           ? `SELECT "id" FROM "users" WHERE lower("email") = $1 LIMIT 1`
-          : `SELECT "id" FROM "users" WHERE "phone" = $1 LIMIT 1`,
-        [identifier],
+          : `SELECT "id" FROM "users" WHERE "phone" IN ($1, $2) ORDER BY ("phone" = $1) DESC LIMIT 1`,
+        isEmail ? [identifier] : [identifier, rawIdentifier],
       );
 
       if (!user) {

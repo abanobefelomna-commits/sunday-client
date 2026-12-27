@@ -38,7 +38,7 @@ import {
 } from '@/src/server/platform/church-code-redemption';
 import { resolveRegistrationCode } from '@/src/server/platform/registration-codes';
 import { createRoleRequest, roleRequestsSupported } from '@/src/server/platform/role-requests';
-import { notifySuperAdminRoleRequested } from '@/src/server/platform/super-admin-notifications';
+import { notifyRoleRequestReviewers } from '@/src/server/role-request-routing';
 
 /**
  * Join another service with the account that is already signed in.
@@ -222,14 +222,15 @@ async function POSTHandler(req: Request) {
           serviceKey,
         });
         if (!created.ok) return serverError('تعذر إرسال طلب الدور الآن');
+        const reviewer = await notifyRoleRequestReviewers({
+          churchId,
+          churchName: tenant.name,
+          requestId: created.id,
+          applicantId: access.userId,
+          applicantName: account.name,
+          requestedRole: 'admin',
+        });
         if (created.created) {
-          await notifySuperAdminRoleRequested({
-            churchId,
-            churchName: tenant.name,
-            requestId: created.id,
-            applicantName: account.name,
-            requestedRole: 'admin',
-          });
           await recordAudit({
             actorId: access.userId,
             action: 'role_request.created',
@@ -243,7 +244,9 @@ async function POSTHandler(req: Request) {
         return jsonResponse({
           success: true,
           roleRequest: 'pending',
-          message: 'تم إرسال طلب المسؤول إلى المشرف العام. ستبقى خادمًا إلى أن تتم الموافقة.',
+          message: reviewer === 'priest'
+            ? 'تم إرسال طلب المسؤول إلى أب كاهن الكنيسة. ستبقى خادمًا إلى أن تتم الموافقة.'
+            : 'تم إرسال طلب المسؤول إلى المشرف العام. ستبقى خادمًا إلى أن تتم الموافقة.',
         });
       }
       if (rawCode.length > 64) return badRequest('أدخل رمز المسؤول الخاص بهذه الخدمة');

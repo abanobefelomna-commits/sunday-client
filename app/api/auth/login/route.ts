@@ -28,6 +28,7 @@ import {
 import { emailVerificationAllowsSignIn } from '@/src/server/email-verification';
 import { userLocaleColumnAvailable } from '@/src/server/user-locale';
 import { toMediaDescriptor } from '@/src/server/upload';
+import { normalizePhone } from '@/app/lib/phone';
 
 export async function POST(req: Request) {
   const originError = requireSameOrigin(req);
@@ -52,7 +53,11 @@ export async function POST(req: Request) {
   }
 
   const rawIdentifier = String(body.email || body.phone || '').trim();
-  const identifier = body.email ? normalizeEmail(rawIdentifier) : rawIdentifier;
+  // Phone numbers may arrive as +20…, 0020… or 01…; accounts created before
+  // normalization are still matched by exactly what the member typed.
+  const identifier = rawIdentifier.includes('@')
+    ? normalizeEmail(rawIdentifier)
+    : normalizePhone(rawIdentifier) ?? rawIdentifier;
   const password = typeof body.password === 'string' ? body.password : '';
   let explicitSlug = (body.church || body.churchSlug || '').trim().toLowerCase() || null;
   const rawChurchCode = typeof body.churchCode === 'string' ? body.churchCode.trim() : '';
@@ -100,7 +105,10 @@ export async function POST(req: Request) {
   // central Platform Database membership index instead of probing tenant DBs.
   if (!hostBound && !explicitSlug) {
     try {
-      const memberships = await findActiveMembershipsByIdentifier(identifier);
+      let memberships = await findActiveMembershipsByIdentifier(identifier);
+      if (memberships.length === 0 && rawIdentifier !== identifier) {
+        memberships = await findActiveMembershipsByIdentifier(rawIdentifier);
+      }
       if (memberships.length === 0) {
         await verifyDummyPassword(password);
         await applyProgressiveLoginDelay(attemptsObserved);
@@ -124,8 +132,8 @@ export async function POST(req: Request) {
             }>(
               isEmail
                 ? `SELECT "password", "isActive", "emailVerified" FROM "users" WHERE lower("email") = $1 LIMIT 1`
-                : `SELECT "password", "isActive", "emailVerified" FROM "users" WHERE "phone" = $1 LIMIT 1`,
-              [identifier],
+                : `SELECT "password", "isActive", "emailVerified" FROM "users" WHERE "phone" IN ($1, $2) ORDER BY ("phone" = $1) DESC LIMIT 1`,
+              isEmail ? [identifier] : [identifier, rawIdentifier],
             );
             if (!candidateUser) return { checked: false, valid: false };
             const ok = await verifyPassword(candidateUser.password, password);
@@ -186,8 +194,8 @@ export async function POST(req: Request) {
           ? `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive", "emailVerified"${hasLocale ? ', "locale"' : ''}
              FROM "users" WHERE lower("email") = $1 LIMIT 1`
           : `SELECT "id", "name", "email", "phone", "role", "grades", "avatar", "password", "isActive", "emailVerified"${hasLocale ? ', "locale"' : ''}
-             FROM "users" WHERE "phone" = $1 LIMIT 1`,
-        [identifier],
+             FROM "users" WHERE "phone" IN ($1, $2) ORDER BY ("phone" = $1) DESC LIMIT 1`,
+        isEmail ? [identifier] : [identifier, rawIdentifier],
       );
 
       if (!user) {

@@ -12,7 +12,6 @@ import { toast } from "sonner";
 import {
   User,
   Mail,
-  Phone,
   Lock,
   ArrowLeft,
   ArrowRight,
@@ -27,6 +26,8 @@ import {
 } from "lucide-react";
 import { useI18n, type AppMessageKey } from "../../lib/app-i18n";
 import { FloatingLabelInput } from "../ui/FloatingInput";
+import { PhoneField } from "./PhoneField";
+import { normalizePhone } from "../../lib/phone";
 import { MotionInView } from "../motion";
 import {
   ChooseChurchCard,
@@ -137,6 +138,7 @@ export function RegistrationExperience({
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [phoneCountry, setPhoneCountry] = useState("EG");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [churchCode, setChurchCode] = useState("");
@@ -569,6 +571,16 @@ export function RegistrationExperience({
       return;
     }
 
+    if (!normalizePhone(phone, phoneCountry)) {
+      const message =
+        locale === "en"
+          ? "Check the phone number and country code."
+          : "رقم الهاتف غير صحيح. اختر الدولة ثم اكتب الرقم";
+      setError(message);
+      toast.error(message);
+      return;
+    }
+
     const policyIssue = passwordPolicyIssue(password);
     if (policyIssue) {
       const message = t(passwordPolicyMessageKey(policyIssue) as AppMessageKey);
@@ -592,6 +604,7 @@ export function RegistrationExperience({
         name: name.trim(),
         email: email.trim().toLowerCase(),
         phone: phone.trim(),
+        phoneCountry,
         password,
         classId: needsClass ? classId : undefined,
         serviceKey:
@@ -678,7 +691,6 @@ export function RegistrationExperience({
     switchLangLabel: isAr ? "EN" : "عربي",
     namePlaceholder: t("register.namePlaceholder"),
     emailPlaceholder: "servant@church.org",
-    phonePlaceholder: "01xxxxxxxxx",
     passwordPlaceholder: isAr
       ? "١٠ أحرف على الأقل، حرف ورقم"
       : "At least 10 characters, letter and number",
@@ -1247,20 +1259,16 @@ export function RegistrationExperience({
             </div>
 
             <div data-christmas-field>
-              <FloatingLabelInput
+              <PhoneField
                 id="phone"
-                label={t("register.phone")}
-                type="tel"
-                required
-                autoComplete="tel"
-                dir="ltr"
+                country={phoneCountry}
+                onCountryChange={setPhoneCountry}
                 value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+                onValueChange={setPhone}
+                label={t("register.phone")}
+                countryLabel={locale === "en" ? "Country code" : "كود الدولة"}
+                locale={locale}
                 disabled={loading}
-                placeholder={embedded ? undefined : copy.phonePlaceholder}
-                startIcon={<Phone className="h-4 w-4" />}
-                variant={embedded ? undefined : "stacked"}
-                containerClassName={embedded ? "christmas-registration-field" : undefined}
               />
             </div>
 

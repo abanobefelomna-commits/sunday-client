@@ -19,6 +19,7 @@ import { requireTenantContext } from '@/src/server/tenant/context';
 import { userLocaleColumnAvailable } from '@/src/server/user-locale';
 import { canViewServantContact } from '@/src/server/access';
 import { mediaDescriptorFromMeta } from '@/src/server/upload';
+import { normalizePhone } from '@/app/lib/phone';
 
 async function GETHandler(
   req: Request,
@@ -118,7 +119,9 @@ async function PATCHHandler(
 
     const body = await req.json();
     const name = typeof body.name === 'string' ? body.name.trim().slice(0, 160) : null;
-    const phone = typeof body.phone === 'string' ? body.phone.trim().slice(0, 30) : null;
+    const phone = typeof body.phone === 'string'
+      ? normalizePhone(body.phone) ?? body.phone.trim().slice(0, 30)
+      : null;
     const rawGrades = body.grades;
     const hasLocale = await userLocaleColumnAvailable();
     const localeValue = body.locale;

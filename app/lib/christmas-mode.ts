@@ -107,6 +107,7 @@ export function isChristmasModeExcludedPath(pathname: string | null | undefined)
     "/preview",
     "/privacy",
     "/terms",
+    "/documentation",
   ];
   return excluded.some((prefix) =>
     normalized === prefix || normalized.startsWith(`${prefix}/`),

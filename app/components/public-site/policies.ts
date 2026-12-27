@@ -19,7 +19,7 @@ const CONTACT_NOTE_EN =
 export const privacyPolicy: Record<"ar" | "en", PolicyDoc> = {
   ar: {
     title: "سياسة الخصوصية",
-    updated: "آخر تحديث: 27 نوفمبر 2026",
+    updated: "آخر تحديث: 26 ديسمبر 2026",
     intro:
       "تصف هذه السياسة كيف تتعامل منصة مدارس الأحد مع البيانات التي تُدخلها الكنائس والخدام. نحرص على أن تكون هذه السياسة واضحة ومفهومة، وتميّز بين مسؤولية المنصة الفنية، ومسؤولية الكنيسة عن البيانات التي تُدخلها، ومسؤوليتك أنت عن حماية حسابك.",
     sections: [
@@ -78,7 +78,7 @@ export const privacyPolicy: Record<"ar" | "en", PolicyDoc> = {
       {
         heading: "البيانات دون اتصال بالإنترنت",
         paragraphs: [
-          "حاليًا لا تخزّن المنصة بيانات الخدمة على جهازك للعمل دون اتصال. إذا أضفنا ميزات العمل دون اتصال مستقبلًا، سنحدّث هذه السياسة لتوضيح كيفية تخزين البيانات محليًا ومزامنتها.",
+          "لتتمكن من تسجيل الحضور بدون إنترنت، يحتفظ التطبيق على جهازك بنسخة مشفّرة من البيانات المسموح لك برؤيتها (الفصول والأطفال والخدام والمتابعات المفتوحة وأحدث الأخبار). تُمسح عند تسجيل الخروج أو تبديل الحساب أو بعد 30 يومًا من عدم الاستخدام، ويمكنك مسحها من الإعدادات.",
         ],
       },
       {
@@ -134,7 +134,7 @@ export const privacyPolicy: Record<"ar" | "en", PolicyDoc> = {
   },
   en: {
     title: "Privacy Policy",
-    updated: "Last updated: 27 November 2026",
+    updated: "Last updated: 26 December 2026",
     intro:
       "This policy explains how the Sunday School platform handles the data entered by churches and servants. It clearly distinguishes the platform's technical responsibilities, each church's responsibility for the data it enters, and your personal responsibility for protecting your account.",
     sections: [
@@ -193,7 +193,7 @@ export const privacyPolicy: Record<"ar" | "en", PolicyDoc> = {
       {
         heading: "Offline data",
         paragraphs: [
-          "The platform does not currently store ministry data on your device for offline use. If we add offline features in the future, we will update this policy to explain local storage and synchronisation.",
+          "So attendance can be taken without internet, the app keeps an encrypted copy on your device of the data you are permitted to see (classes, children, servants, open follow-ups and recent news). It is cleared when you sign out, switch account, or after 30 days without use, and you can clear it from your settings.",
         ],
       },
       {

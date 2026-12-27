@@ -8,6 +8,7 @@ import { jsonResponse } from '@/src/server/middleware';
 import { getRequestIp, rateLimitedResponse, requireSameOrigin } from '@/src/server/security';
 import { rateLimitDurable } from '@/src/server/rate-limit';
 import { normalizeEmail } from '@/src/server/auth';
+import { normalizePhone } from '@/app/lib/phone';
 
 /**
  * Request a password-reset code.
@@ -57,7 +58,9 @@ export async function POST(req: Request) {
   return withResolvedTenant(req, explicitSlug, async (_req, tenant) => {
     try {
       const rawIdentifier = String(body.email || body.phone || '').trim();
-      const identifier = body.email ? normalizeEmail(rawIdentifier) : rawIdentifier;
+      const identifier = rawIdentifier.includes('@')
+        ? normalizeEmail(rawIdentifier)
+        : normalizePhone(rawIdentifier) ?? rawIdentifier;
 
       if (identifier) {
         // Per-account durable cap across IPs: stops mail-bombing a victim inbox.
@@ -72,8 +75,8 @@ export async function POST(req: Request) {
                 const user = await queryOne<{ id: string; email: string; name: string }>(
                   isEmail
                     ? `SELECT "id", "email", "name" FROM "users" WHERE lower("email") = $1 AND "isActive" = true LIMIT 1`
-                    : `SELECT "id", "email", "name" FROM "users" WHERE "phone" = $1 AND "isActive" = true LIMIT 1`,
-                  [identifier],
+                    : `SELECT "id", "email", "name" FROM "users" WHERE "phone" IN ($1, $2) AND "isActive" = true ORDER BY ("phone" = $1) DESC LIMIT 1`,
+                  isEmail ? [identifier] : [identifier, rawIdentifier],
                 );
 
                 if (user) {

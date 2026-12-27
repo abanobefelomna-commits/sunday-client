@@ -21,6 +21,7 @@ import {
   todayIso,
 } from '@/src/server/validation';
 import { notifyAttendanceAlert } from '@/src/server/notifications';
+import { openFollowUpsForConsecutiveAbsences } from '@/src/server/auto-followups';
 
 async function POSTHandler(req: Request) {
   try {
@@ -163,6 +164,8 @@ async function POSTHandler(req: Request) {
         }
       }
     }
+
+    await openFollowUpsForConsecutiveAbsences(absentIds, access.userId);
 
     return jsonResponse({
       count: statuses.length,

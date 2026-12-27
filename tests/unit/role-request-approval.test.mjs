@@ -100,8 +100,8 @@ test('registration requests a privileged role without granting it', () => {
     registerRoute,
     /requestedRole: roleRequest,\s*serviceKey: roleRequest === 'admin' \? \(requestedServiceKey \?\? DEFAULT_SERVICE_KEY\) : null,/,
   );
-  assert.match(registerRoute, /await notifySuperAdminRoleRequested\(/);
-  assert.match(registerRoute, /if \(created\.ok && created\.created\)/);
+  assert.match(registerRoute, /await notifyRoleRequestReviewers\(/);
+  assert.match(registerRoute, /if \(created\.ok\) \{/);
   assert.match(registerRoute, /roleRequestState = created\.ok \? 'pending' : 'failed';/);
   assert.match(registerRoute, /roleRequest: roleRequestState,/);
   assert.match(registerRoute, /تم إنشاء حسابك كخادم، وتم إرسال طلب الدور إلى المشرف العام للموافقة عليه\./);
@@ -120,7 +120,7 @@ test('join-service supports admin requests without a code but still validates co
     /requestedRole: 'admin',\s*serviceKey,/,
   );
   assert.match(adminBranch, /roleRequest: 'pending'/);
-  assert.match(adminBranch, /await notifySuperAdminRoleRequested\(/);
+  assert.match(adminBranch, /await notifyRoleRequestReviewers\(/);
   // The no-code branch returns before creating or promoting any membership.
   const noCodeReturn = adminBranch.indexOf("roleRequest: 'pending'");
   const membership = adminBranch.indexOf('resolved.purpose !== \'admin\'');
@@ -141,7 +141,7 @@ test('approval is the only path that grants the role and is atomic and recoverab
   assert.match(decisions, /role: 'admin',\s*status: 'active',[\s\S]*?overwrite: true/);
   assert.match(
     decisions,
-    /UPDATE "users" SET "role" = \$2, "servantRole" = \$2, "updatedAt" = now\(\) WHERE "id" = \$1/,
+    /UPDATE "users" SET "role" = \$2::text::"users_role_enum", "servantRole" = \$2::text/,
   );
   assert.match(
     decisions,

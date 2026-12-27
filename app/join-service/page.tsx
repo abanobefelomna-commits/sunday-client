@@ -76,7 +76,7 @@ export default function JoinServicePage() {
       classOptional: isAr ? "بدون تحديد فصل الآن" : "No class for now",
       codeLabel: isAr ? "رمز المسؤول (اختياري)" : "Administrator code (optional)",
       codeHint: isAr
-        ? "لا تحتاج إلى رمز: اترك الخانة فارغة وسيصل طلبك إلى المشرف العام للموافقة عليه، وتبقى خادمًا حتى ذلك الحين."
+        ? "لا تحتاج إلى رمز: اترك الخانة فارغة وسيصل طلبك إلى أب كاهن الكنيسة للموافقة عليه، وتبقى خادمًا حتى ذلك الحين."
         : "No code needed: leave this empty and your request goes to the Super Admin for approval. You stay a servant until then.",
       submit: isAr ? "إرسال الطلب" : "Send request",
       submitting: isAr ? "جارٍ الإرسال…" : "Sending…",

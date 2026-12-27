@@ -87,7 +87,10 @@ async function grantRole(request: ClaimedRoleRequest): Promise<'granted' | 'miss
   // later: a role is never downgraded by a decision.
   const finalRole: 'admin' | 'priest' = alreadyPriest ? 'priest' : request.requestedRole;
   await query(
-    `UPDATE "users" SET "role" = $2, "servantRole" = $2, "updatedAt" = now() WHERE "id" = $1`,
+    // Casts are required: "role" is an enum and "servantRole" is varchar, so one
+    // untyped parameter for both makes PostgreSQL reject the statement.
+    `UPDATE "users" SET "role" = $2::text::"users_role_enum", "servantRole" = $2::text, "updatedAt" = now()
+     WHERE "id" = $1`,
     [user.id, finalRole],
   );
   const label = SERVANT_ROLE_LABELS[finalRole];
@@ -104,7 +107,12 @@ export async function decideRoleRequest(input: {
   decision: RoleDecision;
   actorId: string | null;
   ip?: string | null;
+  /** A church priest decides: there is no platform admin behind the audit row. */
+  byPriest?: boolean;
 }): Promise<RoleDecisionResult> {
+  const auditActor = input.byPriest
+    ? { actorId: null, actorType: 'system' as const }
+    : { actorId: input.actorId };
   let request: ClaimedRoleRequest | null;
   try {
     request = await claimRoleRequest(input.requestId, input.decision, input.actorId);
@@ -144,18 +152,18 @@ export async function decideRoleRequest(input: {
   if (outcome === 'missing') {
     await closeRoleRequestAsRejected(request.id).catch(() => null);
     await recordPlatformAudit({
-      actorId: input.actorId,
+      ...auditActor,
       action: 'role_request.applicant_missing',
       entityType: 'role_request',
       entityId: request.id,
       ip: input.ip ?? null,
-      after: { churchId: request.churchId, requestedRole: request.requestedRole },
+      after: { churchId: request.churchId, requestedRole: request.requestedRole, decidedBy: input.actorId },
     });
     return { ok: false, code: 'APPLICANT_NOT_FOUND' };
   }
 
   await recordPlatformAudit({
-    actorId: input.actorId,
+    ...auditActor,
     action: input.decision === 'approved' ? 'role_request.approved' : 'role_request.rejected',
     entityType: 'role_request',
     entityId: request.id,
@@ -164,6 +172,7 @@ export async function decideRoleRequest(input: {
       churchId: request.churchId,
       requestedRole: request.requestedRole,
       serviceKey: request.serviceKey,
+      decidedBy: input.actorId,
     },
   });
   return { ok: true, status: input.decision };

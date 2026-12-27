@@ -46,7 +46,7 @@ import {
   roleRequestsSupported,
   type RoleRequestRole,
 } from '@/src/server/platform/role-requests';
-import { notifySuperAdminRoleRequested } from '@/src/server/platform/super-admin-notifications';
+import { notifyRoleRequestReviewers } from '@/src/server/role-request-routing';
 import { isUuid } from '@/src/server/validation';
 import { CLASS_MEMBERSHIP_REQUEST_NOTE } from '@/src/server/class-requests';
 import {
@@ -60,6 +60,7 @@ import {
   upsertServiceMembership,
   type ServiceKey,
 } from '@/src/server/services';
+import { normalizePhone, samePhone } from '@/app/lib/phone';
 
 const RETIRED_CODE_MESSAGE = 'لا حاجة لكود، اختر دورك';
 
@@ -89,6 +90,7 @@ export async function POST(req: Request) {
     name?: string;
     email?: string;
     phone?: string;
+    phoneCountry?: string;
     password?: string;
     requestClassLeadership?: boolean;
     classId?: string;
@@ -222,12 +224,14 @@ export async function POST(req: Request) {
       try {
         const name = String(body.name || '').trim();
         const email = normalizeEmail(String(body.email || ''));
-        const phone = String(body.phone || '').trim();
+        const rawPhone = String(body.phone || '').trim();
+        const phone = normalizePhone(rawPhone, String(body.phoneCountry || 'EG')) ?? '';
         const password = typeof body.password === 'string' ? body.password : '';
 
-        if (!name || !email || !phone || !password) {
+        if (!name || !email || !rawPhone || !password) {
           return badRequest('الاسم، البريد الإلكتروني، رقم الهاتف، وكلمة المرور مطلوبة');
         }
+        if (!phone) return badRequest('رقم الهاتف غير صحيح. اختر الدولة ثم اكتب الرقم');
         if (name.length > 160) return badRequest('الاسم أطول من الحد المسموح');
 
         // The password is always owned by this application and stored as an
@@ -373,7 +377,7 @@ export async function POST(req: Request) {
             const passwordOk = account.isActive && account.password
               ? await verifyPassword(account.password, password)
               : false;
-            if (!passwordOk || (account.phone ?? '') !== phone) {
+            if (!passwordOk || !samePhone(account.phone, phone)) {
               // Same generic answer as before: nothing is revealed about the account.
               return conflict('تعذر إكمال التسجيل بالبيانات المدخلة');
             }
@@ -521,8 +525,8 @@ export async function POST(req: Request) {
         const [existing, emailTakenGlobally] = await Promise.all([
           queryOne<{ id: string }>(
             `SELECT "id" FROM "users"
-             WHERE lower("email") = $1 OR "phone" = $2 LIMIT 1`,
-            [email, phone],
+             WHERE lower("email") = $1 OR "phone" IN ($2, $3) LIMIT 1`,
+            [email, phone, rawPhone],
           ),
           hasGlobalEmailMembership(email),
         ]);
@@ -781,9 +785,10 @@ export async function POST(req: Request) {
         roleCodeId = null; invalidateAccessContextCache(user.id);
 
         // Requested administrator/priest role: the account above is an ordinary
-        // servant. The request goes to the Super Admin queue; nothing is granted
-        // until it is approved there.
+        // servant. The request goes to the church priests (or the Super Admin when
+        // there is none); nothing is granted until one of them approves it.
         let roleRequestState: 'pending' | 'failed' | null = null;
+        let reviewer: 'priest' | 'super_admin' = 'super_admin';
         if (roleRequest) {
           try {
             const created = await createRoleRequest({
@@ -795,11 +800,12 @@ export async function POST(req: Request) {
               serviceKey: roleRequest === 'admin' ? (requestedServiceKey ?? DEFAULT_SERVICE_KEY) : null,
             });
             roleRequestState = created.ok ? 'pending' : 'failed';
-            if (created.ok && created.created) {
-              await notifySuperAdminRoleRequested({
+            if (created.ok) {
+              reviewer = await notifyRoleRequestReviewers({
                 churchId: tenant.churchId,
                 churchName: tenant.name,
                 requestId: created.id,
+                applicantId: user.id,
                 applicantName: user.name,
                 requestedRole: roleRequest,
               });
@@ -822,7 +828,9 @@ export async function POST(req: Request) {
         const refreshToken = await issueRefreshToken(user.id);
         const res = NextResponse.json({
           roleRequest: roleRequestState,
-          message: roleRequestState === 'pending'
+          message: roleRequestState === 'pending' && reviewer === 'priest'
+            ? 'تم إنشاء حسابك كخادم، وتم إرسال طلب الدور إلى أب كاهن الكنيسة للموافقة عليه.'
+            : roleRequestState === 'pending'
             ? 'تم إنشاء حسابك كخادم، وتم إرسال طلب الدور إلى المشرف العام للموافقة عليه.'
             : roleRequestState === 'failed'
               ? 'تم إنشاء حسابك كخادم، لكن تعذر إرسال طلب الدور. أعد الطلب من حسابك لاحقًا.'

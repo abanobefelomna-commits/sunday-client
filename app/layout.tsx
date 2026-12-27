@@ -127,6 +127,9 @@ export default async function RootLayout({
 }) {
   const locale = await requestLocale();
   const christmasArtManifest = getChristmasArtManifest();
+  // Read on the server so returning visitors never see the login intro flash.
+  const cookieStore = await cookies();
+  const introSeen = cookieStore.get("ss_intro_seen") !== undefined;
 
   return (
     <html
@@ -134,6 +137,7 @@ export default async function RootLayout({
       dir={localeDirection(locale)}
       className={cairo.variable}
       data-scroll-behavior="smooth"
+      data-intro-seen={introSeen ? "" : undefined}
       suppressHydrationWarning
     >
       <head>

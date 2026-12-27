@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { useLocale } from "../LocaleProvider";
 import { landingMessages } from "./messages";
 import { getFlowMessages } from "./flow-messages";
+import { documentationLabel } from "./documentation";
 
 /**
  * Public landing/flow copy bound to the application-wide locale provider.
@@ -17,7 +18,7 @@ export function usePublicLocale() {
 
   useEffect(() => {
     const path = window.location.pathname;
-    const isPublicRoute = path === "/" || path === "/churches" || path === "/join" || path.startsWith("/register/church") || path === "/privacy" || path === "/terms";
+    const isPublicRoute = path === "/" || path === "/churches" || path === "/join" || path.startsWith("/register/church") || path === "/privacy" || path === "/terms" || path === "/documentation";
     document.body.classList.toggle("public-visitor-page", isPublicRoute);
     const pageTitle = path === "/"
       ? `${messages.name} — ${messages.nav.home}`
@@ -31,7 +32,9 @@ export function usePublicLocale() {
               ? messages.privacy
               : path === "/terms"
                 ? messages.terms
-                : messages.name;
+                : path === "/documentation"
+                  ? documentationLabel(locale)
+                  : messages.name;
     document.title = `${pageTitle} | ${messages.name}`;
     const description = document.querySelector<HTMLMetaElement>('meta[name="description"]');
     const localizedDescription = path === "/"

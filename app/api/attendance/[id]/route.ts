@@ -1,3 +1,4 @@
+import { openFollowUpsForConsecutiveAbsences } from '@/src/server/auto-followups';
 import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne } from '@/src/server/db';
 import {
@@ -113,6 +114,11 @@ async function PATCHHandler(
       after: updated,
       ip: requestIp(req),
     });
+
+    const childId = (updated as { childId?: string } | null)?.childId;
+    if (status === 'absent' && childId) {
+      await openFollowUpsForConsecutiveAbsences([childId], access.userId);
+    }
 
     return jsonResponse(updated);
   } catch (error: unknown) {

@@ -25,6 +25,20 @@ interface ServiceRequest {
   service: { id: string; key: string; name: string };
 }
 
+interface RoleRequest {
+  id: string;
+  applicantName: string;
+  applicantEmail: string | null;
+  requestedRole: "admin" | "priest";
+  serviceKey: "sunday_school" | "preparatory" | "secondary" | null;
+}
+
+const SERVICE_LABELS = {
+  sunday_school: { ar: "مدارس الأحد", en: "Sunday School" },
+  preparatory: { ar: "خدمة إعدادي", en: "Preparatory service" },
+  secondary: { ar: "خدمة ثانوي", en: "Secondary service" },
+} as const;
+
 export default function ChurchMembershipTools() {
   const { locale } = useI18n();
   const isArabic = locale === "ar";
@@ -32,6 +46,7 @@ export default function ChurchMembershipTools() {
   const [serviceRequests, setServiceRequests] = useState<ServiceRequest[]>([]);
   const [serviceSchemaReady, setServiceSchemaReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [roleRequests, setRoleRequests] = useState<RoleRequest[]>([]);
 
   const loadRequests = useCallback(async () => {
     const response = await fetch("/api/class-leader-requests", { cache: "no-store" });
@@ -52,6 +67,17 @@ export default function ChurchMembershipTools() {
     setServiceSchemaReady(result.schemaReady === true);
   }, []);
 
+  const loadRoleRequests = useCallback(async () => {
+    const response = await fetch("/api/role-requests", { cache: "no-store" });
+    if (response.status === 403) {
+      setRoleRequests([]);
+      return;
+    }
+    const result = await response.json() as { data?: RoleRequest[]; message?: string };
+    if (!response.ok) throw new Error(result.message || "Unable to load role requests.");
+    setRoleRequests(result.data ?? []);
+  }, []);
+
   useEffect(() => {
     void Promise.resolve()
       .then(loadRequests)
@@ -63,11 +89,16 @@ export default function ChurchMembershipTools() {
       .catch((error: unknown) => {
         toast.error(error instanceof Error ? error.message : "Unable to load service requests.");
       });
-  }, [loadRequests, loadServiceRequests]);
+    void Promise.resolve()
+      .then(loadRoleRequests)
+      .catch((error: unknown) => {
+        toast.error(error instanceof Error ? error.message : "Unable to load role requests.");
+      });
+  }, [loadRequests, loadServiceRequests, loadRoleRequests]);
 
   useEffect(() => {
     const section = new URLSearchParams(window.location.search).get("section");
-    if (section === "class-leader-requests") {
+    if (section === "class-leader-requests" || section === "role-requests") {
       window.setTimeout(() => {
         document.getElementById(section)?.scrollIntoView({ behavior: "smooth", block: "start" });
       }, 0);
@@ -122,8 +153,70 @@ export default function ChurchMembershipTools() {
     }
   }
 
+  async function decideRoleRequest(requestId: string, action: "approve" | "reject") {
+    setBusy(true);
+    try {
+      const response = await fetch("/api/role-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ requestId, action }),
+      });
+      const result = await response.json() as { message?: string };
+      if (!response.ok) throw new Error(result.message || "Unable to update the role request.");
+      await loadRoleRequests();
+      if (action === "approve") {
+        void invalidateDataCache({ types: ["servants"], tags: ["servants"] });
+      }
+      toast.success(action === "approve"
+        ? (isArabic ? "تم اعتماد طلب الدور." : "Role request approved.")
+        : (isArabic ? "تم رفض طلب الدور." : "Role request rejected."));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to update the role request.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="my-5 grid gap-4" aria-label={isArabic ? "إدارة العضوية" : "Membership management"}>
+      {roleRequests.length > 0 ? (
+        <article id="role-requests" className="surface min-w-0 rounded-2xl border border-amber-300 p-4 dark:border-amber-800">
+          <h2 className="font-bold">{isArabic ? "طلبات المسؤولين والكهنة" : "Administrator and priest requests"}</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            {isArabic
+              ? "الموافقة تمنح صلاحيات إدارية. وافق فقط على من تعرفه في كنيستك."
+              : "Approving grants administrative access. Only approve people you know in your church."}
+          </p>
+          <ul className="mt-3 divide-y divide-slate-200 dark:divide-slate-800">
+            {roleRequests.map((request) => (
+              <li key={request.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div className="min-w-0">
+                  <p className="font-semibold">{request.applicantName}</p>
+                  <p className="text-sm text-slate-500">
+                    {request.requestedRole === "priest"
+                      ? (isArabic ? "أب كاهن" : "Priest")
+                      : (isArabic ? "مسؤول" : "Administrator")}
+                    {request.serviceKey ? ` · ${SERVICE_LABELS[request.serviceKey][isArabic ? "ar" : "en"]}` : ""}
+                  </p>
+                  {request.applicantEmail ? (
+                    <p className="text-xs text-slate-400" dir="ltr">{request.applicantEmail}</p>
+                  ) : null}
+                </div>
+                <div className="flex gap-2">
+                  <button type="button" className="btn sm" disabled={busy} onClick={() => void decideRoleRequest(request.id, "approve")}>
+                    <Check className="h-4 w-4" aria-hidden="true" />
+                    {isArabic ? "اعتماد" : "Approve"}
+                  </button>
+                  <button type="button" className="btn ghost sm" disabled={busy} onClick={() => void decideRoleRequest(request.id, "reject")}>
+                    <X className="h-4 w-4" aria-hidden="true" />
+                    {isArabic ? "رفض" : "Reject"}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </article>
+      ) : null}
       <article id="class-leader-requests" className="surface min-w-0 rounded-2xl border border-slate-200 p-4 dark:border-slate-800">
         <div className="flex items-center justify-between gap-3">
           <div>

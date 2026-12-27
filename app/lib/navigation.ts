@@ -4,6 +4,7 @@ import { isYouthServiceKey } from "./service-context";
 
 export type NavIconName =
   | "dashboard"
+  | "today"
   | "children"
   | "youth"
   | "attendance"
@@ -72,6 +73,7 @@ export function canSeeNavItem(user: AuthUser | null | undefined, item: NavItem):
  * and News sits at the very bottom of the main navigation. */
 export const NAV_ITEMS: NavItem[] = [
   { href: "/dashboard", key: "nav.dashboard", icon: "dashboard" },
+  { href: "/today", key: "nav.today", icon: "today", permission: "children.read" },
   { href: "/children", key: "nav.children", icon: "children", permission: "children.read" },
   { href: "/attendance", key: "nav.attendance", icon: "attendance", permission: "attendance.read" },
   { href: "/follow-ups", key: "nav.followUps", icon: "followUps", permission: "followups.read" },
