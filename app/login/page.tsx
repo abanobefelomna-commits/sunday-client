@@ -24,6 +24,7 @@ import {
   AuthToast,
   AuthTopRow,
 } from "../components/auth/SundaySchoolAuth";
+import { AuthSwitchLink, useArrivedBySwitch } from "../components/auth/auth-switch";
 
 function nextDestination(value: string | null): string {
   const safe = safeNextPath(value, null);
@@ -34,8 +35,9 @@ function nextDestination(value: string | null): string {
 }
 
 function LoginExperience() {
-  const [showIntro, setShowIntro] = useState(true);
-  const [introIn, setIntroIn] = useState(true);
+  const arrivedBySwitch = useArrivedBySwitch();
+  const [showIntro, setShowIntro] = useState(!arrivedBySwitch);
+  const [introIn, setIntroIn] = useState(!arrivedBySwitch);
   const [skipIntro, setSkipIntro] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -67,9 +69,6 @@ function LoginExperience() {
   // Intro overlay: mirrors the mockup's 4.2s dismissal while the card and art
   // animate in behind it. The overlay can also be skipped with a click/tap.
   useEffect(() => {
-    // Remembered now and applied from the next page load, so this first run
-    // still plays in full.
-    document.cookie = "ss_intro_seen=1; Max-Age=31536000; Path=/; SameSite=Lax";
     introTimerRef.current = window.setTimeout(() => {
       setShowIntro(false);
       setIntroIn(false);
@@ -204,7 +203,7 @@ function LoginExperience() {
   return (
     <main
       ref={rootRef}
-      className={`ssa-root ssa-hasIntro${skipIntro ? " ssa-skip" : ""}`}
+      className={`ssa-root ${arrivedBySwitch ? "ssa-flipped" : "ssa-hasIntro"}${skipIntro ? " ssa-skip" : ""}`}
     >
       {showIntro ? <AuthIntro onDismiss={dismissIntro} /> : null}
 
@@ -334,9 +333,13 @@ function LoginExperience() {
 
               <div className="ssa-foot">
                 <span>{copy.noAccount}</span>
-                <Link href={withChurchParam("/register", church.slug)} className="ssa-link">
+                <AuthSwitchLink
+                  to="signup"
+                  href={withChurchParam("/register", church.slug)}
+                  className="ssa-link"
+                >
                   {copy.registerNow}
-                </Link>
+                </AuthSwitchLink>
                 <small lang={isAr ? "ar" : "en"} dir={isAr ? "rtl" : "ltr"}>
                   {copy.footerChurch}
                 </small>

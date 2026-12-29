@@ -6,6 +6,7 @@ import { MessageCircle } from "lucide-react";
 import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
 import { PageHeader } from "../components/ui";
+import { authFetch } from "../lib/api";
 import { useI18n } from "../lib/app-i18n";
 import { buildWhatsAppUrl } from "../lib/christmas-activities";
 
@@ -33,7 +34,7 @@ export default function TodayPage() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/today", { cache: "no-store", signal: controller.signal })
+    authFetch("/api/today", { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         const body = (await response.json()) as TodayData & { message?: string };
         if (!response.ok) throw new Error(body.message || "failed");

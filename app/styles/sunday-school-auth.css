@@ -472,16 +472,46 @@
   animation-delay: 0s !important;
 }
 
-/* The intro plays once per device (cookie read by the root layout). */
-:root[data-intro-seen] .ssa-intro {
+/* Switching between sign-in and registration (components/auth/auth-switch). */
+.ssa-root.ssa-flipped .ssa-card {
+  animation: none;
+}
+
+.ssa-root.ssa-flipped .ssa-arch path,
+.ssa-root.ssa-flipped .ssa-art svg * {
+  animation-delay: 0s !important;
+}
+
+.ssa-root.ssa-flipLayer {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: block;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  background: none;
+}
+
+.ssa-flipLayer .ssa-hero {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  transition: none;
+}
+
+.ssa-flipLayer .ssa-hero,
+.ssa-flipLayer .ssa-hero * {
+  animation: none !important;
+  stroke-dashoffset: 0;
+}
+
+.ssa-flipLayer .ssa-hero[data-variant="signup"] .ssa-church-art {
   display: none;
 }
 
-:root[data-intro-seen] .ssa-root .ssa-card,
-:root[data-intro-seen] .ssa-root .ssa-arch path,
-:root[data-intro-seen] .ssa-root .ssa-form > *,
-:root[data-intro-seen] .ssa-root .ssa-art svg * {
-  animation-delay: 0s !important;
+.ssa-flipLayer .ssa-hero[data-variant="signup"] .ssa-rose {
+  display: block;
 }
 
 .ssa-top,

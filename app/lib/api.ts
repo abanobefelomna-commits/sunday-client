@@ -667,6 +667,20 @@ export async function refreshAccessToken(): Promise<boolean> {
   return refreshPromise;
 }
 
+/**
+ * `fetch` for signed-in screens that need the raw Response. The access token
+ * lives 15 minutes, so a 401 renews it once and repeats the request, the same
+ * way `request()` does.
+ */
+export async function authFetch(input: string, init: RequestInit = {}): Promise<Response> {
+  const send = () => fetch(input, { credentials: 'same-origin', ...init });
+  const response = await send();
+  if (response.status !== 401) return response;
+  if (await refreshAccessToken()) return send();
+  handleExpiredSession();
+  return response;
+}
+
 /** Auth endpoints that must never trigger token refresh or expired-session logout on 401. */
 const AUTH_NO_REFRESH_ENDPOINTS = new Set([
   '/api/auth/login',

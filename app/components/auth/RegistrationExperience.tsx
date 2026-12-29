@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { registerUser, ApiError } from "../../lib/api";
 import {
@@ -35,6 +34,7 @@ import {
   useChurchContext,
 } from "./ChurchContextBar";
 import { AuthHero, AuthTopRow } from "./SundaySchoolAuth";
+import { AuthSwitchLink, useArrivedBySwitch } from "./auth-switch";
 import { withChurchParam } from "../../lib/church-context";
 import { brandFor } from "../../lib/branding";
 import christmasStyles from "./christmas-login-styles";
@@ -168,6 +168,7 @@ export function RegistrationExperience({
   const [error, setError] = useState<string | null>(null);
   const { t, locale, setLocale, direction } = useI18n();
   const church = useChurchContext();
+  const arrivedBySwitch = useArrivedBySwitch();
 
   const hasTypedCode = Boolean(churchCode.trim());
   const hasChurch = Boolean(
@@ -917,7 +918,8 @@ export function RegistrationExperience({
                   ? "لديك حساب بالفعل في خدمة أخرى؟"
                   : "Already have an account in another service?"}{" "}
               </span>
-              <Link
+              <AuthSwitchLink
+                to="login"
                 href={withChurchParam(
                   `/login?next=${encodeURIComponent(
                     selectedServiceKey
@@ -934,7 +936,7 @@ export function RegistrationExperience({
                 }
               >
                 {isAr ? "سجّل الدخول وانضم من هنا" : "Sign in and join from here"}
-              </Link>
+              </AuthSwitchLink>
             </div>
           </section>
         )}
@@ -1406,7 +1408,7 @@ export function RegistrationExperience({
   // login/signup experience, while every multi-step control below keeps the
   // existing `.auth-*` markup restyled inside the new pane.
   return (
-    <main className="ssa-root">
+    <main className={`ssa-root${arrivedBySwitch ? " ssa-flipped" : ""}`}>
       <div className="ssa-card ssa-signup">
         <AuthHero
           variant="signup"
@@ -1428,12 +1430,13 @@ export function RegistrationExperience({
 
             <footer className="ssa-foot">
               <span>{t("register.haveAccount")}</span>
-              <Link
+              <AuthSwitchLink
+                to="login"
                 href={withChurchParam("/login", activeChurchSlug)}
                 className="ssa-link"
               >
                 {t("register.loginNow")}
-              </Link>
+              </AuthSwitchLink>
             </footer>
           </div>
         </section>

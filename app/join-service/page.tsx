@@ -7,7 +7,7 @@ import AppHeader from "../components/AppHeader";
 import BottomNav from "../components/BottomNav";
 import { MotionInView } from "../components/motion";
 import { Badge, Notice, PageHeader, SkeletonRows } from "../components/ui";
-import { getCurrentUser } from "../lib/api";
+import { authFetch, getCurrentUser } from "../lib/api";
 import { useI18n } from "../lib/app-i18n";
 
 type JoinRole = "servant" | "class_leader" | "admin";
@@ -111,7 +111,7 @@ export default function JoinServicePage() {
 
   const load = useCallback(async () => {
     try {
-      const response = await fetch("/api/service-memberships/join", {
+      const response = await authFetch("/api/service-memberships/join", {
         cache: "no-store",
         credentials: "same-origin",
       });
@@ -201,7 +201,7 @@ export default function JoinServicePage() {
     submittingRef.current = true;
     setSubmitting(true);
     try {
-      const response = await fetch("/api/service-memberships/join", {
+      const response = await authFetch("/api/service-memberships/join", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },

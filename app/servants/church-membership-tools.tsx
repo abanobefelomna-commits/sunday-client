@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, X } from "lucide-react";
 import { toast } from "sonner";
+import { authFetch } from "../lib/api";
 import { useI18n } from "../lib/app-i18n";
 import { invalidateDataCache } from "../lib/data-cache";
 
@@ -49,14 +50,14 @@ export default function ChurchMembershipTools() {
   const [roleRequests, setRoleRequests] = useState<RoleRequest[]>([]);
 
   const loadRequests = useCallback(async () => {
-    const response = await fetch("/api/class-leader-requests", { cache: "no-store" });
+    const response = await authFetch("/api/class-leader-requests", { cache: "no-store" });
     const result = await response.json() as { data?: ClassRequest[]; message?: string };
     if (!response.ok) throw new Error(result.message || "Unable to load requests.");
     setRequests(result.data ?? []);
   }, []);
 
   const loadServiceRequests = useCallback(async () => {
-    const response = await fetch("/api/service-memberships", { cache: "no-store" });
+    const response = await authFetch("/api/service-memberships", { cache: "no-store" });
     const result = await response.json() as {
       data?: ServiceRequest[];
       schemaReady?: boolean;
@@ -68,7 +69,7 @@ export default function ChurchMembershipTools() {
   }, []);
 
   const loadRoleRequests = useCallback(async () => {
-    const response = await fetch("/api/role-requests", { cache: "no-store" });
+    const response = await authFetch("/api/role-requests", { cache: "no-store" });
     if (response.status === 403) {
       setRoleRequests([]);
       return;
@@ -108,7 +109,7 @@ export default function ChurchMembershipTools() {
   async function decideRequest(requestId: string, action: "approve" | "reject") {
     setBusy(true);
     try {
-      const response = await fetch("/api/class-leader-requests", {
+      const response = await authFetch("/api/class-leader-requests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requestId, action }),
@@ -132,7 +133,7 @@ export default function ChurchMembershipTools() {
   async function decideServiceRequest(requestId: string, action: "approve" | "reject") {
     setBusy(true);
     try {
-      const response = await fetch("/api/service-memberships", {
+      const response = await authFetch("/api/service-memberships", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ membershipId: requestId, action }),
@@ -156,7 +157,7 @@ export default function ChurchMembershipTools() {
   async function decideRoleRequest(requestId: string, action: "approve" | "reject") {
     setBusy(true);
     try {
-      const response = await fetch("/api/role-requests", {
+      const response = await authFetch("/api/role-requests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ requestId, action }),
