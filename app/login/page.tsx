@@ -69,6 +69,7 @@ function LoginExperience() {
   // Intro overlay: mirrors the mockup's 4.2s dismissal while the card and art
   // animate in behind it. The overlay can also be skipped with a click/tap.
   useEffect(() => {
+    if (arrivedBySwitch) return;
     introTimerRef.current = window.setTimeout(() => {
       setShowIntro(false);
       setIntroIn(false);
@@ -80,7 +81,7 @@ function LoginExperience() {
         introTimerRef.current = null;
       }
     };
-  }, []);
+  }, [arrivedBySwitch]);
 
   useEffect(() => {
     return () => {
@@ -205,7 +206,7 @@ function LoginExperience() {
       ref={rootRef}
       className={`ssa-root ${arrivedBySwitch ? "ssa-flipped" : "ssa-hasIntro"}${skipIntro ? " ssa-skip" : ""}`}
     >
-      {showIntro ? <AuthIntro onDismiss={dismissIntro} /> : null}
+      {showIntro && !arrivedBySwitch ? <AuthIntro onDismiss={dismissIntro} /> : null}
 
       <div className="ssa-card">
         <AuthHero
@@ -220,7 +221,7 @@ function LoginExperience() {
             <form
               onSubmit={handleSubmit}
               noValidate
-              className={`ssa-form ssa-on${introIn ? " ssa-intro-in" : ""}`}
+              className={`ssa-form ssa-on${introIn && !arrivedBySwitch ? " ssa-intro-in" : ""}`}
             >
               <AuthTopRow
                 isAr={isAr}

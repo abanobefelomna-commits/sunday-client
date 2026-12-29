@@ -491,13 +491,38 @@
   padding: 0;
   overflow: hidden;
   background: none;
+  pointer-events: none;
+}
+
+.ssa-flipFrame {
+  position: fixed;
+  background: #fff;
+  border-radius: 28px;
+  box-shadow: 0 30px 80px -30px #312e8155;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ssa-flipLayer .ssa-pane {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  transition: none;
+}
+
+.ssa-flipLayer .ssa-pane .ssa-form {
+  transition: none !important;
 }
 
 .ssa-flipLayer .ssa-hero {
-  position: fixed;
+  position: absolute;
+  top: 0;
   right: auto;
-  bottom: auto;
+  bottom: 0;
+  z-index: 2;
   transition: none;
+  will-change: left, width;
 }
 
 .ssa-flipLayer .ssa-hero,
