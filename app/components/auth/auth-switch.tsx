@@ -18,9 +18,10 @@ import {
  */
 type AuthPage = "login" | "signup";
 
-const COVER_MS = 650;
-const REVEAL_MS = 750;
-const EASING = "cubic-bezier(.77,0,.18,1)";
+const COVER_MS = 380;
+const REVEAL_MS = 420;
+// Starts moving at once: a slow start reads as a delay after the click.
+const EASING = "cubic-bezier(.4,0,.2,1)";
 const WAIT_LIMIT_MS = 8000;
 
 let switching = false;
@@ -70,7 +71,7 @@ function enterForm(hero: HTMLElement) {
         { opacity: 0, transform: "translateY(16px)", filter: "blur(6px)" },
         { opacity: 1, transform: "none", filter: "none" },
       ],
-      { duration: 600, delay: 150 + index * 70, easing: "ease-out", fill: "backwards" },
+      { duration: 320, delay: index * 35, easing: "ease-out", fill: "backwards" },
     );
   });
 }
@@ -142,6 +143,8 @@ export function AuthSwitchLink({ to, href, onClick, ...props }: AuthSwitchLinkPr
     <Link
       {...props}
       href={href}
+      // The other screen is fetched ahead, so the panel does not wait on it.
+      prefetch={true}
       onClick={(event: MouseEvent<HTMLAnchorElement>) => {
         onClick?.(event);
         // New-tab clicks keep the browser's own behaviour.
