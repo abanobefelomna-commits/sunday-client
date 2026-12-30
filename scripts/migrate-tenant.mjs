@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * Verify an existing church database and, only when explicitly requested,
- * apply the pending tenant migrations 018 through 027 in order after
+ * apply the pending tenant migrations 018 through 029 in order after
  * confirming the target identity, migration history, and backup.
  * New tenant databases are provisioned through the generated schema bundle.
  *
  * Read-only:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug>
- * Apply all pending 018-028:
+ * Apply all pending 018-029:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug> \
  *     --apply --backup-reference <snapshot-id> --confirm-tenant-migration
  * Apply one migration:
@@ -20,6 +20,11 @@ import { resolve } from 'node:path';
 import { neon } from '@neondatabase/serverless';
 import { isSamePostgresDatabase } from './lib/postgres-url.mjs';
 import { splitStatements } from './lib/sql-split.mjs';
+import {
+  discoverTenantMigrationFiles,
+  normalizeRequestedMigrations,
+  validateRequestedMigrations,
+} from './lib/tenant-migration-targets.mjs';
 
 function fail(message) {
   console.error(message);
@@ -58,12 +63,10 @@ const TARGETS = [
   '026_services_always_active',
   '027_news_engagement',
   '028_role_decision_notifications',
+  '029_r2_media_storage',
 ];
 
-const requested = optionAll('--migration')
-  .flatMap((value) => String(value || '').split(','))
-  .map((value) => value.trim().replace(/\.sql$/i, ''))
-  .filter(Boolean);
+const requested = normalizeRequestedMigrations(optionAll('--migration'));
 
 if (!url) fail('Provide an explicit --url or TENANT_DATABASE_URL. No local .env fallback is permitted.');
 if (!expectedChurchId || !/^[0-9a-f-]{36}$/i.test(expectedChurchId)) {
@@ -72,10 +75,10 @@ if (!expectedChurchId || !/^[0-9a-f-]{36}$/i.test(expectedChurchId)) {
 if (!expectedSlug || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(expectedSlug)) {
   fail('--slug must match the church slug from the platform registry.');
 }
-for (const name of requested) {
-  if (!TARGETS.includes(name)) {
-    fail(`Unsupported existing-tenant migration: ${name}. Supported: ${TARGETS.join(', ')}.`);
-  }
+try {
+  validateRequestedMigrations(requested, TARGETS);
+} catch (error) {
+  fail(error instanceof Error ? error.message : 'Unsupported existing-tenant migration.');
 }
 if (apply && (!confirm || !backupReference)) {
   fail('Apply requires --confirm-tenant-migration and a verified --backup-reference.');
@@ -102,6 +105,19 @@ if (platformUrl && isSamePostgresDatabase(url, platformUrl)) {
 const sql = neon(url);
 const dir = resolve(process.cwd(), 'db/tenant');
 const files = readdirSync(dir).filter((name) => name.endsWith('.sql')).sort();
+const discovery = discoverTenantMigrationFiles(TARGETS, files);
+if (!discovery.ok) {
+  const reasons = [
+    discovery.missingTargets.length > 0
+      ? `missing SQL files: ${discovery.missingTargets.join(', ')}`
+      : null,
+    discovery.untrackedMigrations.length > 0
+      ? `untracked migrations: ${discovery.untrackedMigrations.join(', ')}`
+      : null,
+    !discovery.orderedTargets ? 'targets are not in ascending version order' : null,
+  ].filter(Boolean);
+  fail(`Tenant migration targets are out of sync with db/tenant (${reasons.join('; ')}).`);
+}
 const nameWithoutExtension = (name) => name.replace(/\.sql$/i, '');
 const priorFiles = files.filter((name) => {
   const version = Number(name.slice(0, 3));
@@ -339,6 +355,84 @@ async function inspectTarget(name) {
         : 'services are not all active, a class has no service, or an account has no membership',
     };
   }
+  if (name === '029_r2_media_storage') {
+    const [objects] = await sql.query(
+      `SELECT
+         to_regclass('public.media_objects') IS NOT NULL AS "tablePresent",
+         (SELECT COUNT(*)::int
+          FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name = 'media_objects'
+            AND column_name IN (
+              'id', 'churchId', 'provider', 'objectKey', 'category', 'entityType',
+              'entityId', 'originalFileName', 'mimeType', 'sizeBytes', 'width',
+              'height', 'sha256', 'uploadedById', 'deletedAt', 'createdAt', 'updatedAt'
+            )) AS "mediaColumns",
+         (SELECT COUNT(*)::int
+          FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name = 'class_library_files'
+            AND column_name IN ('storageProvider', 'storageKey', 'sha256')) AS "libraryColumns",
+         (SELECT is_nullable
+          FROM information_schema.columns
+          WHERE table_schema = 'public'
+            AND table_name = 'class_library_files'
+            AND column_name = 'content'
+          LIMIT 1) AS "contentNullable"`,
+    );
+    const constraints = await sql.query(
+      `SELECT conname, contype
+       FROM pg_constraint
+       WHERE conrelid = to_regclass('public.media_objects')`,
+    );
+    const constraintMap = new Map(
+      constraints.map((row) => [String(row.conname), String(row.contype)]),
+    );
+    const requiredConstraints = [
+      ['media_objects_provider_check', 'c'],
+      ['media_objects_category_check', 'c'],
+      ['media_objects_object_key_unique', 'u'],
+    ];
+    const missingConstraints = requiredConstraints
+      .filter(([name, type]) => constraintMap.get(name) !== type)
+      .map(([name]) => name);
+
+    const indexes = await sql.query(
+      `SELECT indexname FROM pg_indexes
+       WHERE schemaname = 'public'
+         AND indexname = ANY($1::text[])`,
+      [['IDX_media_objects_church_category', 'IDX_media_objects_entity']],
+    );
+    const libraryKeyIndex = await sql.query(
+      `SELECT c.relname AS "indexname", i.indisunique AS "isUnique"
+       FROM pg_index i
+       JOIN pg_class c ON c.oid = i.indexrelid
+       JOIN pg_class t ON t.oid = i.indrelid
+       JOIN pg_namespace n ON n.oid = t.relnamespace
+       WHERE n.nspname = 'public'
+         AND t.relname = 'class_library_files'
+         AND c.relname = 'IDX_class_library_files_storage_key'
+       LIMIT 1`,
+    );
+    const hasLibraryKeyIndex =
+      libraryKeyIndex[0]?.indexname === 'IDX_class_library_files_storage_key' &&
+      libraryKeyIndex[0]?.isUnique === true;
+
+    const ok =
+      objects?.tablePresent === true &&
+      objects?.mediaColumns === 17 &&
+      objects?.libraryColumns === 3 &&
+      objects?.contentNullable === 'YES' &&
+      missingConstraints.length === 0 &&
+      indexes.length === 2 &&
+      hasLibraryKeyIndex;
+    return {
+      ok,
+      detail: ok
+        ? 'media_objects metadata table, class_library_files R2 columns/nullable content, constraints and indexes are present'
+        : 'R2 media storage schema is incomplete',
+    };
+  }
   if (name === '027_news_engagement') {
     const [objects] = await sql.query(
       `SELECT
@@ -395,7 +489,7 @@ try {
   const missingTables = ['tenant_identity', 'tenant_migrations', 'users', 'servants', 'classes']
     .filter((name) => !tables.has(name));
   if (missingTables.length > 0) {
-    fail(`Tenant schema is not ready for migrations 018-028; missing required tables: ${missingTables.join(', ')}.`);
+    fail(`Tenant schema is not ready for migrations 018-029; missing required tables: ${missingTables.join(', ')}.`);
   }
 
   const identities = await sql.query(
@@ -451,7 +545,7 @@ try {
         fail(`${name} is recorded but its schema is incomplete; refusing to continue.`);
       }
     }
-    console.log('All target migrations 018-028 are already recorded and verified; no changes made.');
+    console.log('All target migrations 018-029 are already recorded and verified; no changes made.');
     process.exit(0);
   }
 

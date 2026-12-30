@@ -1,11 +1,20 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne } from '@/src/server/db';
 import { authorizeClass, canViewClassSummary, getAccessContext, getAuthUser, jsonResponse, notFound, badRequest, forbidden, serverError, unauthorized } from '@/src/server/middleware';
-import { mediaVersion, processUploadedImage, serveBinaryImage, UploadValidationError } from '@/src/server/upload';
+import { mediaVersion, UploadValidationError } from '@/src/server/upload';
 import { requireTenantContext } from '@/src/server/tenant/context';
 import { recordAudit, requestIp } from '@/src/server/audit';
 import { isUuid } from '@/src/server/validation';
 import { hasServicesSchema } from '@/src/server/services';
+import { getRequestIp, rateLimitedResponse } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
+import {
+  deleteReplacedMediaRef,
+  isMediaStorageError,
+  isR2Ref,
+  serveTenantMediaImage,
+  storeImageForTenant,
+} from '@/src/server/media';
 
 async function GETHandler(
   req: Request,
@@ -33,10 +42,13 @@ async function GETHandler(
     if (!canViewClassSummary(access, cls.serviceId)) return forbidden();
     if (!cls.image) return notFound('الصورة غير موجودة');
 
-    const response = serveBinaryImage(req, cls.image, mediaVersion(cls.updatedAt));
+    const response = await serveTenantMediaImage(req, cls.image, tenantId, mediaVersion(cls.updatedAt));
     if (!response) return notFound('الصورة غير موجودة');
     return response;
   } catch (error: unknown) {
+    if (isMediaStorageError(error)) {
+      return jsonResponse({ code: error.code, message: error.message }, error.status);
+    }
     console.error('Get class image error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل تحميل صورة الفصل');
   }
@@ -50,7 +62,12 @@ async function PATCHHandler(
     const user = await getAuthUser(req);
     if (!user) return unauthorized();
     const { id } = await params;
+    if (!isUuid(id)) return badRequest('معرّف الفصل غير صالح');
     if (!(await authorizeClass(user, id))) return forbidden('You can only update the cover image of your assigned class');
+
+    const limit = await rateLimitDurable(`class-image:${user.sub}:${id}:${getRequestIp(req)}`, 20, 60 * 60);
+    if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
+
     const tenantId = requireTenantContext().churchId;
     const cls = await queryOne<{ id: string; image: string | null }>(
       `SELECT "id", "image" FROM "classes"
@@ -61,18 +78,33 @@ async function PATCHHandler(
       return notFound('الفصل غير موجود');
     }
 
-    const formData = await req.formData();
-    const file = formData.get('image') as File | null;
-    if (!file) {
+    const formData = await req.formData().catch(() => null);
+    if (!formData) return badRequest('بيانات الصورة غير صالحة');
+    const file = formData.get('image');
+    if (!(file instanceof File)) {
       return badRequest('ملف الصورة مطلوب');
     }
 
-    const { url } = await processUploadedImage(file, 'classes');
+    const stored = await storeImageForTenant({
+      file,
+      churchId: tenantId,
+      category: 'classes',
+      entityType: 'class',
+      entityId: id,
+      uploadedById: user.sub,
+    });
 
     await query(
       `UPDATE "classes" SET "image" = $1, "updatedAt" = now() WHERE "id" = $2 AND "churchId" = $3`,
-      [url, id, tenantId],
+      [stored.value, id, tenantId],
     );
+
+    await deleteReplacedMediaRef({
+      churchId: tenantId,
+      previousRef: cls.image,
+      nextRef: stored.value,
+    });
+
     const version = mediaVersion(Date.now());
     const versionedUrl = `/api/classes/${id}/image?v=${version}`;
     await recordAudit({
@@ -81,7 +113,7 @@ async function PATCHHandler(
       entityType: 'class',
       entityId: id,
       before: { hasImage: Boolean(cls.image) },
-      after: { hasImage: true, imageVersion: version },
+      after: { hasImage: true, imageVersion: version, storageProvider: stored.storageProvider },
       ip: requestIp(req),
     });
 
@@ -94,6 +126,9 @@ async function PATCHHandler(
   } catch (error: unknown) {
     if (error instanceof UploadValidationError) {
       return badRequest(error.message);
+    }
+    if (isMediaStorageError(error)) {
+      return jsonResponse({ code: error.code, message: error.message }, error.status);
     }
     console.error('Upload class image error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل رفع صورة الفصل');
@@ -108,6 +143,7 @@ async function DELETEHandler(
     const user = await getAuthUser(req);
     if (!user) return unauthorized();
     const { id } = await params;
+    if (!isUuid(id)) return badRequest('معرّف الفصل غير صالح');
     if (!(await authorizeClass(user, id))) return forbidden('You can only update the cover image of your assigned class');
     const tenantId = requireTenantContext().churchId;
     const cls = await queryOne<{ id: string; image: string | null }>(
@@ -123,13 +159,23 @@ async function DELETEHandler(
       `UPDATE "classes" SET "image" = NULL, "updatedAt" = now() WHERE "id" = $1 AND "churchId" = $2`,
       [id, tenantId],
     );
+
+    await deleteReplacedMediaRef({
+      churchId: tenantId,
+      previousRef: cls.image,
+      nextRef: null,
+    });
+
     await recordAudit({
       actorId: user.sub,
       action: 'class.image.delete',
       entityType: 'class',
       entityId: id,
-      before: { image: cls.image },
-      after: { image: null },
+      before: {
+        hasImage: Boolean(cls.image),
+        storageProvider: isR2Ref(cls.image) ? 'r2' : cls.image ? 'neon' : null,
+      },
+      after: { hasImage: false },
       ip: requestIp(req),
     });
 

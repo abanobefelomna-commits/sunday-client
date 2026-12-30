@@ -17,6 +17,7 @@ import {
 import { isUuid, ValidationError } from '@/src/server/validation';
 import { LIBRARY_CATEGORIES, createClassLibraryFile, listClassLibrary } from '@/src/server/class-library';
 import { processUploadedDocument, UploadValidationError } from '@/src/server/upload';
+import { isMediaStorageError } from '@/src/server/media';
 import { getRequestIp, rateLimitedResponse } from '@/src/server/security';
 import { rateLimitDurable } from '@/src/server/rate-limit';
 
@@ -113,6 +114,9 @@ async function POSTHandler(req: Request, { params }: { params: Promise<{ id: str
   } catch (error: unknown) {
     if (error instanceof UploadValidationError || error instanceof ValidationError) {
       return badRequest(error.message);
+    }
+    if (isMediaStorageError(error)) {
+      return jsonResponse({ code: error.code, message: error.message }, error.status);
     }
     console.error('Upload class library file error:', error instanceof Error ? error.name : 'UnknownError');
     return serverError('فشل رفع الملف');

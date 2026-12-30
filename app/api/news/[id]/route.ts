@@ -1,7 +1,16 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne } from '@/src/server/db';
 import { getAuthUser, getAccessContext, jsonResponse, notFound, forbidden, unauthorized, serverError, badRequest } from '@/src/server/middleware';
-import { mediaDescriptorFromMeta, processUploadedImage, UploadValidationError } from '@/src/server/upload';
+import { mediaDescriptorFromMeta, toMediaDescriptor, UploadValidationError } from '@/src/server/upload';
+import { requireTenantContext } from '@/src/server/tenant/context';
+import { getRequestIp, rateLimitedResponse } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
+import {
+  deleteReplacedMediaRef,
+  isMediaStorageError,
+  storeImageForTenant,
+  type StoredImageResult,
+} from '@/src/server/media';
 import {
   NewsMediaError,
   NEWS_MAX_IMAGE_BYTES,
@@ -9,24 +18,7 @@ import {
   validateVideoUrl,
 } from '@/src/server/news-media';
 import { supportsNewsEngagement } from '@/src/server/news-engagement';
-
-let newsVideoColumns: boolean | null = null;
-async function supportsNewsVideo(): Promise<boolean> {
-  if (newsVideoColumns !== null) return newsVideoColumns;
-  try {
-    const row = await queryOne<{ present: boolean }>(
-      `SELECT EXISTS (
-         SELECT 1 FROM information_schema.columns
-         WHERE table_schema = current_schema()
-           AND table_name = 'news' AND column_name = 'videoUrl'
-       ) AS present`,
-    );
-    newsVideoColumns = Boolean(row?.present);
-  } catch {
-    newsVideoColumns = false;
-  }
-  return newsVideoColumns;
-}
+import { supportsNewsVideo } from '@/src/server/news-schema';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -72,7 +64,7 @@ async function GETHandler(
       `SELECT
          n."id", n."title", n."content",
          (n."image" IS NOT NULL AND n."image" <> '') AS "hasImage",
-         CASE WHEN n."image" IS NOT NULL AND n."image" <> '' AND n."image" NOT LIKE 'data:%'
+         CASE WHEN n."image" IS NOT NULL AND n."image" <> '' AND n."image" NOT LIKE 'data:%' AND n."image" NOT LIKE 'r2:%'
            THEN n."image" ELSE NULL END AS "imageUrl",
          FLOOR(EXTRACT(EPOCH FROM n."updatedAt"))::bigint::text AS "imageVersion",
          n."isPinned", n."authorName", n."authorRole", n."authorId",
@@ -81,7 +73,7 @@ async function GETHandler(
          u."name" AS "authorUserName",
          u."role" AS "authorUserRole",
          (u."avatar" IS NOT NULL AND u."avatar" <> '') AS "authorHasAvatar",
-         CASE WHEN u."avatar" IS NOT NULL AND u."avatar" <> '' AND u."avatar" NOT LIKE 'data:%'
+         CASE WHEN u."avatar" IS NOT NULL AND u."avatar" <> '' AND u."avatar" NOT LIKE 'data:%' AND u."avatar" NOT LIKE 'r2:%'
            THEN u."avatar" ELSE NULL END AS "authorAvatarUrl",
          FLOOR(EXTRACT(EPOCH FROM u."updatedAt"))::bigint::text AS "authorAvatarVersion",
          ${
@@ -170,8 +162,9 @@ async function PATCHHandler(
       authorId: string | null;
       title: string | null;
       content: string;
+      image: string | null;
     }>(
-      `SELECT "id", "authorId", "title", "content" FROM "news" WHERE "id" = $1 LIMIT 1`,
+      `SELECT "id", "authorId", "title", "content", "image" FROM "news" WHERE "id" = $1 LIMIT 1`,
       [id],
     );
     if (!existing) {
@@ -196,6 +189,8 @@ async function PATCHHandler(
     let imageUrl: string | null = null;
     let hasVideo = false;
     let rawVideoUrl = '';
+    let pendingImageFile: File | null = null;
+    let removeImage = false;
 
     if (contentType.includes('multipart/form-data')) {
       const formData = await req.formData();
@@ -211,20 +206,12 @@ async function PATCHHandler(
       pinnedValue = rawPinned === 'true';
 
       const imageValue = formData.get('image');
-      const removeImage = formData.get('removeImage') === 'true';
+      removeImage = formData.get('removeImage') === 'true';
       if (imageValue !== null && !(imageValue instanceof File)) {
         return badRequest('ملف الصورة غير صالح');
       }
       if (imageValue instanceof File && imageValue.size > 0) {
-        if (imageValue.size > NEWS_MAX_IMAGE_BYTES) {
-          throw new UploadValidationError('حجم الصورة يجب ألا يتجاوز 3 ميجابايت');
-        }
-        const upload = await processUploadedImage(imageValue, 'news');
-        imageUrl = upload.url;
-        hasImage = true;
-      } else if (removeImage) {
-        hasImage = true;
-        imageUrl = null;
+        pendingImageFile = imageValue;
       }
 
       hasVideo = formData.has('videoUrl') || formData.get('removeVideo') === 'true';
@@ -290,6 +277,32 @@ async function PATCHHandler(
       );
     }
 
+    // Upload only after every text/video/support validation has passed so a
+    // rejected update never leaves an orphaned R2 object behind.
+    let storedImage: StoredImageResult | null = null;
+    if (pendingImageFile) {
+      const limit = await rateLimitDurable(`news-image:${auth.sub}:${getRequestIp(req)}`, 30, 60 * 60);
+      if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
+      if (pendingImageFile.size > NEWS_MAX_IMAGE_BYTES) {
+        throw new UploadValidationError('حجم الصورة يجب ألا يتجاوز 3 ميجابايت');
+      }
+      const { churchId } = requireTenantContext();
+      storedImage = await storeImageForTenant({
+        file: pendingImageFile,
+        churchId,
+        category: 'news',
+        entityType: 'news',
+        entityId: id,
+        uploadedById: auth.sub,
+        maxBytes: NEWS_MAX_IMAGE_BYTES,
+      });
+      imageUrl = storedImage.value;
+      hasImage = true;
+    } else if (removeImage) {
+      hasImage = true;
+      imageUrl = null;
+    }
+
     const values = [
       hasTitle,
       text.title,
@@ -301,44 +314,96 @@ async function PATCHHandler(
       imageUrl,
       id,
     ];
-    const updated = hasVideo
-      ? await queryOne(
-          `UPDATE "news"
-           SET "title" = CASE WHEN $1 THEN $2 ELSE "title" END,
-               "content" = CASE WHEN $3 THEN $4 ELSE "content" END,
-               "isPinned" = CASE WHEN $5 THEN $6 ELSE "isPinned" END,
-               "image" = CASE WHEN $7 THEN $8 ELSE "image" END,
-               "videoUrl" = $10,
-               "videoProvider" = $11,
-               "videoId" = $12,
-               "videoThumbnail" = $13,
-               "updatedAt" = now()
-           WHERE "id" = $9
-           RETURNING *`,
-          [
-            ...values.slice(0, 8),
-            id,
-            video?.url ?? null,
-            video?.provider ?? null,
-            video?.videoId ?? null,
-            video?.thumbnailUrl ?? null,
-          ],
-        )
-      : await queryOne(
-          `UPDATE "news"
-           SET "title" = CASE WHEN $1 THEN $2 ELSE "title" END,
-               "content" = CASE WHEN $3 THEN $4 ELSE "content" END,
-               "isPinned" = CASE WHEN $5 THEN $6 ELSE "isPinned" END,
-               "image" = CASE WHEN $7 THEN $8 ELSE "image" END,
-               "updatedAt" = now()
-           WHERE "id" = $9
-           RETURNING *`,
-          values,
-        );
+    let updated: unknown;
+    try {
+      updated = hasVideo
+        ? await queryOne(
+            `UPDATE "news"
+             SET "title" = CASE WHEN $1 THEN $2 ELSE "title" END,
+                 "content" = CASE WHEN $3 THEN $4 ELSE "content" END,
+                 "isPinned" = CASE WHEN $5 THEN $6 ELSE "isPinned" END,
+                 "image" = CASE WHEN $7 THEN $8 ELSE "image" END,
+                 "videoUrl" = $10,
+                 "videoProvider" = $11,
+                 "videoId" = $12,
+                 "videoThumbnail" = $13,
+                 "updatedAt" = now()
+             WHERE "id" = $9
+             RETURNING *`,
+            [
+              ...values.slice(0, 8),
+              id,
+              video?.url ?? null,
+              video?.provider ?? null,
+              video?.videoId ?? null,
+              video?.thumbnailUrl ?? null,
+            ],
+          )
+        : await queryOne(
+            `UPDATE "news"
+             SET "title" = CASE WHEN $1 THEN $2 ELSE "title" END,
+                 "content" = CASE WHEN $3 THEN $4 ELSE "content" END,
+                 "isPinned" = CASE WHEN $5 THEN $6 ELSE "isPinned" END,
+                 "image" = CASE WHEN $7 THEN $8 ELSE "image" END,
+                 "updatedAt" = now()
+             WHERE "id" = $9
+             RETURNING *`,
+            values,
+          );
+    } catch (dbError) {
+      if (storedImage) {
+        // Remove only the object created for this failed update. Existing media
+        // owned by the post is never touched on failure.
+        await deleteReplacedMediaRef({
+          churchId: requireTenantContext().churchId,
+          previousRef: storedImage.value,
+          nextRef: null,
+        });
+      }
+      throw dbError;
+    }
+
+    if (!updated) {
+      if (storedImage) {
+        await deleteReplacedMediaRef({
+          churchId: requireTenantContext().churchId,
+          previousRef: storedImage.value,
+          nextRef: null,
+        });
+      }
+      return notFound('الخبر غير موجود');
+    }
+
+    // Only after the row update succeeded may the replaced object be removed.
+    if (hasImage && existing.image && existing.image !== imageUrl) {
+      await deleteReplacedMediaRef({
+        churchId: requireTenantContext().churchId,
+        previousRef: existing.image,
+        nextRef: imageUrl,
+      });
+    }
+
+    if (updated) {
+      const updatedRow = updated as Record<string, unknown>;
+      const imageMeta = toMediaDescriptor(
+        typeof updatedRow.image === 'string' ? updatedRow.image : null,
+        `/api/news/${id}/image`,
+        updatedRow.updatedAt as Date | string | null | undefined,
+      );
+      return jsonResponse({
+        ...updatedRow,
+        image: imageMeta.url,
+        hasImage: imageMeta.hasMedia,
+        imageVersion: imageMeta.version,
+      });
+    }
 
     return jsonResponse(updated);
   } catch (error: unknown) {
     if (error instanceof UploadValidationError) return badRequest(error.message);
+    if (isMediaStorageError(error)) {
+      return jsonResponse({ code: error.code, message: error.message }, error.status);
+    }
     if (error instanceof NewsMediaError) {
       return jsonResponse({ code: error.code, message: error.message }, error.status);
     }
@@ -357,8 +422,8 @@ async function DELETEHandler(
 
     const { id } = await params;
     if (!UUID_PATTERN.test(id)) return notFound('الخبر غير موجود');
-    const existing = await queryOne<{ id: string; authorId: string | null }>(
-      `SELECT "id", "authorId" FROM "news" WHERE "id" = $1 LIMIT 1`,
+    const existing = await queryOne<{ id: string; authorId: string | null; image: string | null }>(
+      `SELECT "id", "authorId", "image" FROM "news" WHERE "id" = $1 LIMIT 1`,
       [id],
     );
     if (!existing) return notFound('الخبر غير موجود');
@@ -371,6 +436,13 @@ async function DELETEHandler(
     if (!canDelete) return forbidden('غير مسموح بحذف هذا الخبر');
 
     await query(`DELETE FROM "news" WHERE "id" = $1`, [id]);
+    if (existing.image) {
+      await deleteReplacedMediaRef({
+        churchId: requireTenantContext().churchId,
+        previousRef: existing.image,
+        nextRef: null,
+      });
+    }
     return jsonResponse({ message: 'تم حذف الخبر بنجاح' });
   } catch (error: unknown) {
     console.error('Delete news error:', error instanceof Error ? error.name : 'UnknownError');

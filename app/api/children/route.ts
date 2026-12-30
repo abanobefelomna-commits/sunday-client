@@ -86,7 +86,7 @@ async function GETHandler(req: Request) {
          c."notes",
          c."phone",
          (c."avatar" IS NOT NULL AND c."avatar" <> '') AS "hasAvatar",
-         CASE WHEN c."avatar" IS NOT NULL AND c."avatar" <> '' AND c."avatar" NOT LIKE 'data:%'
+         CASE WHEN c."avatar" IS NOT NULL AND c."avatar" <> '' AND c."avatar" NOT LIKE 'data:%' AND c."avatar" NOT LIKE 'r2:%'
            THEN c."avatar" ELSE NULL END AS "avatarUrl",
          FLOOR(EXTRACT(EPOCH FROM c."updatedAt"))::bigint::text AS "avatarVersion",
          c."classId",

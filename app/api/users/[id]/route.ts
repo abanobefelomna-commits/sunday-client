@@ -61,7 +61,7 @@ async function GETHandler(
     }>(
       `SELECT "id", "name", "email", "phone", "role", "grades",
               ("avatar" IS NOT NULL AND "avatar" <> '') AS "hasAvatar",
-              CASE WHEN "avatar" IS NOT NULL AND "avatar" <> '' AND "avatar" NOT LIKE 'data:%'
+              CASE WHEN "avatar" IS NOT NULL AND "avatar" <> '' AND "avatar" NOT LIKE 'data:%' AND "avatar" NOT LIKE 'r2:%'
                 THEN "avatar" ELSE NULL END AS "avatarUrl",
               FLOOR(EXTRACT(EPOCH FROM "updatedAt"))::bigint::text AS "avatarVersion",
               "createdAt", "updatedAt"${hasLocale ? ', "locale"' : ''}
@@ -220,7 +220,12 @@ async function PATCHHandler(
     const updatedAvatarMeta = mediaDescriptorFromMeta(
       {
         hasMedia: Boolean(updatedUser.avatar),
-        externalUrl: updatedUser.avatar && !updatedUser.avatar.startsWith('data:') ? updatedUser.avatar : null,
+        externalUrl:
+          updatedUser.avatar &&
+          !updatedUser.avatar.startsWith('data:') &&
+          !updatedUser.avatar.startsWith('r2:')
+            ? updatedUser.avatar
+            : null,
         version: updatedUser.updatedAt,
       },
       `/api/users/${updatedUser.id}/avatar`,

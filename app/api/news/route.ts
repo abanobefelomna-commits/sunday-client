@@ -9,7 +9,16 @@ import {
   serverError,
   unauthorized,
 } from '@/src/server/middleware';
-import { mediaDescriptorFromMeta, processUploadedImage, UploadValidationError } from '@/src/server/upload';
+import { mediaDescriptorFromMeta, toMediaDescriptor, UploadValidationError } from '@/src/server/upload';
+import { getRequestIp, rateLimitedResponse } from '@/src/server/security';
+import { rateLimitDurable } from '@/src/server/rate-limit';
+import {
+  deleteReplacedMediaRef,
+  isMediaStorageError,
+  recordMediaObject,
+  storeImageForTenant,
+  type StoredImageResult,
+} from '@/src/server/media';
 import { escapeLikePattern } from '@/src/server/sql';
 import {
   NewsMediaError,
@@ -24,29 +33,7 @@ import { notifyNewsPublishedInApp } from '@/src/server/notifications';
 import { isPushDeliveryConfigured, pushDeps } from '@/src/server/push/runtime';
 import { sendNewsPublished } from '@/src/server/push/service';
 import { supportsNewsEngagement } from '@/src/server/news-engagement';
-
-/**
- * The video columns arrive with migration 018. Detect support once per process
- * so an environment that has not applied it yet keeps publishing text/image
- * posts instead of failing on an unknown column.
- */
-let newsVideoColumns: boolean | null = null;
-async function supportsNewsVideo(): Promise<boolean> {
-  if (newsVideoColumns !== null) return newsVideoColumns;
-  try {
-    const row = await queryOne<{ present: boolean }>(
-      `SELECT EXISTS (
-         SELECT 1 FROM information_schema.columns
-         WHERE table_schema = current_schema()
-           AND table_name = 'news' AND column_name = 'videoUrl'
-       ) AS present`,
-    );
-    newsVideoColumns = Boolean(row?.present);
-  } catch {
-    newsVideoColumns = false;
-  }
-  return newsVideoColumns;
-}
+import { supportsNewsVideo } from '@/src/server/news-schema';
 
 async function GETHandler(req: Request) {
   try {
@@ -92,7 +79,7 @@ async function GETHandler(req: Request) {
       `SELECT
          n."id", n."title", n."content",
          (n."image" IS NOT NULL AND n."image" <> '') AS "hasImage",
-         CASE WHEN n."image" IS NOT NULL AND n."image" <> '' AND n."image" NOT LIKE 'data:%'
+         CASE WHEN n."image" IS NOT NULL AND n."image" <> '' AND n."image" NOT LIKE 'data:%' AND n."image" NOT LIKE 'r2:%'
            THEN n."image" ELSE NULL END AS "imageUrl",
          FLOOR(EXTRACT(EPOCH FROM n."updatedAt"))::bigint::text AS "imageVersion",
          n."isPinned", n."authorName", n."authorRole", n."authorId",
@@ -101,7 +88,7 @@ async function GETHandler(req: Request) {
          u."name" AS "authorUserName",
          u."role" AS "authorUserRole",
          (u."avatar" IS NOT NULL AND u."avatar" <> '') AS "authorHasAvatar",
-         CASE WHEN u."avatar" IS NOT NULL AND u."avatar" <> '' AND u."avatar" NOT LIKE 'data:%'
+         CASE WHEN u."avatar" IS NOT NULL AND u."avatar" <> '' AND u."avatar" NOT LIKE 'data:%' AND u."avatar" NOT LIKE 'r2:%'
            THEN u."avatar" ELSE NULL END AS "authorAvatarUrl",
          FLOOR(EXTRACT(EPOCH FROM u."updatedAt"))::bigint::text AS "authorAvatarVersion",
          ${
@@ -200,6 +187,7 @@ async function POSTHandler(req: Request) {
     let isPinned = false;
     let imageUrl: string | null = null;
     let rawVideoUrl = '';
+    let pendingImageFile: File | null = null;
 
     const contentType = req.headers.get('content-type') || '';
 
@@ -233,11 +221,7 @@ async function POSTHandler(req: Request) {
         return badRequest('ملف الصورة غير صالح');
       }
       if (fileValue instanceof File && fileValue.size > 0) {
-        if (fileValue.size > NEWS_MAX_IMAGE_BYTES) {
-          throw new UploadValidationError('حجم الصورة يجب ألا يتجاوز 3 ميجابايت');
-        }
-        const upload = await processUploadedImage(fileValue, 'news');
-        imageUrl = upload.url;
+        pendingImageFile = fileValue;
       }
     } else {
       const body = await req.json().catch(() => null);
@@ -279,7 +263,7 @@ async function POSTHandler(req: Request) {
       }
     }
 
-    if (!content && !title && !imageUrl && !video) {
+    if (!content && !title && !pendingImageFile && !video) {
       return badRequest('أضف عنوانًا أو نصًا أو صورة أو فيديو قبل النشر');
     }
 
@@ -298,42 +282,102 @@ async function POSTHandler(req: Request) {
       }
     }
 
-    const created = video
-      ? await queryOne(
-          `INSERT INTO "news" (
-             "id", "title", "content", "image", "isPinned", "authorName", "authorRole",
-             "authorId", "videoUrl", "videoProvider", "videoId", "videoThumbnail",
-             "createdAt", "updatedAt"
-           )
-           VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), now())
-           RETURNING *`,
-          [
-            title,
-            content,
-            imageUrl,
-            isPinned,
-            authorName,
-            authorRole,
-            authorId,
-            video.url,
-            video.provider,
-            video.videoId,
-            video.thumbnailUrl,
-          ],
-        )
-      : await queryOne(
-          `INSERT INTO "news" (
-             "id", "title", "content", "image", "isPinned", "authorName", "authorRole", "authorId", "createdAt", "updatedAt"
-           )
-           VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, now(), now())
-           RETURNING *`,
-          [title, content, imageUrl, isPinned, authorName, authorRole, authorId],
-        );
+    // Media is stored only after every text/video/support validation has
+    // passed, so a rejected post never leaves an orphaned R2 object behind.
+    let storedImage: StoredImageResult | null = null;
+    if (pendingImageFile) {
+      const limit = await rateLimitDurable(`news-image:${auth.sub}:${getRequestIp(req)}`, 30, 60 * 60);
+      if (!limit.allowed) return rateLimitedResponse(limit.retryAfterSeconds);
+      if (pendingImageFile.size > NEWS_MAX_IMAGE_BYTES) {
+        throw new UploadValidationError('حجم الصورة يجب ألا يتجاوز 3 ميجابايت');
+      }
+      const { churchId } = requireTenantContext();
+      storedImage = await storeImageForTenant({
+        file: pendingImageFile,
+        churchId,
+        category: 'news',
+        entityType: 'news',
+        uploadedById: auth.sub,
+        maxBytes: NEWS_MAX_IMAGE_BYTES,
+      });
+      imageUrl = storedImage.value;
+    }
+
+    let created: unknown;
+    try {
+      created = video
+        ? await queryOne(
+            `INSERT INTO "news" (
+               "id", "title", "content", "image", "isPinned", "authorName", "authorRole",
+               "authorId", "videoUrl", "videoProvider", "videoId", "videoThumbnail",
+               "createdAt", "updatedAt"
+             )
+             VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), now())
+             RETURNING *`,
+            [
+              title,
+              content,
+              imageUrl,
+              isPinned,
+              authorName,
+              authorRole,
+              authorId,
+              video.url,
+              video.provider,
+              video.videoId,
+              video.thumbnailUrl,
+            ],
+          )
+        : await queryOne(
+            `INSERT INTO "news" (
+               "id", "title", "content", "image", "isPinned", "authorName", "authorRole", "authorId", "createdAt", "updatedAt"
+             )
+             VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, now(), now())
+             RETURNING *`,
+            [title, content, imageUrl, isPinned, authorName, authorRole, authorId],
+          );
+    } catch (dbError) {
+      if (storedImage) {
+        // Clean up only the object created for this failed insert; never touch
+        // any previously stored user media.
+        await deleteReplacedMediaRef({
+          churchId: requireTenantContext().churchId,
+          previousRef: storedImage.value,
+          nextRef: null,
+        });
+      }
+      throw dbError;
+    }
 
     // A published announcement reaches the church's own members only. The
     // payload is a fixed generic text + internal link, so no announcement body,
     // child name or personal data leaves the app.
     const createdId = (created as { id?: string } | null)?.id;
+
+    if (createdId && storedImage && storedImage.storageProvider === 'r2' && storedImage.storageKey) {
+      // Associate metadata after the row exists so media_objects points at the
+      // created post (ON CONFLICT updates entityType/entityId).
+      await recordMediaObject({
+        churchId: requireTenantContext().churchId,
+        objectKey: storedImage.storageKey,
+        category: 'news',
+        entityType: 'news',
+        entityId: createdId,
+        originalFileName: storedImage.originalFileName,
+        mimeType: storedImage.mimeType,
+        sizeBytes: storedImage.bytes,
+        width: storedImage.width,
+        height: storedImage.height,
+        sha256: storedImage.sha256,
+        uploadedById: auth.sub,
+      });
+    } else if (!createdId && storedImage) {
+      await deleteReplacedMediaRef({
+        churchId: requireTenantContext().churchId,
+        previousRef: storedImage.value,
+        nextRef: null,
+      });
+    }
     if (createdId) {
       try {
         const notificationType = isPinned
@@ -375,10 +419,31 @@ async function POSTHandler(req: Request) {
       }
     }
 
+    if (created && createdId) {
+      const createdRow = created as Record<string, unknown>;
+      const imageMeta = toMediaDescriptor(
+        typeof createdRow.image === 'string' ? createdRow.image : null,
+        `/api/news/${createdId}/image`,
+        createdRow.updatedAt as Date | string | null | undefined,
+      );
+      return jsonResponse(
+        {
+          ...createdRow,
+          image: imageMeta.url,
+          hasImage: imageMeta.hasMedia,
+          imageVersion: imageMeta.version,
+        },
+        201,
+      );
+    }
+
     return jsonResponse(created, 201);
   } catch (error: unknown) {
     if (error instanceof UploadValidationError) {
       return badRequest(error.message);
+    }
+    if (isMediaStorageError(error)) {
+      return jsonResponse({ code: error.code, message: error.message }, error.status);
     }
     if (error instanceof NewsMediaError) {
       return jsonResponse(

@@ -91,7 +91,7 @@ async function GETHandler(req: Request) {
          c."description",
          c."academicYear",
          (c."image" IS NOT NULL AND c."image" <> '') AS "hasImage",
-         CASE WHEN c."image" IS NOT NULL AND c."image" <> '' AND c."image" NOT LIKE 'data:%'
+         CASE WHEN c."image" IS NOT NULL AND c."image" <> '' AND c."image" NOT LIKE 'data:%' AND c."image" NOT LIKE 'r2:%'
            THEN c."image" ELSE NULL END AS "imageUrl",
          FLOOR(EXTRACT(EPOCH FROM c."updatedAt"))::bigint::text AS "imageVersion",
          c."isActive",

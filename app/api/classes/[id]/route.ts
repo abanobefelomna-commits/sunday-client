@@ -85,7 +85,7 @@ async function GETHandler(
     }>(
       `SELECT s."id", s."name", s."phone", s."email", s."role"::text AS "role",
               (s."avatar" IS NOT NULL AND s."avatar" <> '') AS "hasAvatar",
-              CASE WHEN s."avatar" IS NOT NULL AND s."avatar" <> '' AND s."avatar" NOT LIKE 'data:%'
+              CASE WHEN s."avatar" IS NOT NULL AND s."avatar" <> '' AND s."avatar" NOT LIKE 'data:%' AND s."avatar" NOT LIKE 'r2:%'
                 THEN s."avatar" ELSE NULL END AS "avatarUrl",
               FLOOR(EXTRACT(EPOCH FROM s."updatedAt"))::bigint::text AS "avatarVersion",
              (c."leadServantId" = s."id") AS "isClassLeader"
@@ -142,7 +142,7 @@ async function GETHandler(
     });
     let childrenQuery = `SELECT "id", "name", "birthDate", "gender", "parentPhone", "phone",
        ("avatar" IS NOT NULL AND "avatar" <> '') AS "hasAvatar",
-       CASE WHEN "avatar" IS NOT NULL AND "avatar" <> '' AND "avatar" NOT LIKE 'data:%'
+       CASE WHEN "avatar" IS NOT NULL AND "avatar" <> '' AND "avatar" NOT LIKE 'data:%' AND "avatar" NOT LIKE 'r2:%'
          THEN "avatar" ELSE NULL END AS "avatarUrl",
        FLOOR(EXTRACT(EPOCH FROM "updatedAt"))::bigint::text AS "avatarVersion"
        FROM "children" WHERE "deletedAt" IS NULL`;

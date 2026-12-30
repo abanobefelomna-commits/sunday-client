@@ -69,7 +69,7 @@ async function GETHandler(req: Request) {
     const rows = await query<DirectoryRow>(
       `SELECT "id", "name", "grade", "description",
               ("image" IS NOT NULL AND "image" <> '') AS "hasImage",
-              CASE WHEN "image" IS NOT NULL AND "image" <> '' AND "image" NOT LIKE 'data:%'
+              CASE WHEN "image" IS NOT NULL AND "image" <> '' AND "image" NOT LIKE 'data:%' AND "image" NOT LIKE 'r2:%'
                 THEN "image" ELSE NULL END AS "imageUrl",
               FLOOR(EXTRACT(EPOCH FROM "updatedAt"))::bigint::text AS "imageVersion",
               "isActive", "sortOrder"

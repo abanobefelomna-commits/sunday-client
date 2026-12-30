@@ -151,7 +151,7 @@ export function toMediaDescriptor(
   }
   const trimmed = raw.trim();
   const version = mediaVersion(updatedAt);
-  if (trimmed.startsWith('data:')) {
+  if (trimmed.startsWith('data:') || trimmed.startsWith('r2:')) {
     return {
       url: `${endpointPath}?v=${encodeURIComponent(version)}`,
       hasMedia: true,
@@ -182,8 +182,9 @@ export function mediaDescriptorFromMeta(
     return { url: null, hasMedia: false, version: null };
   }
   const version = input.version ? mediaVersion(input.version) : '1';
-  if (input.externalUrl && input.externalUrl.trim() && !input.externalUrl.trim().startsWith('data:')) {
-    return { url: input.externalUrl.trim(), hasMedia: true, version };
+  const externalUrl = input.externalUrl?.trim() ?? '';
+  if (externalUrl && !externalUrl.startsWith('data:') && !externalUrl.startsWith('r2:')) {
+    return { url: externalUrl, hasMedia: true, version };
   }
   return {
     url: `${endpointPath}?v=${encodeURIComponent(version)}`,
@@ -403,6 +404,58 @@ function isValidOfficePackage(bytes: Uint8Array, ext: 'docx' | 'pptx'): boolean 
   return names.includes('[Content_Types].xml') && names.includes(requiredPart);
 }
 
+export type SniffedDocumentType = {
+  mimeType:
+    | 'image/jpeg'
+    | 'image/png'
+    | 'image/webp'
+    | 'application/pdf'
+    | 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+    | 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  ext: 'jpg' | 'png' | 'webp' | 'pdf' | 'docx' | 'pptx';
+};
+
+/**
+ * Sniff an uploaded class-library document from its bytes. Shared by the
+ * multipart upload path and the presigned-upload finalization path so both
+ * enforce identical magic-byte/OOXML validation.
+ */
+export function sniffUploadedDocumentType(
+  bytes: Uint8Array,
+  originalFileName: string,
+): SniffedDocumentType | null {
+  const original = (originalFileName || 'file').split(/[\\/]/).pop() || 'file';
+  const ext = original.split('.').pop()?.toLowerCase() ?? '';
+  const imageMime = sniffImageMime(bytes);
+  if (imageMime) {
+    return {
+      mimeType: imageMime,
+      ext: imageMime === 'image/jpeg' ? 'jpg' : imageMime === 'image/png' ? 'png' : 'webp',
+    };
+  }
+  if (
+    bytes.length >= 5 &&
+    bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2d
+  ) {
+    return { mimeType: 'application/pdf', ext: 'pdf' };
+  }
+  if (ZIP_SIGNATURE.every((byte, index) => bytes[index] === byte)) {
+    if (ext === 'docx' && isValidOfficePackage(bytes, 'docx')) {
+      return {
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        ext: 'docx',
+      };
+    }
+    if (ext === 'pptx' && isValidOfficePackage(bytes, 'pptx')) {
+      return {
+        mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        ext: 'pptx',
+      };
+    }
+  }
+  return null;
+}
+
 /**
  * Validate a class-library document from its bytes. Images and PDFs are
  * identified by magic bytes; Office Open XML files must be a ZIP container
@@ -420,33 +473,11 @@ export async function processUploadedDocument(file: File): Promise<UploadedDocum
 
   const buffer = Buffer.from(await file.arrayBuffer());
   const original = (file.name || 'file').split(/[\\/]/).pop() || 'file';
-  const ext = original.split('.').pop()?.toLowerCase() ?? '';
-  const imageMime = sniffImageMime(buffer);
-  let mimeType: string | null = null;
-  let normalizedExt = '';
-
-  if (imageMime) {
-    mimeType = imageMime;
-    normalizedExt = imageMime === 'image/jpeg' ? 'jpg' : imageMime === 'image/png' ? 'png' : 'webp';
-  } else if (
-    buffer.length >= 5 &&
-    buffer[0] === 0x25 && buffer[1] === 0x50 && buffer[2] === 0x44 && buffer[3] === 0x46 && buffer[4] === 0x2d
-  ) {
-    mimeType = 'application/pdf';
-    normalizedExt = 'pdf';
-  } else if (ZIP_SIGNATURE.every((byte, index) => buffer[index] === byte)) {
-    if (ext === 'docx' && isValidOfficePackage(buffer, 'docx')) {
-      mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-      normalizedExt = 'docx';
-    } else if (ext === 'pptx' && isValidOfficePackage(buffer, 'pptx')) {
-      mimeType = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
-      normalizedExt = 'pptx';
-    }
-  }
-
-  if (!mimeType) {
+  const sniffed = sniffUploadedDocumentType(buffer, original);
+  if (!sniffed) {
     throw new UploadValidationError('الملفات المسموح بها: PDF أو صورة أو Word (docx) أو PowerPoint (pptx)');
   }
+  const { mimeType, ext: normalizedExt } = sniffed;
 
   const stem = original
     .replace(/\.[^.]+$/, '')

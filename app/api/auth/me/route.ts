@@ -31,7 +31,7 @@ async function GETHandler(req: Request) {
   }>(
     `SELECT "id", "name", "email", "phone", "role", "grades",
             ("avatar" IS NOT NULL AND "avatar" <> '') AS "hasAvatar",
-            CASE WHEN "avatar" IS NOT NULL AND "avatar" <> '' AND "avatar" NOT LIKE 'data:%'
+            CASE WHEN "avatar" IS NOT NULL AND "avatar" <> '' AND "avatar" NOT LIKE 'data:%' AND "avatar" NOT LIKE 'r2:%'
               THEN "avatar" ELSE NULL END AS "avatarUrl",
             FLOOR(EXTRACT(EPOCH FROM "updatedAt"))::bigint::text AS "avatarVersion",
             "createdAt", "updatedAt"${hasLocale ? ', "locale"' : ''}

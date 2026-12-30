@@ -119,7 +119,7 @@ async function GETHandler(req: Request) {
          ${contactColumns},
          s."role",
          (s."avatar" IS NOT NULL AND s."avatar" <> '') AS "hasAvatar",
-         CASE WHEN s."avatar" IS NOT NULL AND s."avatar" <> '' AND s."avatar" NOT LIKE 'data:%'
+         CASE WHEN s."avatar" IS NOT NULL AND s."avatar" <> '' AND s."avatar" NOT LIKE 'data:%' AND s."avatar" NOT LIKE 'r2:%'
            THEN s."avatar" ELSE NULL END AS "avatarUrl",
          FLOOR(EXTRACT(EPOCH FROM s."updatedAt"))::bigint::text AS "avatarVersion",
          s."createdAt",

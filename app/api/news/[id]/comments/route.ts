@@ -120,7 +120,7 @@ async function GETHandler(
          u."name" AS "authorName",
          u."role" AS "authorRole",
          (u."avatar" IS NOT NULL AND u."avatar" <> '') AS "authorHasAvatar",
-         CASE WHEN u."avatar" IS NOT NULL AND u."avatar" <> '' AND u."avatar" NOT LIKE 'data:%'
+         CASE WHEN u."avatar" IS NOT NULL AND u."avatar" <> '' AND u."avatar" NOT LIKE 'data:%' AND u."avatar" NOT LIKE 'r2:%'
            THEN u."avatar" ELSE NULL END AS "authorAvatarUrl",
          FLOOR(EXTRACT(EPOCH FROM u."updatedAt"))::bigint::text AS "authorAvatarVersion",
          COUNT(*) OVER()::int AS "totalCount"
@@ -187,7 +187,7 @@ async function POSTHandler(
          u."name" AS "authorName",
          u."role" AS "authorRole",
          (u."avatar" IS NOT NULL AND u."avatar" <> '') AS "authorHasAvatar",
-         CASE WHEN u."avatar" IS NOT NULL AND u."avatar" <> '' AND u."avatar" NOT LIKE 'data:%'
+         CASE WHEN u."avatar" IS NOT NULL AND u."avatar" <> '' AND u."avatar" NOT LIKE 'data:%' AND u."avatar" NOT LIKE 'r2:%'
            THEN u."avatar" ELSE NULL END AS "authorAvatarUrl",
          FLOOR(EXTRACT(EPOCH FROM u."updatedAt"))::bigint::text AS "authorAvatarVersion"
        FROM inserted i
