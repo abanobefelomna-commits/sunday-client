@@ -110,10 +110,17 @@ test('AI Registry: verified pricing is accurate and non-zero for live models', (
 });
 
 test('AI Adapter: SovereignEG adapter initializes and detects environment key', () => {
-  const adapter = new SovereignEGAdapter();
-  assert.equal(adapter.providerId, 'sovereigneg');
-  // In this test environment, SOVEREIGNEG_API_KEY is configured in process.env
-  assert.equal(adapter.isConfigured(), true);
+  const originalKey = process.env.SOVEREIGNEG_API_KEY;
+  process.env.SOVEREIGNEG_API_KEY = 'test-only-fake-sovereigneg-key';
+
+  try {
+    const adapter = new SovereignEGAdapter();
+    assert.equal(adapter.providerId, 'sovereigneg');
+    assert.equal(adapter.isConfigured(), true);
+  } finally {
+    if (originalKey === undefined) delete process.env.SOVEREIGNEG_API_KEY;
+    else process.env.SOVEREIGNEG_API_KEY = originalKey;
+  }
 });
 
 test('AI Registry: every model is served through SovereignEG only', () => {
@@ -158,20 +165,30 @@ test('AI Registry: every live model declares multimodal capabilities from provid
 });
 
 test('AI Service: routes catalog models through the adapter that serves them', async () => {
-  process.env.SOVEREIGNEG_API_KEY = process.env.SOVEREIGNEG_API_KEY || 'test-sovereigneg-key';
-  process.env.GEMINI_API_KEY = process.env.GEMINI_API_KEY || 'test-gemini-key';
-  const { aiService } = await import('../../src/server/ai/service.ts');
+  const originalSovereignKey = process.env.SOVEREIGNEG_API_KEY;
+  const originalGeminiKey = process.env.GEMINI_API_KEY;
+  process.env.SOVEREIGNEG_API_KEY = 'test-only-fake-sovereigneg-key';
+  process.env.GEMINI_API_KEY = 'test-only-fake-gemini-key';
 
-  const sovereign = aiService.resolveModelAndAdapter('gpt-6-luna');
-  assert.equal(sovereign.adapter.providerId, 'sovereigneg', 'SovereignEG models must use the gateway adapter');
+  try {
+    const { aiService } = await import('../../src/server/ai/service.ts');
 
-  const gemini = aiService.resolveModelAndAdapter('gemini-3.8-flash');
-  assert.equal(
-    gemini.adapter.providerId,
-    'sovereigneg',
-    'Gemini 3.8 Flash must use the SovereignEG gateway adapter',
-  );
-  assert.equal(gemini.model.inferencePlatform, 'SovereignEG');
+    const sovereign = aiService.resolveModelAndAdapter('gpt-6-luna');
+    assert.equal(sovereign.adapter.providerId, 'sovereigneg', 'SovereignEG models must use the gateway adapter');
+
+    const gemini = aiService.resolveModelAndAdapter('gemini-3.8-flash');
+    assert.equal(
+      gemini.adapter.providerId,
+      'sovereigneg',
+      'Gemini 3.8 Flash must use the SovereignEG gateway adapter',
+    );
+    assert.equal(gemini.model.inferencePlatform, 'SovereignEG');
+  } finally {
+    if (originalSovereignKey === undefined) delete process.env.SOVEREIGNEG_API_KEY;
+    else process.env.SOVEREIGNEG_API_KEY = originalSovereignKey;
+    if (originalGeminiKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = originalGeminiKey;
+  }
 });
 
 test('AI Adapter: Gemini 3.8 Flash calls SovereignEG with the exact model id', async () => {
