@@ -118,6 +118,17 @@ Out-of-app delivery uses Firebase Cloud Messaging (Web Push) and is disabled unt
 
 Setup steps that require the Firebase/Vercel consoles (not performed by this change): enable Cloud Messaging for project `sunday-school-5e9b2`, generate a Web Push certificate/key pair, add the VAPID key to the deployment environment, add `CRON_SECRET`, and add the hourly schedule described in `docs/PUSH_NOTIFICATIONS.md`. Verify that the project's billing plan permits Cloud Messaging before turning the feature on; no paid service was purchased or enabled here.
 
+## Sentry error monitoring (optional)
+
+Official `@sentry/nextjs` setup with privacy filtering in `app/lib/sentry-privacy.ts`. Sentry stays fully disabled (no SDK init, no CSP origin) when `NEXT_PUBLIC_SENTRY_DSN` is unset. Session Replay and Feedback are not enabled. The existing `console.error` server logs are not captured as Sentry logs or breadcrumbs.
+
+| Variable | Scope | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SENTRY_DSN` | public | Sentry project DSN for `f-9e/sunday-client`. Its origin is derived at build time and appended to CSP `connect-src` only when set. Not a credential, but do not hardcode it in source. |
+| `SENTRY_AUTH_TOKEN` | build/CI only | Sentry auth token used by `withSentryConfig` for source map upload. Never prefix with `NEXT_PUBLIC_` or expose to the browser. When unset, source map upload is disabled and builds still succeed. Set it only for the build that produces the deployed artifact. |
+
+IP address and user information collection are disabled via `dataCollection` (`userInfo: false`, cookies, headers, bodies, query params, GraphQL/genAI/MCP data, DB query data, stack frame variables, and context lines all off). `beforeSend`, `beforeBreadcrumb`, `beforeSendSpan`, and `beforeSendLog` reconstruct events from an allowlist and redact sensitive patterns. Trace sampling is 100% outside production and 10% in production.
+
 Sound is not guaranteed. Whether a notification makes a sound depends on the device and browser (silent mode, Focus/Do Not Disturb, per-site sound settings, installed-PWA status). The app can request permission and deliver a notification; it cannot force audio. On iOS/iPadOS, Web Push requires iOS 16.4+ and the site added to the Home Screen.
 
 ## Firebase App Check (optional, gradual)

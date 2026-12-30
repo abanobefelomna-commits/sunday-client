@@ -1,9 +1,27 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 const isProduction = process.env.NODE_ENV === "production";
 
 const isAppCheckClientEnabled =
   process.env.NEXT_PUBLIC_FIREBASE_APP_CHECK_ENABLED === "true";
+
+/**
+ * Derive the exact Sentry ingest origin from the configured DSN so the browser
+ * CSP allows only that host. No origin is added when Sentry is unconfigured.
+ */
+function getSentryIngestOrigin(dsn: string | undefined): string | null {
+  if (!dsn) return null;
+  try {
+    const parsed = new URL(dsn);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return null;
+    return parsed.origin;
+  } catch {
+    return null;
+  }
+}
+
+const sentryIngestOrigin = getSentryIngestOrigin(process.env.NEXT_PUBLIC_SENTRY_DSN);
 
 /**
  * Next injects inline bootstrap scripts and styles, so `'unsafe-inline'` is
@@ -26,7 +44,9 @@ const contentSecurityPolicy = [
     isAppCheckClientEnabled
       ? " https://content-firebaseappcheck.googleapis.com https://www.google.com"
       : ""
-  }${isProduction ? "" : " ws: wss:"}`,
+  }${sentryIngestOrigin ? ` ${sentryIngestOrigin}` : ""}${
+    isProduction ? "" : " ws: wss:"
+  }`,
   `frame-src 'self' https://challenges.cloudflare.com https://www.youtube-nocookie.com https://player.vimeo.com${
     isAppCheckClientEnabled ? " https://www.google.com" : ""
   }`,
@@ -114,4 +134,14 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+export default withSentryConfig(nextConfig, {
+  org: "f-9e",
+  project: "sunday-client",
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  sourcemaps: {
+    // Source map upload requires a local/CI SENTRY_AUTH_TOKEN. Without it,
+    // builds succeed without upload attempts or warnings.
+    disable: !process.env.SENTRY_AUTH_TOKEN,
+  },
+});
