@@ -59,6 +59,7 @@ import {
 } from "../lib/format";
 import { useI18n, type AppMessageKey } from "../lib/app-i18n";
 import { useCachedQuery } from "../lib/data-cache";
+import { dashboardGreetingKey, formatDashboardDate } from "../lib/dashboard-header";
 import { canSeeNavItem } from "../lib/navigation";
 
 export default function DashboardPage() {
@@ -66,6 +67,7 @@ export default function DashboardPage() {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [activeChurch, setActiveChurch] = useState<ChurchIdentity | null>(null);
   const [churchLoading, setChurchLoading] = useState(true);
+  const [clientNow, setClientNow] = useState<Date | null>(null);
 
   const today = useMemo(() => todayIso(), []);
   const from = useMemo(() => shiftIso(today, -29), [today]);
@@ -153,21 +155,30 @@ export default function DashboardPage() {
     };
   }, [setLocale]);
 
-  const { greeting, todayLabel } = useMemo(() => {
-    const hour = new Date().getHours();
-    return {
-      greeting: hour < 12
-        ? t("dashboard.greetingMorning")
-        : hour < 18
-          ? t("dashboard.greetingAfternoon")
-          : t("dashboard.greetingEvening"),
-      todayLabel: new Intl.DateTimeFormat(locale === "ar" ? "ar-EG" : "en-US", {
-        weekday: "long",
-        day: "numeric",
-        month: "long",
-      }).format(new Date()),
+  useEffect(() => {
+    // Greeting/date depend on the visitor's local clock and timezone. Resolve
+    // them after mount so the server and hydration render the same markup.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setClientNow(new Date());
+    });
+    return () => {
+      cancelled = true;
     };
-  }, [locale, t]);
+  }, []);
+
+  const { greeting, todayLabel } = useMemo(() => {
+    if (!clientNow) {
+      return {
+        greeting: t("dashboard.greetingWelcome"),
+        todayLabel: null as string | null,
+      };
+    }
+    return {
+      greeting: t(dashboardGreetingKey(clientNow.getHours())),
+      todayLabel: formatDashboardDate(clientNow, locale),
+    };
+  }, [clientNow, locale, t]);
 
   const shortDate = useMemo(
     () =>
@@ -254,7 +265,9 @@ export default function DashboardPage() {
             </>
           }
           title={t("dashboard.greeting", { greeting, name: displayName })}
-          subtitle={t("dashboard.subtitle", { date: todayLabel })}
+          subtitle={
+            todayLabel ? t("dashboard.subtitle", { date: todayLabel }) : undefined
+          }
           actions={
             user ? (
               <>
