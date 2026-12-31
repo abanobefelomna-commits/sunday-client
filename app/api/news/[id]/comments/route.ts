@@ -15,6 +15,7 @@ import {
   supportsNewsEngagement,
   validateCommentContent,
 } from '@/src/server/news-engagement';
+import { checkNewsPostScope } from '@/src/server/news-service';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DEFAULT_COMMENT_PAGE_SIZE = 20;
@@ -93,6 +94,8 @@ async function GETHandler(
 
     const { id } = await params;
     if (!UUID_PATTERN.test(id)) return notFound('الخبر غير موجود');
+    const access = await getAccessContext(auth);
+    if (!(await checkNewsPostScope(access, id)).visible) return notFound('الخبر غير موجود');
     if (!(await supportsNewsEngagement())) return engagementMigrationRequired();
 
     const news = await queryOne<{ authorId: string | null }>(
@@ -110,7 +113,6 @@ async function GETHandler(
       : DEFAULT_COMMENT_PAGE_SIZE;
     const offset = (page - 1) * limit;
 
-    const access = await getAccessContext(auth);
     const canModerate = canModerateNewsEngagement(access, auth.sub, news.authorId);
 
     const rows = await query<CommentRow>(
@@ -160,6 +162,8 @@ async function POSTHandler(
 
     const { id } = await params;
     if (!UUID_PATTERN.test(id)) return notFound('الخبر غير موجود');
+    const access = await getAccessContext(auth);
+    if (!(await checkNewsPostScope(access, id)).visible) return notFound('الخبر غير موجود');
     if (!(await supportsNewsEngagement())) return engagementMigrationRequired();
 
     const news = await queryOne<{ id: string }>(

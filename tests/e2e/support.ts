@@ -360,6 +360,11 @@ export const NEWS = {
       authorName: "E2E Church",
       authorRole: "admin",
       author: null,
+      service: {
+        id: "service-sunday",
+        key: "sunday_school",
+        name: "مدارس الأحد",
+      },
       createdAt: "2026-11-12T08:00:00.000Z",
       updatedAt: "2026-11-12T08:00:00.000Z",
     },
@@ -368,6 +373,7 @@ export const NEWS = {
   page: 1,
   limit: 3,
   totalPages: 1,
+  publishableServices: [],
 };
 
 export const NOTIFICATIONS = {

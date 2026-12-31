@@ -346,6 +346,11 @@ export async function notifyNewsPublishedInApp(input: {
   title?: string | null;
   authorId?: string | null;
   type?: 'news_published' | 'video_post_published' | 'church_announcement';
+  /**
+   * Limit the audience to these accounts (the readers of the post's service).
+   * `null`/omitted keeps the church-wide behaviour of single-service churches.
+   */
+  recipientIds?: string[] | null;
 }): Promise<number> {
   const type = input.type ?? 'news_published';
   const localeSupported = await hasUserLocaleColumn();
@@ -381,6 +386,7 @@ export async function notifyNewsPublishedInApp(input: {
        AND u."role"::text <> 'system'
        AND ($5::uuid IS NULL OR u."id" <> $5::uuid)
        AND COALESCE(p."newsPublished", true) = true
+       AND ($6::uuid[] IS NULL OR u."id" = ANY($6::uuid[]))
      ON CONFLICT ("userId", "dedupeKey") WHERE "dedupeKey" IS NOT NULL DO NOTHING
      RETURNING "id"`,
     [
@@ -389,6 +395,7 @@ export async function notifyNewsPublishedInApp(input: {
       type,
       `news:${input.postId}`,
       input.authorId ?? null,
+      input.recipientIds ?? null,
     ],
   );
   return rows.length;

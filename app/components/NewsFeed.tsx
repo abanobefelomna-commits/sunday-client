@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -46,6 +46,17 @@ import { invalidateDataCache, useCachedQuery } from "../lib/data-cache";
 
 const COMMENT_PAGE_SIZE = 20;
 const NEWS_COMMENT_MAX_LENGTH = 1000;
+
+const SERVICE_BADGE_STYLES: Record<string, string> = {
+  sunday_school:
+    "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-900/70 dark:bg-sky-950/40 dark:text-sky-300",
+  preparatory:
+    "border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-900/70 dark:bg-violet-950/40 dark:text-violet-300",
+  secondary:
+    "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/70 dark:bg-emerald-950/40 dark:text-emerald-300",
+};
+const SERVICE_BADGE_FALLBACK =
+  "border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300";
 
 interface EngagementState {
   likesCount: number;
@@ -100,6 +111,7 @@ export function NewsFeed({
   const [filePreview, setFilePreview] = useState<string | null>(null);
   const [removeExistingImage, setRemoveExistingImage] = useState(false);
   const [videoUrl, setVideoUrl] = useState("");
+  const [publishServiceKey, setPublishServiceKey] = useState("");
 
   const isNewsAuthor = canWriteNews(user);
   const [saving, setSaving] = useState(false);
@@ -142,6 +154,34 @@ export function NewsFeed({
   const news = [...(newsQuery.data?.data ?? []), ...additionalNews];
   const loading = !user || newsQuery.loading;
   const modalVideoPreview = previewNewsVideoUrl(videoUrl);
+  const publishableServices = useMemo(
+    () => newsQuery.data?.publishableServices ?? [],
+    [newsQuery.data?.publishableServices],
+  );
+
+  const serviceDisplayName = (service: { key: string; name: string }) => {
+    if (service.key === "sunday_school") return t("news.service.sunday_school");
+    if (service.key === "preparatory") return t("news.service.preparatory");
+    if (service.key === "secondary") return t("news.service.secondary");
+    return service.name || service.key;
+  };
+
+  useEffect(() => {
+    if (editingPost || !showModal) return;
+    if (publishableServices.length === 0) {
+      setPublishServiceKey("");
+      return;
+    }
+    if (publishableServices.length === 1) {
+      setPublishServiceKey(publishableServices[0].key);
+      return;
+    }
+    setPublishServiceKey((current) =>
+      publishableServices.some((service) => service.key === current)
+        ? current
+        : publishableServices[0].key,
+    );
+  }, [editingPost, publishableServices, showModal]);
 
   useEffect(() => {
     if (isHome) return;
@@ -241,6 +281,7 @@ export function NewsFeed({
   };
 
   const openCreateModal = (pin = false) => {
+    const list = newsQuery.data?.publishableServices ?? [];
     setEditingPost(null);
     setTitle("");
     setContent("");
@@ -249,6 +290,13 @@ export function NewsFeed({
     setFilePreview(null);
     setRemoveExistingImage(false);
     setVideoUrl("");
+    setPublishServiceKey(
+      list.length === 1
+        ? list[0].key
+        : list.some((service) => service.key === publishServiceKey)
+          ? publishServiceKey
+          : list[0]?.key ?? "",
+    );
     setShowModal(true);
   };
 
@@ -261,6 +309,7 @@ export function NewsFeed({
     setFilePreview(item.image ? getImageUrl(item.image) : null);
     setRemoveExistingImage(false);
     setVideoUrl(item.videoUrl || "");
+    setPublishServiceKey(item.service?.key ?? "");
     setShowModal(true);
   };
 
@@ -290,12 +339,18 @@ export function NewsFeed({
           removeVideo: !!originalVideo && !nextVideo,
         });
       } else {
+        if (publishableServices.length > 0 && !publishServiceKey) {
+          toast.error(t("news.publishServiceRequired"), { id: toastId });
+          setSaving(false);
+          return;
+        }
         await createNews({
           title: title.trim() || undefined,
           content: content.trim(),
           isPinned,
           imageFile: selectedFile,
           videoUrl: videoUrl.trim() || undefined,
+          serviceKey: publishableServices.length > 0 ? publishServiceKey : undefined,
         });
       }
 
@@ -660,13 +715,16 @@ export function NewsFeed({
           </div>
         </div>
       ) : (
-        <div className="flex justify-between items-center mb-4 xm-hero-banner">
-          <div>
-            <h1 className="text-2xl font-extrabold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+        <div className="xm-hero-banner mb-4 flex items-center justify-between gap-3 rounded-3xl border border-blue-100/80 bg-gradient-to-l from-blue-50/90 via-white to-indigo-50/80 p-4 shadow-sm sm:p-5 dark:border-slate-800 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/40">
+          <div className="min-w-0">
+            <span className="mb-1.5 inline-flex items-center gap-1.5 rounded-full border border-blue-200/70 bg-white/70 px-2.5 py-0.5 text-[10px] font-bold text-blue-700 dark:border-blue-900/60 dark:bg-slate-900/60 dark:text-blue-300">
+              <Sparkles className="h-3 w-3" aria-hidden="true" />
+              {t("news.communityFeed")}
+            </span>
+            <h1 className="flex items-center gap-2 text-2xl font-extrabold tracking-tight text-slate-900 dark:text-slate-100">
               <span>{t("nav.news")}</span>
-              <Sparkles className="w-5 h-5 text-amber-500" />
             </h1>
-            <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm mt-0.5">
+            <p className="mt-0.5 text-xs text-slate-500 sm:text-sm dark:text-slate-400">
               {t("news.subtitle")}
             </p>
           </div>
@@ -674,7 +732,7 @@ export function NewsFeed({
           {isNewsAuthor && (
             <button
               type="button"
-              className="btn sm flex items-center gap-1.5 shadow-md"
+              className="btn sm flex shrink-0 items-center gap-1.5 shadow-md"
               onClick={() => openCreateModal()}
             >
               <span>{t("news.newPost")}</span>
@@ -766,24 +824,29 @@ export function NewsFeed({
         />
       )}
 
-      {/* Feed of Posts */}
+      {/* Unified chronological feed: all visible services in one list. */}
       <div className="space-y-4">
         {loading ? (
           <div className="space-y-4" aria-label={t("news.loading")} aria-live="polite">
-            {[0, 1].map((row) => (
-              <div key={row} className="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200 dark:border-slate-800 shadow-sm animate-pulse">
-                <div className="flex items-center gap-3 mb-4">
-                  <div className="w-10 h-10 rounded-full bg-slate-200 dark:bg-slate-800" />
-                  <div className="space-y-2 flex-1">
-                    <div className="h-3 w-1/3 rounded bg-slate-200 dark:bg-slate-800" />
-                    <div className="h-2 w-1/4 rounded bg-slate-100 dark:bg-slate-800/70" />
+            {[0, 1, 2].map((row) => (
+              <div
+                key={row}
+                className="animate-pulse overflow-hidden rounded-3xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+              >
+                <div className="mb-4 flex items-center gap-3">
+                  <div className="h-10 w-10 rounded-full bg-slate-200 dark:bg-slate-800" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-3 w-1/3 rounded-full bg-slate-200 dark:bg-slate-800" />
+                    <div className="h-2 w-1/4 rounded-full bg-slate-100 dark:bg-slate-800/70" />
                   </div>
+                  <div className="h-5 w-16 rounded-full bg-slate-100 dark:bg-slate-800/70" />
                 </div>
                 <div className="space-y-2">
-                  <div className="h-3 w-full rounded bg-slate-100 dark:bg-slate-800/70" />
-                  <div className="h-3 w-4/5 rounded bg-slate-100 dark:bg-slate-800/70" />
+                  <div className="h-4 w-2/3 rounded-full bg-slate-200/80 dark:bg-slate-800" />
+                  <div className="h-3 w-full rounded-full bg-slate-100 dark:bg-slate-800/70" />
+                  <div className="h-3 w-4/5 rounded-full bg-slate-100 dark:bg-slate-800/70" />
                 </div>
-                <div className="mt-4 h-36 rounded-xl bg-slate-100 dark:bg-slate-800/70" />
+                <div className="mt-4 h-36 rounded-2xl bg-slate-100 dark:bg-slate-800/70" />
               </div>
             ))}
           </div>
@@ -798,7 +861,7 @@ export function NewsFeed({
             </button>
           </div>
         ) : newsQuery.data === undefined ? null : news.length > 0 ? (
-          news.map((item) => {
+          news.map((item, index) => {
             const authorName = item.authorName || item.author?.name || t("news.authorFallback");
             const authorRole = item.authorRole || item.author?.role || "";
             const authorAvatar = item.author?.avatar;
@@ -818,10 +881,15 @@ export function NewsFeed({
             return (
               <article
                 key={item.id}
-                className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-sm hover:shadow-md transition duration-200 overflow-hidden"
+                style={{ animationDelay: `${Math.min(index, 8) * 45}ms` }}
+                className="news-card-in group relative overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-300 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-lg dark:border-slate-800 dark:bg-slate-900 dark:hover:border-slate-700"
               >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-gradient-to-r from-blue-500/70 via-indigo-500/40 to-transparent"
+                />
                 {/* Post Header */}
-                <div className="flex items-center gap-3 px-4 pt-4 pb-2">
+                <div className="flex items-center gap-3 px-4 pt-4 pb-2 sm:px-5">
                   <div className="relative shrink-0">
                     {authorAvatar ? (
                       <img
@@ -829,29 +897,29 @@ export function NewsFeed({
                         alt={authorName}
                         loading="lazy"
                         decoding="async"
-                        className="w-10 h-10 rounded-full object-cover border border-slate-200 dark:border-slate-700"
+                        className="h-11 w-11 rounded-full border-2 border-white object-cover shadow-sm ring-1 ring-slate-200 dark:border-slate-900 dark:ring-slate-700"
                       />
                     ) : (
-                      <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white text-sm font-bold shadow-sm">
+                      <div className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-sm font-bold text-white shadow-sm ring-2 ring-white dark:ring-slate-900">
                         {authorInitial}
                       </div>
                     )}
-                    <span className="absolute bottom-0 right-0 w-3 h-3 bg-emerald-500 border-2 border-white dark:border-slate-900 rounded-full"></span>
+                    <span className="absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white bg-emerald-500 dark:border-slate-900"></span>
                   </div>
 
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <b className="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <b className="truncate text-sm font-bold text-slate-900 dark:text-slate-100">
                         {authorName}
                       </b>
                       {item.isPinned && (
-                        <span className="bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 text-[10px] px-2 py-0.5 rounded-full font-bold flex items-center gap-1 shrink-0 border border-amber-300 dark:border-amber-800">
-                          <Pin className="w-3 h-3 fill-current" />
+                        <span className="flex shrink-0 items-center gap-1 rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-400">
+                          <Pin className="h-3 w-3 fill-current" />
                           <span>{t("news.pinned")}</span>
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center gap-1.5 text-xs text-slate-400 mt-0.5">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-xs text-slate-400">
                       <span className="font-medium text-slate-500 dark:text-slate-400">
                         {authorRole === "admin" || authorRole === "مسؤول"
                           ? t("profile.roleAdmin")
@@ -859,19 +927,35 @@ export function NewsFeed({
                             ? t("profile.rolePriest")
                             : t("news.roleFamily")}
                       </span>
-                      <span>•</span>
-                      <span>{timeAgo(item.createdAt)}</span>
-                      <span>•</span>
-                      <Globe className="w-3 h-3 inline-block" aria-hidden="true" />
+                      <span aria-hidden="true">•</span>
+                      <time
+                        dateTime={item.createdAt}
+                        title={formatShortDateFor(item.createdAt, locale)}
+                        className="font-medium"
+                      >
+                        {timeAgo(item.createdAt)}
+                      </time>
+                      <Globe className="inline-block h-3 w-3" aria-hidden="true" />
+                      {item.service ? (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold leading-none ${
+                            SERVICE_BADGE_STYLES[item.service.key] ?? SERVICE_BADGE_FALLBACK
+                          }`}
+                          title={t("news.postService")}
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" aria-hidden="true" />
+                          {serviceDisplayName(item.service)}
+                        </span>
+                      ) : null}
                     </div>
                   </div>
 
                   {canManagePost(item) ? (
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex shrink-0 items-center gap-0.5">
                       <button
                         type="button"
                         onClick={() => openEditModal(item)}
-                        className="text-slate-400 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 p-2 rounded-full transition"
+                        className="rounded-full p-2 text-slate-400 transition hover:bg-slate-100 hover:text-blue-600 dark:hover:bg-slate-800"
                         title={t("news.editTitle")}
                         aria-label={t("news.editTitle")}
                       >
@@ -880,7 +964,7 @@ export function NewsFeed({
                       <button
                         type="button"
                         onClick={() => handleDelete(item.id)}
-                        className="text-slate-400 hover:text-red-500 hover:bg-slate-100 dark:hover:bg-slate-800 p-2 rounded-full transition"
+                        className="rounded-full p-2 text-slate-400 transition hover:bg-slate-100 hover:text-red-500 dark:hover:bg-slate-800"
                         title={t("news.deleteTitle")}
                         aria-label={t("news.deleteTitle")}
                       >
@@ -891,14 +975,14 @@ export function NewsFeed({
                 </div>
 
                 {/* Post Content */}
-                <div className="px-4 py-2">
+                <div className="px-4 py-2 sm:px-5">
                   {item.title && (
-                    <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 mb-1.5">
+                    <h3 className="mb-1.5 text-base font-extrabold leading-snug tracking-tight text-slate-900 sm:text-lg dark:text-slate-100">
                       {item.title}
                     </h3>
                   )}
                   {item.content ? (
-                    <p className="text-sm sm:text-base text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed font-normal">
+                    <p className="whitespace-pre-wrap text-sm font-normal leading-relaxed text-slate-700 sm:text-[15px] dark:text-slate-200">
                       {item.content}
                     </p>
                   ) : null}
@@ -908,15 +992,16 @@ export function NewsFeed({
                 {imageUrl && (
                   <button
                     type="button"
-                    className="mt-2 block w-full bg-slate-950 flex items-center justify-center cursor-pointer overflow-hidden max-h-[520px] group"
+                    className="group/media relative mx-4 mt-2 block cursor-pointer overflow-hidden rounded-2xl border border-slate-200/70 bg-slate-950 dark:border-slate-800 sm:mx-5"
                     onClick={() => setLightboxImage(imageUrl)}
                     aria-label={item.title || t("news.imageAlt")}
                   >
                     <img
                       src={imageUrl}
                       alt={item.title || t("news.imageAlt")}
-                      className="w-full h-auto object-cover max-h-[520px] group-hover:scale-[1.01] transition duration-300"
+                      className="h-auto max-h-[520px] w-full object-cover transition duration-500 group-hover/media:scale-[1.015]"
                       loading="lazy"
+                      decoding="async"
                     />
                   </button>
                 )}
@@ -925,7 +1010,7 @@ export function NewsFeed({
                 {video && <NewsVideoPlayer video={video} title={item.title} posterUrl={imageUrl} />}
 
                 {/* Reaction Summary Bar */}
-                <div className="px-4 py-2 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800/80">
+                <div className="flex items-center justify-between border-b border-slate-100 px-4 py-2 text-xs text-slate-500 sm:px-5 dark:border-slate-800/80 dark:text-slate-400">
                   <div className="flex items-center gap-1.5">
                     {likesCount > 0 ? (
                       <>
@@ -1148,12 +1233,14 @@ export function NewsFeed({
             );
           })
         ) : (
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center shadow-sm">
-            <span className="text-4xl block mb-2">📰</span>
-            <b className="block text-slate-800 dark:text-slate-100 text-base mb-1">
+          <div className="rounded-3xl border border-dashed border-slate-300 bg-white/80 p-8 text-center shadow-sm sm:p-10 dark:border-slate-700 dark:bg-slate-900/80">
+            <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white shadow-md">
+              <Sparkles className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <b className="mb-1 block text-base font-extrabold text-slate-800 dark:text-slate-100">
               {isHome ? t("dashboard.noNews") : t("news.empty")}
             </b>
-            <p className="text-slate-500 text-sm mb-4">
+            <p className="mx-auto mb-4 max-w-sm text-sm leading-relaxed text-slate-500 dark:text-slate-400">
               {isHome ? t("dashboard.noNewsBody") : t("news.emptyHint")}
             </p>
             {isNewsAuthor && (
@@ -1171,11 +1258,22 @@ export function NewsFeed({
 
       {!loading && news.length > 0 && nextPage <= (newsQuery.data?.totalPages ?? 1) ? (
         <div className="flex flex-wrap justify-center gap-2 pt-4">
-          <button type="button" className="btn ghost sm" onClick={() => void loadMore()} disabled={loadingMore}>
+          <button
+            type="button"
+            className="btn ghost sm rounded-full border border-slate-200 bg-white/80 px-5 shadow-sm dark:border-slate-800 dark:bg-slate-900/80"
+            onClick={() => void loadMore()}
+            disabled={loadingMore}
+          >
             {loadingMore ? t("news.loadingMore") : t("news.loadMore")}
             {!loadingMore ? <ChevronDown className="h-4 w-4" aria-hidden="true" /> : null}
           </button>
         </div>
+      ) : null}
+
+      {!loading && news.length > 0 && nextPage > (newsQuery.data?.totalPages ?? 1) ? (
+        <p className="pt-4 text-center text-[11px] font-medium text-slate-400 dark:text-slate-500">
+          {t("news.feedHint")}
+        </p>
       ) : null}
 
       {/* Publish News Modal */}
@@ -1204,10 +1302,20 @@ export function NewsFeed({
                 <b className="text-sm font-bold text-slate-900 dark:text-slate-100">
                   {user?.name || t("profile.defaultName")}
                 </b>
-                <p className="text-xs text-slate-400 flex items-center gap-1">
-                  <Globe className="w-3 h-3" />
+                <p className="flex items-center gap-1 text-xs text-slate-400">
+                  <Globe className="h-3 w-3" />
                   <span>{t("news.visibleToAll")}</span>
                 </p>
+                {editingPost?.service ? (
+                  <span
+                    className={`mt-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                      SERVICE_BADGE_STYLES[editingPost.service.key] ?? SERVICE_BADGE_FALLBACK
+                    }`}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" aria-hidden="true" />
+                    {serviceDisplayName(editingPost.service)}
+                  </span>
+                ) : null}
               </div>
             </div>
 
@@ -1243,6 +1351,31 @@ export function NewsFeed({
                   className="w-full px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 text-sm"
                 />
               </div>
+
+              {!editingPost && publishableServices.length > 1 ? (
+                <div>
+                  <label
+                    htmlFor="n_service"
+                    className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300"
+                  >
+                    {t("news.publishAs")}
+                  </label>
+                  <select
+                    id="n_service"
+                    value={publishServiceKey}
+                    onChange={(e) => setPublishServiceKey(e.target.value)}
+                    disabled={saving}
+                    className="w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
+                  >
+                    {publishableServices.map((service) => (
+                      <option key={service.id} value={service.key}>
+                        {serviceDisplayName(service)}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[11px] text-slate-400">{t("news.publishServiceHint")}</p>
+                </div>
+              ) : null}
 
               <label className="flex items-center gap-2 cursor-pointer select-none bg-amber-50 dark:bg-amber-950/30 p-2.5 rounded-xl border border-amber-200 dark:border-amber-900/50">
                 <input

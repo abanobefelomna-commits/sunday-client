@@ -1,6 +1,7 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { queryOne } from '@/src/server/db';
 import {
+  getAccessContext,
   getAuthUser,
   jsonResponse,
   badRequest,
@@ -8,6 +9,7 @@ import {
   serverError,
   unauthorized,
 } from '@/src/server/middleware';
+import { checkNewsPostScope } from '@/src/server/news-service';
 import { mediaVersion } from '@/src/server/upload';
 import { isUuid } from '@/src/server/validation';
 import { requireTenantContext } from '@/src/server/tenant/context';
@@ -22,6 +24,9 @@ async function GETHandler(
     if (!auth) return unauthorized();
     const { id } = await params;
     if (!isUuid(id)) return badRequest('معرّف الخبر غير صالح');
+
+    const access = await getAccessContext(auth);
+    if (!(await checkNewsPostScope(access, id)).visible) return notFound('الصورة غير موجودة');
 
     const { churchId } = requireTenantContext();
     const row = await queryOne<{ image: string | null; updatedAt: Date | null }>(

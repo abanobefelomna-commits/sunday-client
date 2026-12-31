@@ -34,6 +34,16 @@ import { isPushDeliveryConfigured, pushDeps } from '@/src/server/push/runtime';
 import { sendNewsPublished } from '@/src/server/push/service';
 import { supportsNewsEngagement } from '@/src/server/news-engagement';
 import { supportsNewsVideo } from '@/src/server/news-schema';
+import {
+  NEWS_SERVICE_JOIN,
+  audienceServiceIds,
+  loadNewsRecipientIds,
+  publishableServices,
+  resolveNewsAudience,
+  resolveNewsPublishService,
+  supportsNewsService,
+  toServiceBadge,
+} from '@/src/server/news-service';
 
 async function GETHandler(req: Request) {
   try {
@@ -49,6 +59,15 @@ async function GETHandler(req: Request) {
 
     const hasVideo = await supportsNewsVideo();
     const hasEngagement = await supportsNewsEngagement();
+    // The feed is one list for everybody; the server decides which services'
+    // posts reach this account. A browser-supplied service/church is never used.
+    const hasService = await supportsNewsService();
+    const access = await getAccessContext(auth);
+    const serviceIds = audienceServiceIds(await resolveNewsAudience(access));
+    const params: unknown[] = hasEngagement
+      ? [search, limit, offset, auth.sub]
+      : [search, limit, offset];
+    const serviceParam = hasService ? params.push(serviceIds) : 0;
     const rows = await query<{
       id: string;
       title: string | null;
@@ -75,6 +94,9 @@ async function GETHandler(req: Request) {
       commentsCount: number;
       likedByMe: boolean;
       totalCount: number;
+      serviceId?: string | null;
+      serviceKey?: string | null;
+      serviceName?: string | null;
     }>(
       `SELECT
          n."id", n."title", n."content",
@@ -86,6 +108,7 @@ async function GETHandler(req: Request) {
          n."createdAt", n."updatedAt",
          ${hasVideo ? 'n."videoUrl", n."videoProvider", n."videoId", n."videoThumbnail",' : ''}
          u."name" AS "authorUserName",
+         ${hasService ? 'ns."id" AS "serviceId", ns."key" AS "serviceKey", ns."name" AS "serviceName",' : ''}
          u."role" AS "authorUserRole",
          (u."avatar" IS NOT NULL AND u."avatar" <> '') AS "authorHasAvatar",
          CASE WHEN u."avatar" IS NOT NULL AND u."avatar" <> '' AND u."avatar" NOT LIKE 'data:%' AND u."avatar" NOT LIKE 'r2:%'
@@ -106,10 +129,12 @@ async function GETHandler(req: Request) {
          COUNT(*) OVER()::int AS "totalCount"
        FROM "news" n
        LEFT JOIN "users" u ON u."id" = n."authorId"
+       ${hasService ? NEWS_SERVICE_JOIN : ''}
        WHERE ($1::text IS NULL OR n."content" ILIKE '%' || $1 || '%' ESCAPE '\\' OR n."title" ILIKE '%' || $1 || '%' ESCAPE '\\')
+         ${hasService ? `AND ($${serviceParam}::uuid[] IS NULL OR ns."id" = ANY($${serviceParam}::uuid[]))` : ''}
        ORDER BY n."createdAt" DESC, n."id" DESC
        LIMIT $2 OFFSET $3`,
-      hasEngagement ? [search, limit, offset, auth.sub] : [search, limit, offset],
+      params,
     );
 
     const total = rows[0]?.totalCount ?? 0;
@@ -145,6 +170,9 @@ async function GETHandler(req: Request) {
         likesCount: Number(r.likesCount) || 0,
         commentsCount: Number(r.commentsCount) || 0,
         likedByMe: Boolean(r.likedByMe),
+        // Source service of the post, shown as a small badge. Null on churches
+        // that have not run migration 030 yet.
+        service: toServiceBadge(r.serviceId, r.serviceKey, r.serviceName),
         author: r.authorId
           ? {
               id: r.authorId,
@@ -163,6 +191,7 @@ async function GETHandler(req: Request) {
       page,
       limit,
       totalPages: Math.ceil(total / limit),
+      publishableServices: hasService ? publishableServices(access) : [],
     });
   } catch (error: unknown) {
     console.error('Get news error:', error instanceof Error ? error.name : 'UnknownError');
@@ -177,7 +206,9 @@ async function POSTHandler(req: Request) {
 
     const access = await getAccessContext(auth);
     const canWriteNews =
-      access.privileged || access.permissions?.includes('news.write');
+      access.privileged ||
+      access.permissions?.includes('news.write') ||
+      (access.adminServiceIds?.length ?? 0) > 0;
     if (!canWriteNews) {
       return forbidden('ليس لديك صلاحية لنشر الأخبار');
     }
@@ -187,6 +218,7 @@ async function POSTHandler(req: Request) {
     let isPinned = false;
     let imageUrl: string | null = null;
     let rawVideoUrl = '';
+    let rawServiceKey: unknown = null;
     let pendingImageFile: File | null = null;
 
     const contentType = req.headers.get('content-type') || '';
@@ -195,6 +227,7 @@ async function POSTHandler(req: Request) {
       const formData = await req.formData();
       rawContent = formData.get('content') ?? '';
       rawTitle = formData.get('title');
+      rawServiceKey = formData.get('serviceKey');
       const pinnedValue = formData.get('isPinned');
       if (pinnedValue !== null && pinnedValue !== 'true' && pinnedValue !== 'false') {
         return badRequest('قيمة تثبيت المنشور غير صالحة');
@@ -230,6 +263,7 @@ async function POSTHandler(req: Request) {
       }
       rawContent = body.content ?? '';
       rawTitle = body.title ?? null;
+      rawServiceKey = body.serviceKey ?? null;
       if (body.isPinned !== undefined && typeof body.isPinned !== 'boolean') {
         return badRequest('قيمة تثبيت المنشور غير صالحة');
       }
@@ -247,6 +281,17 @@ async function POSTHandler(req: Request) {
       return badRequest('عنوان المنشور أو نصه غير صالح');
     }
     const { content, title } = validateNewsPostText({ title: rawTitle, content: rawContent });
+
+    // The post belongs to exactly one service, validated on the server: the
+    // client may only name it, and only a service the account may publish to.
+    const hasService = await supportsNewsService();
+    const publishService = await resolveNewsPublishService(access, req, rawServiceKey);
+    if (!publishService.ok) {
+      return publishService.status === 403
+        ? forbidden(publishService.message)
+        : badRequest(publishService.message);
+    }
+    const serviceId = publishService.serviceId;
 
     let video: ValidatedVideo | null = null;
     if (rawVideoUrl.trim()) {
@@ -310,9 +355,9 @@ async function POSTHandler(req: Request) {
             `INSERT INTO "news" (
                "id", "title", "content", "image", "isPinned", "authorName", "authorRole",
                "authorId", "videoUrl", "videoProvider", "videoId", "videoThumbnail",
-               "createdAt", "updatedAt"
+               "createdAt", "updatedAt"${hasService ? ', "serviceId"' : ''}
              )
-             VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), now())
+             VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), now()${hasService ? ', $12' : ''})
              RETURNING *`,
             [
               title,
@@ -326,15 +371,16 @@ async function POSTHandler(req: Request) {
               video.provider,
               video.videoId,
               video.thumbnailUrl,
+              ...(hasService ? [serviceId] : []),
             ],
           )
         : await queryOne(
             `INSERT INTO "news" (
-               "id", "title", "content", "image", "isPinned", "authorName", "authorRole", "authorId", "createdAt", "updatedAt"
+               "id", "title", "content", "image", "isPinned", "authorName", "authorRole", "authorId", "createdAt", "updatedAt"${hasService ? ', "serviceId"' : ''}
              )
-             VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, now(), now())
+             VALUES (uuid_generate_v4(), $1, $2, $3, $4, $5, $6, $7, now(), now()${hasService ? ', $8' : ''})
              RETURNING *`,
-            [title, content, imageUrl, isPinned, authorName, authorRole, authorId],
+            [title, content, imageUrl, isPinned, authorName, authorRole, authorId, ...(hasService ? [serviceId] : [])],
           );
     } catch (dbError) {
       if (storedImage) {
@@ -378,6 +424,10 @@ async function POSTHandler(req: Request) {
         nextRef: null,
       });
     }
+    const recipientIds = createdId && hasService
+      ? await loadNewsRecipientIds(serviceId)
+      : null;
+
     if (createdId) {
       try {
         const notificationType = isPinned
@@ -390,6 +440,7 @@ async function POSTHandler(req: Request) {
           title,
           authorId,
           type: notificationType,
+          recipientIds,
         });
       } catch (inAppError) {
         console.warn(
@@ -407,6 +458,7 @@ async function POSTHandler(req: Request) {
             excludeUserId: authorId,
             timeZone: requireTenantContext().timezone,
             kind: isPinned ? 'announcement' : video ? 'video' : 'news',
+            recipientIds,
           },
           await pushDeps(),
         );

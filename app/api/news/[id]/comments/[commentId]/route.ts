@@ -13,6 +13,7 @@ import {
   canModerateNewsEngagement,
   supportsNewsEngagement,
 } from '@/src/server/news-engagement';
+import { checkNewsPostScope } from '@/src/server/news-service';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -38,6 +39,8 @@ async function DELETEHandler(
     if (!UUID_PATTERN.test(id) || !UUID_PATTERN.test(commentId)) {
       return notFound('التعليق غير موجود');
     }
+    const access = await getAccessContext(auth);
+    if (!(await checkNewsPostScope(access, id)).visible) return notFound('التعليق غير موجود');
     if (!(await supportsNewsEngagement())) return engagementMigrationRequired();
 
     const existing = await queryOne<{
@@ -54,7 +57,6 @@ async function DELETEHandler(
     );
     if (!existing) return notFound('التعليق غير موجود');
 
-    const access = await getAccessContext(auth);
     const allowed =
       existing.userId === auth.sub ||
       canModerateNewsEngagement(access, auth.sub, existing.postAuthorId);

@@ -19,6 +19,11 @@ import {
 } from '@/src/server/news-media';
 import { supportsNewsEngagement } from '@/src/server/news-engagement';
 import { supportsNewsVideo } from '@/src/server/news-schema';
+import { isServiceAdmin } from '@/src/server/access';
+import {
+  canManageNewsPostService,
+  checkNewsPostScope,
+} from '@/src/server/news-service';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -32,6 +37,10 @@ async function GETHandler(
 
     const { id } = await params;
     if (!UUID_PATTERN.test(id)) return notFound('الخبر غير موجود');
+
+    const access = await getAccessContext(auth);
+    const scope = await checkNewsPostScope(access, id);
+    if (!scope.visible) return notFound('الخبر غير موجود');
 
     const hasVideo = await supportsNewsVideo();
     const hasEngagement = await supportsNewsEngagement();
@@ -157,25 +166,31 @@ async function PATCHHandler(
     const { id } = await params;
     if (!UUID_PATTERN.test(id)) return notFound('الخبر غير موجود');
 
-    const existing = await queryOne<{
-      id: string;
-      authorId: string | null;
-      title: string | null;
-      content: string;
-      image: string | null;
-    }>(
-      `SELECT "id", "authorId", "title", "content", "image" FROM "news" WHERE "id" = $1 LIMIT 1`,
-      [id],
-    );
+    const access = await getAccessContext(auth);
+    const scope = await checkNewsPostScope(access, id);
+    const existing = scope.visible
+      ? await queryOne<{
+          id: string;
+          authorId: string | null;
+          title: string | null;
+          content: string;
+          image: string | null;
+        }>(
+          `SELECT "id", "authorId", "title", "content", "image" FROM "news" WHERE "id" = $1 LIMIT 1`,
+          [id],
+        )
+      : null;
     if (!existing) {
       return notFound('الخبر غير موجود');
     }
 
-    const access = await getAccessContext(auth);
+    const canManage = canManageNewsPostService(access, scope.serviceId);
     const canEdit =
-      access.privileged ||
-      access.permissions.includes('news.write') ||
-      existing.authorId === auth.sub;
+      existing.authorId === auth.sub ||
+      (canManage &&
+        (access.privileged ||
+          access.permissions.includes('news.write') ||
+          isServiceAdmin(access, scope.serviceId)));
     if (!canEdit) return forbidden('غير مسموح بتعديل هذا الخبر');
 
     const contentType = req.headers.get('content-type') || '';
@@ -422,17 +437,23 @@ async function DELETEHandler(
 
     const { id } = await params;
     if (!UUID_PATTERN.test(id)) return notFound('الخبر غير موجود');
-    const existing = await queryOne<{ id: string; authorId: string | null; image: string | null }>(
-      `SELECT "id", "authorId", "image" FROM "news" WHERE "id" = $1 LIMIT 1`,
-      [id],
-    );
+    const access = await getAccessContext(auth);
+    const scope = await checkNewsPostScope(access, id);
+    const existing = scope.visible
+      ? await queryOne<{ id: string; authorId: string | null; image: string | null }>(
+          `SELECT "id", "authorId", "image" FROM "news" WHERE "id" = $1 LIMIT 1`,
+          [id],
+        )
+      : null;
     if (!existing) return notFound('الخبر غير موجود');
 
-    const access = await getAccessContext(auth);
+    const canManage = canManageNewsPostService(access, scope.serviceId);
     const canDelete =
-      access.privileged ||
-      access.permissions.includes('news.write') ||
-      existing.authorId === auth.sub;
+      existing.authorId === auth.sub ||
+      (canManage &&
+        (access.privileged ||
+          access.permissions.includes('news.write') ||
+          isServiceAdmin(access, scope.serviceId)));
     if (!canDelete) return forbidden('غير مسموح بحذف هذا الخبر');
 
     await query(`DELETE FROM "news" WHERE "id" = $1`, [id]);

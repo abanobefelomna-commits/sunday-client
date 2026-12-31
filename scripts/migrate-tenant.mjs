@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * Verify an existing church database and, only when explicitly requested,
- * apply the pending tenant migrations 018 through 029 in order after
+ * apply the pending tenant migrations 018 through 030 in order after
  * confirming the target identity, migration history, and backup.
  * New tenant databases are provisioned through the generated schema bundle.
  *
  * Read-only:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug>
- * Apply all pending 018-029:
+ * Apply all pending 018-030:
  *   node scripts/migrate-tenant.mjs --url <connection> --church-id <uuid> --slug <slug> \
  *     --apply --backup-reference <snapshot-id> --confirm-tenant-migration
  * Apply one migration:
@@ -64,6 +64,7 @@ const TARGETS = [
   '027_news_engagement',
   '028_role_decision_notifications',
   '029_r2_media_storage',
+  '030_news_service',
 ];
 
 const requested = normalizeRequestedMigrations(optionAll('--migration'));
@@ -433,6 +434,36 @@ async function inspectTarget(name) {
         : 'R2 media storage schema is incomplete',
     };
   }
+  if (name === '030_news_service') {
+    const [column] = await sql.query(
+      `SELECT COUNT(*)::int AS "columns"
+       FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND table_name = 'news'
+         AND column_name = 'serviceId'`,
+    );
+    const indexes = await sql.query(
+      `SELECT indexname FROM pg_indexes
+       WHERE schemaname = 'public'
+         AND indexname = 'IDX_news_service_created'`,
+    );
+    const constraints = await sql.query(
+      `SELECT 1
+       FROM pg_constraint
+       WHERE conrelid = to_regclass('public.news')
+         AND conname = 'FK_news_service'`,
+    );
+    const ok =
+      column?.columns === 1 &&
+      indexes.length === 1 &&
+      constraints.length === 1;
+    return {
+      ok,
+      detail: ok
+        ? 'news.serviceId column, foreign key and feed index are present'
+        : 'news service column, foreign key or feed index is missing',
+    };
+  }
   if (name === '027_news_engagement') {
     const [objects] = await sql.query(
       `SELECT
@@ -489,7 +520,7 @@ try {
   const missingTables = ['tenant_identity', 'tenant_migrations', 'users', 'servants', 'classes']
     .filter((name) => !tables.has(name));
   if (missingTables.length > 0) {
-    fail(`Tenant schema is not ready for migrations 018-029; missing required tables: ${missingTables.join(', ')}.`);
+    fail(`Tenant schema is not ready for migrations 018-030; missing required tables: ${missingTables.join(', ')}.`);
   }
 
   const identities = await sql.query(
@@ -537,6 +568,12 @@ try {
   const queue = requested.length
     ? TARGETS.filter((name) => requested.includes(name))
     : TARGETS.filter((name) => !applied.has(name));
+  if (queue.includes('030_news_service')) {
+    const legacy = await inspectTarget('023_services_foundation');
+    if (!legacy.ok) {
+      fail('030_news_service requires migration 023_services_foundation to be recorded and verified.');
+    }
+  }
 
   if (queue.length === 0) {
     for (const name of TARGETS) {
@@ -545,7 +582,7 @@ try {
         fail(`${name} is recorded but its schema is incomplete; refusing to continue.`);
       }
     }
-    console.log('All target migrations 018-029 are already recorded and verified; no changes made.');
+    console.log('All target migrations 018-030 are already recorded and verified; no changes made.');
     process.exit(0);
   }
 

@@ -49,8 +49,16 @@ export interface NewsItem {
   commentsCount?: number;
   /** Whether the signed-in member has liked this post. */
   likedByMe?: boolean;
+  /** Owning service of the post, shown as a small source badge. */
+  service?: NewsServiceBadge | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface NewsServiceBadge {
+  id: string;
+  key: "sunday_school" | "preparatory" | "secondary";
+  name: string;
 }
 
 export interface NewsResponse {
@@ -59,6 +67,8 @@ export interface NewsResponse {
   page: number;
   limit: number;
   totalPages: number;
+  /** Services this account may publish to (empty on legacy single-service churches). */
+  publishableServices?: NewsServiceBadge[];
 }
 
 export interface NewsComment {
@@ -1022,10 +1032,15 @@ export async function createNews(
     imageFile?: File | null;
     /** External video URL (YouTube, Vimeo, or direct HTTPS MP4/WebM). */
     videoUrl?: string | null;
+    /** Service the post is published from; validated on the server. */
+    serviceKey?: string | null;
   },
 ): Promise<NewsItem> {
   const formData = new FormData();
   formData.append('content', data.content);
+  if (data.serviceKey) {
+    formData.append('serviceKey', data.serviceKey);
+  }
   if (data.title && data.title.trim()) {
     formData.append('title', data.title.trim());
   }

@@ -610,6 +610,38 @@ test('sendNewsPublished excludes the publisher when excludeUserId is provided', 
   assert.match(newsRoute, /notifyNewsPublishedInApp/);
 });
 
+test('sendNewsPublished intersects recipientIds with the church news audience', async () => {
+  const other = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  const { store, calls } = fakeStore({ audienceIds: [USER_A, USER_B, other] });
+  const { messaging } = fakeMessaging();
+  await service.sendNewsPublished(
+    {
+      churchId: CHURCH_A,
+      postId: 'post-service-scope',
+      excludeUserId: USER_A,
+      recipientIds: [USER_A, USER_B],
+    },
+    { store, messaging },
+  );
+  assert.deepEqual(calls.audience[0], { churchId: CHURCH_A, preference: 'newsPublished' });
+  assert.deepEqual(calls.active[0].userIds, [USER_B]);
+
+  // A recipient id that is not in the church's opted-in audience is ignored
+  // (intersection, never union or widening).
+  const second = fakeStore({ audienceIds: [USER_A, USER_B] });
+  const secondMsg = fakeMessaging();
+  await service.sendNewsPublished(
+    {
+      churchId: CHURCH_A,
+      postId: 'post-service-scope-2',
+      recipientIds: [other],
+    },
+    { store: second.store, messaging: secondMsg.messaging },
+  );
+  assert.deepEqual(second.calls.active[0].userIds, []);
+  assert.equal(second.calls.claim[0].churchId, CHURCH_A);
+});
+
 test('a published post pushes to the registered device and logs success', async () => {
   const token = tokenFor(7);
   const fake = fakeStore({ audienceIds: [USER_A, USER_B], tokens: [token] });

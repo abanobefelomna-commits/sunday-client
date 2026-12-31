@@ -519,13 +519,16 @@ export async function sendNewsPublished(
     excludeUserId?: string | null;
     timeZone?: string | null;
     kind?: 'news' | 'video' | 'announcement';
+    /** Readers of the post's service; null/omitted keeps church-wide delivery. */
+    recipientIds?: string[] | null;
   },
   deps: PushDeps,
 ): Promise<SendResult> {
   const allUserIds = await deps.store.audience(input.churchId, 'newsPublished');
-  const userIds = input.excludeUserId
-    ? allUserIds.filter((id) => id !== input.excludeUserId)
-    : allUserIds;
+  const allowed = input.recipientIds ? new Set(input.recipientIds) : null;
+  const userIds = (allowed ? allUserIds.filter((id) => allowed.has(id)) : allUserIds).filter(
+    (id) => !input.excludeUserId || id !== input.excludeUserId,
+  );
   return sendPushToUsers(
     {
       churchId: input.churchId,

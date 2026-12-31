@@ -34,9 +34,10 @@ function readTenantTargetsFromRunner() {
   return [...match[1].matchAll(/'([^']+)'/g)].map((entry) => entry[1]);
 }
 
-test('tenant migration targets include 029 last and match the bundled SQL directory', () => {
+test('tenant migration targets include 030 last and match the bundled SQL directory', () => {
   const targets = readTenantTargetsFromRunner();
-  assert.equal(targets.at(-1), '029_r2_media_storage');
+  assert.equal(targets.at(-1), '030_news_service');
+  assert.equal(targets.includes('029_r2_media_storage'), true);
   assert.equal(targets.includes('018_branding_news_synaxarium'), true);
   assert.equal(new Set(targets).size, targets.length);
 
@@ -55,6 +56,8 @@ test('tenant migration targets include 029 last and match the bundled SQL direct
   const source = read('scripts/migrate-tenant.mjs');
   assert.match(source, /discoverTenantMigrationFiles\(TARGETS, files\)/);
   assert.match(source, /name === '029_r2_media_storage'/);
+  assert.match(source, /name === '030_news_service'/);
+  assert.match(source, /IDX_news_service_created/);
   assert.match(source, /media_objects_provider_check/);
   assert.match(source, /media_objects_category_check/);
   assert.match(source, /media_objects_object_key_unique/);

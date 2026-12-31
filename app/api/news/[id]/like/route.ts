@@ -1,6 +1,7 @@
 import { withTenant } from '@/src/server/tenant/route';
 import { query, queryOne } from '@/src/server/db';
 import {
+  getAccessContext,
   getAuthUser,
   jsonResponse,
   notFound,
@@ -8,6 +9,7 @@ import {
   unauthorized,
 } from '@/src/server/middleware';
 import { supportsNewsEngagement } from '@/src/server/news-engagement';
+import { checkNewsPostScope } from '@/src/server/news-service';
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -53,6 +55,8 @@ async function POSTHandler(
 
     const { id } = await params;
     if (!UUID_PATTERN.test(id)) return notFound('الخبر غير موجود');
+    const access = await getAccessContext(auth);
+    if (!(await checkNewsPostScope(access, id)).visible) return notFound('الخبر غير موجود');
     if (!(await supportsNewsEngagement())) return engagementMigrationRequired();
     if (!(await resolveNews(id))) return notFound('الخبر غير موجود');
 
@@ -82,6 +86,8 @@ async function DELETEHandler(
 
     const { id } = await params;
     if (!UUID_PATTERN.test(id)) return notFound('الخبر غير موجود');
+    const access = await getAccessContext(auth);
+    if (!(await checkNewsPostScope(access, id)).visible) return notFound('الخبر غير موجود');
     if (!(await supportsNewsEngagement())) return engagementMigrationRequired();
     if (!(await resolveNews(id))) return notFound('الخبر غير موجود');
 

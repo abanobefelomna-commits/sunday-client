@@ -5596,3 +5596,23 @@ html[data-christmas="true"] .activities-games {
     transition: none;
   }
 }
+@keyframes news-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.news-card-in {
+  animation: news-card-in 0.35s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .news-card-in {
+    animation: none;
+  }
+}
