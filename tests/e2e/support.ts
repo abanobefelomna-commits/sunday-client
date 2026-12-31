@@ -382,6 +382,66 @@ export const NOTIFICATION_PREFERENCES = {
   attendanceAlert: true,
 };
 
+export const TODAY = {
+  today: "2026-12-30",
+  absent: [],
+  followUps: [],
+  birthdays: [],
+  attendanceSummary: {
+    present: 17,
+    absent: 2,
+    late: 1,
+    excused: 0,
+    recorded: 20,
+  },
+  todayAbsent: [
+    {
+      id: "child-2",
+      childId: "child-2",
+      name: "Mariam Adel Ibrahim Hanna",
+      className: "First Grade",
+      parentPhone: "01000000001",
+      date: "2026-12-30",
+      avatar: null,
+      hasAvatar: false,
+      avatarVersion: null,
+    },
+    {
+      id: "child-3",
+      childId: "child-3",
+      name: "Youhanna Tarek",
+      className: "Second Grade",
+      parentPhone: "01000000003",
+      date: "2026-12-30",
+      avatar: null,
+      hasAvatar: false,
+      avatarVersion: null,
+    },
+  ],
+  servantAttendanceSummary: {
+    present: 8,
+    absent: 1,
+    late: 1,
+    excused: 0,
+    recorded: 10,
+  },
+  todayAbsentServants: [
+    {
+      id: "servant-2",
+      servantId: "servant-2",
+      name: "Boutros Emad",
+      role: "خادم",
+      classId: "class-2",
+      className: "Second Grade",
+      classGrade: "second",
+      date: "2026-12-30",
+      avatar: null,
+      hasAvatar: false,
+      avatarVersion: null,
+    },
+  ],
+};
+
 export type MockUser = typeof USER & {
   permissions?: string[] | null;
   [key: string]: unknown;
@@ -396,6 +456,8 @@ type ApiMockOptions = {
   children?: unknown;
   /** Override the GET /api/servants response. */
   servants?: unknown;
+  /** Override the GET /api/today response. */
+  today?: unknown;
   /** Initial follow-up cases for stateful PATCH/POST handling. */
   followUps?: Array<Record<string, unknown>>;
 };
@@ -453,6 +515,11 @@ export async function installApiMocks(page: Page, options: ApiMockOptions = {}) 
 
     if (path === "/api/analytics/overview") {
       await route.fulfill(json(ANALYTICS));
+      return;
+    }
+
+    if (path === "/api/today" && method === "GET") {
+      await route.fulfill(json(options.today ?? TODAY));
       return;
     }
 

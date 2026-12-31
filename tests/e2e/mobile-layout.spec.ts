@@ -10,6 +10,7 @@ import {
 
 const AUTHENTICATED_PAGES = [
   "/dashboard",
+  "/today",
   "/children",
   "/classes",
   "/attendance",

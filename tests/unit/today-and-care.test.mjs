@@ -22,3 +22,43 @@ test('every attendance write path opens follow-ups for consecutive absences', ()
     assert.match(read(file), /await openFollowUpsForConsecutiveAbsences\(/, file);
   }
 });
+
+test('today API keeps legacy fields and adds tenant-scoped servant attendance', () => {
+  const route = read('app/api/today/route.ts');
+  assert.match(route, /readScopeClassIds\(access\)/);
+  assert.match(route, /servantAttendanceClassScope\(access\)/);
+  assert.match(route, /canReadServantAttendance\(access, null\)/);
+  assert.match(route, /ensureServantAttendanceSchema\(churchId\)/);
+  assert.match(route, /getTenantContext\(\)/);
+  assert.match(route, /timeZone: tenant\?\.timezone \|\| 'Africa\/Cairo'/);
+  assert.match(route, /تعذر تحميل شاشة النهارده/);
+  assert.match(route, /servantAttendanceSummary/);
+  assert.match(route, /todayAbsentServants/);
+
+  const server = read('src/server/today.ts');
+  assert.match(server, /COUNT\(DISTINCT a\."childId"\)/);
+  assert.match(server, /GROUP BY "servantId"/);
+  assert.match(server, /bool_or\("status" IN \('present', 'late'\)\)/);
+  assert.match(server, /a\."churchId" = \$1/);
+  assert.match(server, /c\."churchId" = \$1/);
+  assert.match(server, /DISTINCT ON \(tr\."servantId"\)/);
+  assert.match(server, /a\."date" = \$2::date/);
+});
+
+test('today page exposes separate children/servant sections and reduced-motion CSS', () => {
+  const page = read('app/today/page.tsx');
+  assert.match(page, /الأطفال الغائبون اليوم/);
+  assert.match(page, /الخدام الغائبون اليوم/);
+  assert.match(page, /today-children-present-count/);
+  assert.match(page, /today-children-absent-count/);
+  assert.match(page, /today-servants-present-count/);
+  assert.match(page, /today-servants-absent-count/);
+  assert.match(page, /today-all-clear/);
+  assert.doesNotMatch(page, /new Date\(\)\.toISOString/);
+
+  const css = read('app/today/today.module.css');
+  assert.match(css, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(css, /@media \(min-width: 900px\)/);
+  assert.match(css, /\.panelChildren/);
+  assert.match(css, /\.panelServants/);
+});
