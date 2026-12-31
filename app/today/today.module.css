@@ -1199,3 +1199,521 @@
     transform: none;
   }
 }
+
+/* =====================================================================
+   Elegant polish & motion layer
+   Rules: transform/opacity only on pseudo-elements and inner nodes. The
+   framer-motion wrappers (hero, panels, items) own their own transform, so
+   nothing here animates the transform of those wrapper elements.
+   ===================================================================== */
+
+/* ---- Ambient page glow ------------------------------------------------ */
+
+.page {
+  position: relative;
+  isolation: isolate;
+}
+
+.page::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-inline: 0;
+  inset-block-start: -40px;
+  height: 340px;
+  background:
+    radial-gradient(46% 70% at 82% 0%, color-mix(in srgb, var(--pri) 12%, transparent), transparent 70%),
+    radial-gradient(40% 60% at 14% 10%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%);
+  pointer-events: none;
+  animation: ambientBreathe 12s ease-in-out infinite alternate;
+}
+
+/* ---- Hero ------------------------------------------------------------- */
+
+.hero::before {
+  animation: auroraA 16s ease-in-out infinite alternate;
+}
+
+.hero::after {
+  animation: auroraB 19s ease-in-out infinite alternate;
+}
+
+.heroTitle {
+  padding-block: 3px;
+  color: var(--ink);
+  background: linear-gradient(
+    110deg,
+    var(--ink) 0%,
+    var(--ink) 36%,
+    var(--pri) 64%,
+    var(--accent) 100%
+  );
+  background-size: 220% 100%;
+  background-position: 100% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: titleSheen 7s ease-in-out infinite alternate;
+}
+
+.heroEyebrow svg {
+  animation: twinkle 2.8s ease-in-out infinite;
+}
+
+.datePill {
+  animation: chipIn 0.55s var(--today-ease) 0.12s backwards;
+}
+
+.refreshBtn svg {
+  transition: transform 0.4s var(--today-ease);
+}
+
+.heroArt::before {
+  content: "";
+  position: absolute;
+  inset: -7%;
+  border-radius: 50%;
+  border: 1.5px dashed color-mix(in srgb, var(--pri) 32%, transparent);
+  pointer-events: none;
+  animation: orbitSpin 30s linear infinite;
+}
+
+.heroArtHalo {
+  animation: haloSway 7s ease-in-out infinite;
+}
+
+.heroArtIcon {
+  animation: iconFloat 5s ease-in-out infinite;
+}
+
+.heroArtBadge::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  border: 2px solid var(--ok);
+  opacity: 0;
+  pointer-events: none;
+  animation: badgePing 2.6s ease-out infinite;
+}
+
+/* ---- Stat cards ------------------------------------------------------- */
+
+.statPresent {
+  --stat-accent: var(--ok);
+}
+
+.statAbsent {
+  --stat-accent: var(--danger);
+}
+
+/* `backwards` (not `both`) so the hover lift is not frozen by the finished
+   entrance animation. */
+.statCard {
+  animation: cardRise 0.5s var(--today-ease) backwards;
+}
+
+.statCard::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: 0;
+  width: 0;
+  height: 3px;
+  border-end-end-radius: 999px;
+  background: var(--stat-accent, var(--pri));
+  animation: accentGrow 0.85s var(--today-ease) 0.3s forwards;
+}
+
+.statIcon {
+  transition: transform 0.28s var(--today-ease);
+  animation: iconPop 0.55s var(--today-ease) 0.15s backwards;
+}
+
+/* ---- Panels ----------------------------------------------------------- */
+
+.panelHead {
+  padding-block-end: 14px;
+  margin-block-end: 14px;
+  border-block-end: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+}
+
+.panelIcon {
+  position: relative;
+}
+
+.panelIcon::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1.5px solid currentColor;
+  opacity: 0;
+  pointer-events: none;
+  animation: ringPulse 3.4s ease-out infinite;
+}
+
+.countPill {
+  animation: pillPop 0.55s var(--today-ease) 0.2s backwards;
+}
+
+/* ---- Absentee rows ---------------------------------------------------- */
+
+.personRow {
+  position: relative;
+  overflow: hidden;
+}
+
+.personRow::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 20%;
+  width: 3px;
+  border-start-end-radius: 999px;
+  border-end-end-radius: 999px;
+  background: var(--danger);
+  opacity: 0.5;
+  transform: scaleY(0.55);
+  transition:
+    opacity 0.22s ease,
+    transform 0.28s var(--today-ease);
+}
+
+.panelServants .personRow::before {
+  background: var(--violet);
+}
+
+.avatar.avatar {
+  transition:
+    box-shadow 0.22s ease,
+    transform 0.28s var(--today-ease);
+}
+
+.absentBadge::before {
+  animation: dotPulse 1.8s ease-in-out infinite;
+}
+
+.waBtn {
+  --wa: #1fa855;
+  transition:
+    color 0.18s ease,
+    border-color 0.18s ease,
+    background 0.18s ease;
+}
+
+.waBtn svg {
+  transition: transform 0.28s var(--today-ease);
+}
+
+/* ---- Calm states ------------------------------------------------------ */
+
+.allClearInner {
+  --sweep: 1;
+  position: relative;
+  overflow: hidden;
+}
+
+[dir="rtl"] .allClearInner {
+  --sweep: -1;
+}
+
+.allClearInner::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -45%;
+  width: 38%;
+  background: linear-gradient(
+    100deg,
+    transparent,
+    color-mix(in srgb, #ffffff 30%, transparent),
+    transparent
+  );
+  transform: translateX(0) skewX(-18deg);
+  pointer-events: none;
+  animation: sheenSweep 6s ease-in-out 1.2s infinite;
+}
+
+.allClearSparkle {
+  animation: twinkle 3s ease-in-out infinite;
+}
+
+.positiveEmptyIcon {
+  animation:
+    emptyIconPop 0.45s var(--today-ease) both,
+    softFloat 4.6s ease-in-out 0.6s infinite;
+}
+
+/* ---- Secondary lists -------------------------------------------------- */
+
+.secondaryRow {
+  transition: background 0.18s ease;
+}
+
+.secondaryIcon {
+  transition: transform 0.28s var(--today-ease);
+}
+
+/* ---- Hover (pointer devices only) ------------------------------------- */
+
+@media (hover: hover) {
+  .refreshBtn:hover:not(:disabled) svg {
+    transform: rotate(90deg);
+  }
+
+  .statCard:hover .statIcon {
+    transform: rotate(-8deg) scale(1.08);
+  }
+
+  .personRow:hover::before {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+
+  .panelChildren .personRow:hover .avatar {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--pri) 15%, transparent);
+    transform: scale(1.04);
+  }
+
+  .panelServants .personRow:hover .avatar {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--violet) 17%, transparent);
+    transform: scale(1.04);
+  }
+
+  /* Triple class beats the global `.btn.ghost:hover` regardless of load order. */
+  .waBtn.waBtn.waBtn:hover {
+    color: var(--wa);
+    border-color: color-mix(in srgb, var(--wa) 45%, var(--line));
+    background: color-mix(in srgb, var(--wa) 9%, var(--card));
+  }
+
+  .waBtn:hover svg {
+    transform: scale(1.16) rotate(-6deg);
+  }
+
+  .secondaryRow:hover {
+    background: color-mix(in srgb, var(--pri) 5%, transparent);
+  }
+
+  .secondaryPanel:hover .secondaryIcon {
+    transform: scale(1.08);
+  }
+}
+
+/* ---- Keyframes -------------------------------------------------------- */
+
+@keyframes ambientBreathe {
+  from {
+    opacity: 0.7;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes auroraA {
+  from {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(38px, 26px, 0) scale(1.18);
+  }
+}
+
+@keyframes auroraB {
+  from {
+    transform: translate3d(0, 0, 0) scale(1.05);
+  }
+  to {
+    transform: translate3d(-34px, -22px, 0) scale(0.92);
+  }
+}
+
+@keyframes titleSheen {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0% 0;
+  }
+}
+
+@keyframes twinkle {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  50% {
+    opacity: 0.7;
+    transform: scale(1.22) rotate(16deg);
+  }
+}
+
+@keyframes chipIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes orbitSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes haloSway {
+  0%,
+  100% {
+    transform: rotate(-7deg) translateY(0);
+  }
+  50% {
+    transform: rotate(-2deg) translateY(-4px);
+  }
+}
+
+@keyframes iconFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes badgePing {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.55;
+  }
+  70%,
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+@keyframes accentGrow {
+  to {
+    width: 46%;
+  }
+}
+
+@keyframes iconPop {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-14deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes ringPulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.32;
+  }
+  80%,
+  100% {
+    transform: scale(1.38);
+    opacity: 0;
+  }
+}
+
+@keyframes pillPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.16);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes dotPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.7);
+  }
+}
+
+@keyframes sheenSweep {
+  0% {
+    transform: translateX(0) skewX(-18deg);
+  }
+  55%,
+  100% {
+    transform: translateX(calc(var(--sweep) * 440%)) skewX(-18deg);
+  }
+}
+
+@keyframes softFloat {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-4px) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page::before,
+  .hero::before,
+  .hero::after,
+  .heroTitle,
+  .heroEyebrow svg,
+  .datePill,
+  .heroArt::before,
+  .heroArtHalo,
+  .heroArtIcon,
+  .heroArtBadge::after,
+  .statCard::before,
+  .statIcon,
+  .panelIcon::after,
+  .countPill,
+  .absentBadge::before,
+  .allClearInner::after,
+  .allClearSparkle {
+    animation: none !important;
+  }
+
+  /* Keep the static end state of the animated accent bar visible. */
+  .statCard::before {
+    width: 46%;
+  }
+
+  .heroArtBadge::after,
+  .panelIcon::after {
+    display: none;
+  }
+
+  .statIcon,
+  .refreshBtn svg,
+  .waBtn svg,
+  .secondaryIcon,
+  .secondaryRow,
+  .personRow::before,
+  .avatar.avatar,
+  .waBtn {
+    transition: none !important;
+  }
+}

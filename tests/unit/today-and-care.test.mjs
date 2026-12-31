@@ -62,3 +62,15 @@ test('today page exposes separate children/servant sections and reduced-motion C
   assert.match(css, /\.panelChildren/);
   assert.match(css, /\.panelServants/);
 });
+
+test('Turbopack CSS rule never turns CSS Modules into global CSS', () => {
+  // Regression: `rules["*.css"]` with `as: "*.css"` also matched
+  // today.module.css, so class names were not hashed and `styles.x` was empty
+  // (the /today page rendered as plain HTML).
+  const config = read('next.config.ts');
+  assert.match(config, /condition:\s*\{\s*not:\s*\{\s*path:\s*\/\\\.module\\\.css\$\/\s*\}\s*\}/);
+
+  const css = read('app/today/today.module.css');
+  assert.match(css, /@keyframes auroraA/);
+  assert.match(css, /\.heroTitle/);
+});

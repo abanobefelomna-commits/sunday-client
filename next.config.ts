@@ -127,6 +127,11 @@ const nextConfig: NextConfig = {
     root: import.meta.dirname,
     rules: {
       "*.css": {
+        // CSS Modules must keep Turbopack's native handling. Forcing
+        // `as: "*.css"` on a `*.module.css` file turns it into plain global CSS:
+        // class names are no longer hashed and `styles.x` resolves to
+        // nothing, so the page renders as unstyled HTML (the /today bug).
+        condition: { not: { path: /\.module\.css$/ } },
         loaders: ["@tailwindcss/turbopack"],
         as: "*.css",
       },
