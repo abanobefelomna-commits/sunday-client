@@ -9,6 +9,8 @@ import {
 } from '@/src/server/auth';
 import { requireSameOrigin } from '@/src/server/security';
 import { SESSION_COOKIE, SESSION_COOKIE_PATH } from '@/app/lib/session';
+import { ROLE_SELECTION_COOKIE } from '@/src/server/role-selection';
+import { SERVICE_SELECTION_COOKIE } from '@/src/server/service-selection';
 import { resolveTenantRequest } from '@/src/server/tenant/resolve';
 import { runWithTenant } from '@/src/server/tenant/context';
 
@@ -65,6 +67,21 @@ async function POSTHandler(req: Request) {
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: SESSION_COOKIE_PATH,
+    expires: new Date(0),
+  });
+  // The chosen role and service belong to the session that is ending.
+  res.cookies.set(ROLE_SELECTION_COOKIE, '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    expires: new Date(0),
+  });
+  res.cookies.set(SERVICE_SELECTION_COOKIE, '', {
+    httpOnly: false,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
     expires: new Date(0),
   });
   appendLegacyCookieExpiry(res, REFRESH_COOKIE, 'Strict');

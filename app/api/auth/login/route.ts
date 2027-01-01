@@ -14,6 +14,8 @@ import { badRequest, unauthorized, serverError, getAccessContext } from '@/src/s
 import { applyTenantCookie, withResolvedTenant } from '@/src/server/tenant/route';
 import { getTenantBySlug, hostIdentifiesTenant } from '@/src/server/tenant/resolve';
 import { runWithTenant } from '@/src/server/tenant/context';
+import { ROLE_SELECTION_COOKIE } from '@/src/server/role-selection';
+import { SERVICE_SELECTION_COOKIE } from '@/src/server/service-selection';
 import { findActiveMembershipsByIdentifier } from '@/src/server/platform/memberships';
 import { resolveJoinCode } from '@/src/server/church-join-code';
 import {
@@ -236,7 +238,12 @@ export async function POST(req: Request) {
         email: user.email,
         tid: tenant.churchId,
       };
-      const access = await getAccessContext(payload);
+      // A fresh sign-in always starts at role selection, so a role or service
+      // left in cookies by a previous session is ignored here and cleared below.
+      const access = await runWithTenant(
+        { ...tenant, requestedRole: null, requestedServiceKey: null },
+        () => getAccessContext(payload),
+      );
       const accessToken = await signAccessToken(payload);
 
       const refreshToken = await issueRefreshToken(user.id);
@@ -255,6 +262,8 @@ export async function POST(req: Request) {
           services: access.serviceScoped ? (access.availableServices ?? []) : [],
           canViewAllServices: access.allServices === true,
           selectedServiceKey: access.selectedServiceKey ?? null,
+          activeRole: null,
+          availableRoles: access.availableRoles ?? [],
         },
         church: { id: tenant.churchId, slug: tenant.slug, name: tenant.name },
       });
@@ -270,6 +279,22 @@ export async function POST(req: Request) {
 
       const [sessionName, sessionValue, sessionOptions] = sessionCookie(refreshToken.expiresAt);
       res.cookies.set(sessionName, sessionValue, sessionOptions);
+
+      const secureCookie = process.env.NODE_ENV === 'production';
+      res.cookies.set(ROLE_SELECTION_COOKIE, '', {
+        httpOnly: true,
+        secure: secureCookie,
+        sameSite: 'lax',
+        path: '/',
+        expires: new Date(0),
+      });
+      res.cookies.set(SERVICE_SELECTION_COOKIE, '', {
+        httpOnly: false,
+        secure: secureCookie,
+        sameSite: 'lax',
+        path: '/',
+        expires: new Date(0),
+      });
 
       return applyTenantCookie(res, tenant.slug);
     } catch (error) {

@@ -51,6 +51,7 @@ export const SENTRY_DATA_COLLECTION = {
   queues: false,
   stackFrameVariables: false,
   frameContextLines: 0,
+  hostName: false,
 } satisfies ExhaustiveDataCollection;
 
 /** 100% sampling outside production for verification; 10% in production. */

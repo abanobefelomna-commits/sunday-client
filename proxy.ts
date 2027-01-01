@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { SESSION_COOKIE } from "./app/lib/session";
+import { ROLE_COOKIE, SESSION_COOKIE } from "./app/lib/session";
 
 /**
  * Routes that render the public experience. `/` is special: authenticated
@@ -12,6 +12,7 @@ const AUTH_ENTRY_PATHS = new Set(["/", "/login", "/register"]);
  * API behind these pages still validates the signed access token server-side.
  */
 const PROTECTED_PREFIXES = [
+  "/select-role",
   "/dashboard",
   "/analytics",
   "/attendance",
@@ -30,6 +31,19 @@ const PROTECTED_PREFIXES = [
   "/assistant",
   "/activities",
 ];
+
+/**
+ * Signed-in pages that may be opened before a role is chosen: the role screen
+ * itself, and the screens an account with no active role needs in order to
+ * request one.
+ */
+const ROLE_EXEMPT_PREFIXES = ["/select-role", "/join-service", "/profile"];
+
+function isRoleExemptPath(pathname: string): boolean {
+  return ROLE_EXEMPT_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
 
 function isProtectedPath(pathname: string): boolean {
   return PROTECTED_PREFIXES.some(
@@ -57,8 +71,19 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  // Sign-in order is fixed: Login -> Role -> Service (when needed) -> Dashboard.
+  const hasRole = Boolean(request.cookies.get(ROLE_COOKIE)?.value);
+
   if (hasSession && AUTH_ENTRY_PATHS.has(pathname)) {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
+    return NextResponse.redirect(
+      new URL(hasRole ? "/dashboard" : "/select-role", request.url),
+    );
+  }
+
+  if (hasSession && !hasRole && isProtectedPath(pathname) && !isRoleExemptPath(pathname)) {
+    const roleUrl = new URL("/select-role", request.url);
+    roleUrl.searchParams.set("next", `${pathname}${search}`);
+    return NextResponse.redirect(roleUrl);
   }
 
   if (!hasSession && isProtectedPath(pathname)) {

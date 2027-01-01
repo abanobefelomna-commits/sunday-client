@@ -1,0 +1,355 @@
+/* ==========================================================================
+   Analytics page: elegant polish & motion (visual only).
+
+   - Pure presentation: no data, API or permission logic lives here.
+   - Every rule is scoped under `.analytics-page`, so the shared components
+     (.kpi, .surface, .mini-bars, .page-head ...) keep their look on every
+     other page.
+   - Christmas mode keeps its own look: all rules are skipped when
+     <html data-christmas="true">.
+   - Only transform/opacity are animated, and only on pseudo-elements or inner
+     nodes (framer-motion owns the transform of the wrapper elements).
+   ========================================================================== */
+
+html:not([data-christmas="true"]) .analytics-page {
+  --an-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  position: relative;
+  isolation: isolate;
+
+  /* ---- Ambient glow ---------------------------------------------------- */
+  &::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset-inline: 0;
+    inset-block-start: -40px;
+    height: 360px;
+    background:
+      radial-gradient(46% 70% at 84% 0%, color-mix(in srgb, var(--pri) 12%, transparent), transparent 70%),
+      radial-gradient(40% 60% at 12% 8%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 70%);
+    pointer-events: none;
+    animation: an-glow 12s ease-in-out infinite alternate;
+  }
+
+  /* ---- Header as a hero card ------------------------------------------- */
+  & .page-head {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    align-items: center;
+    padding: clamp(18px, 3.6vw, 28px);
+    border-radius: var(--r-xl);
+    border: 1px solid color-mix(in srgb, var(--pri) 20%, var(--line));
+    background:
+      radial-gradient(88% 140% at 100% 0%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 62%),
+      radial-gradient(78% 125% at 0% 100%, color-mix(in srgb, var(--pri) 15%, transparent), transparent 66%),
+      linear-gradient(155deg, color-mix(in srgb, var(--card) 94%, var(--pri)), var(--card));
+    box-shadow: var(--shadow-md);
+  }
+
+  & .page-head::before,
+  & .page-head::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+
+  & .page-head::before {
+    inset-inline-start: -70px;
+    inset-block-start: -110px;
+    width: 250px;
+    height: 250px;
+    background: radial-gradient(circle, color-mix(in srgb, var(--pri) 18%, transparent), transparent 68%);
+    animation: an-aurora-a 16s ease-in-out infinite alternate;
+  }
+
+  & .page-head::after {
+    inset-inline-end: -60px;
+    inset-block-end: -120px;
+    width: 230px;
+    height: 230px;
+    background: radial-gradient(circle, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%);
+    animation: an-aurora-b 19s ease-in-out infinite alternate;
+  }
+
+  & .page-head h1 {
+    padding-block: 3px;
+    color: var(--ink);
+    background: linear-gradient(110deg, var(--ink) 0%, var(--ink) 36%, var(--pri) 64%, var(--accent) 100%);
+    background-size: 220% 100%;
+    background-position: 100% 0;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: an-title 7s ease-in-out infinite alternate;
+  }
+
+  & .eyebrow {
+    padding: 5px 11px;
+    margin-block-end: 4px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--pri) 11%, transparent);
+  }
+
+  & .eyebrow svg {
+    animation: an-twinkle 2.8s ease-in-out infinite;
+  }
+
+  /* ---- View tabs & filter chips ---------------------------------------- */
+  & .tabs2 button {
+    transition: background 0.2s, color 0.2s, box-shadow 0.2s, transform 0.2s var(--an-ease);
+  }
+
+  & .tabs2 button[aria-selected="true"] {
+    color: var(--pri);
+    box-shadow:
+      var(--shadow-sm),
+      inset 0 -2px 0 color-mix(in srgb, var(--pri) 55%, transparent);
+  }
+
+  & .chip {
+    transition:
+      background 0.2s,
+      border-color 0.2s,
+      color 0.2s,
+      box-shadow 0.2s,
+      transform 0.2s var(--an-ease);
+  }
+
+  & .chip.on {
+    background: linear-gradient(135deg, var(--pri), color-mix(in srgb, var(--pri) 58%, var(--violet)));
+    border-color: transparent;
+    color: var(--on);
+    box-shadow: 0 10px 20px -12px color-mix(in srgb, var(--pri) 85%, transparent);
+  }
+
+  /* ---- KPI cards -------------------------------------------------------- */
+  & .kpi {
+    transition:
+      transform 0.24s var(--an-ease),
+      box-shadow 0.24s ease,
+      border-color 0.18s ease;
+  }
+
+  & .kpi::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-start: 0;
+    width: 0;
+    height: 3px;
+    border-end-end-radius: 999px;
+    background: var(--kpi-color, var(--pri));
+    animation: an-accent 0.85s var(--an-ease) 0.3s forwards;
+  }
+
+  & .kpi::after {
+    animation: an-blob 9s ease-in-out infinite alternate;
+  }
+
+  & .kpi strong {
+    font-variant-numeric: tabular-nums;
+    animation: an-num 0.6s var(--an-ease) 0.12s backwards;
+  }
+
+  & .kpi-icon {
+    transition: transform 0.28s var(--an-ease);
+    animation: an-pop 0.55s var(--an-ease) 0.15s backwards;
+  }
+
+  /* ---- Surfaces & section titles --------------------------------------- */
+  & .surface {
+    transition: border-color 0.2s ease, box-shadow 0.2s ease;
+  }
+
+  & .surface-head h2 {
+    position: relative;
+    padding-inline-start: 12px;
+  }
+
+  & .surface-head h2::before {
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block: 0.28em;
+    width: 3px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, var(--pri), var(--accent));
+  }
+
+  /* Attendance-rate ring */
+  & .surface-head > [role="img"] {
+    animation: an-pop 0.6s var(--an-ease) 0.2s backwards;
+  }
+
+  & .surface-head > [role="img"] svg {
+    filter: drop-shadow(0 6px 10px color-mix(in srgb, var(--ok) 28%, transparent));
+  }
+
+  /* Status distribution bars grow in from the reading-start edge */
+  & .stack-sm div[role="img"] > div {
+    animation: an-fill-ltr 0.9s var(--an-ease) 0.2s backwards;
+  }
+
+  /* ---- Trend bars ------------------------------------------------------- */
+  & .mini-bars > div {
+    animation: an-bar-in 0.5s var(--an-ease) backwards;
+  }
+
+  & .mini-bars > div:nth-child(1) { animation-delay: 0.04s; }
+  & .mini-bars > div:nth-child(2) { animation-delay: 0.08s; }
+  & .mini-bars > div:nth-child(3) { animation-delay: 0.12s; }
+  & .mini-bars > div:nth-child(4) { animation-delay: 0.16s; }
+  & .mini-bars > div:nth-child(5) { animation-delay: 0.2s; }
+  & .mini-bars > div:nth-child(6) { animation-delay: 0.24s; }
+  & .mini-bars > div:nth-child(7) { animation-delay: 0.28s; }
+  & .mini-bars > div:nth-child(8) { animation-delay: 0.32s; }
+  & .mini-bars > div:nth-child(9) { animation-delay: 0.36s; }
+  & .mini-bars > div:nth-child(10) { animation-delay: 0.4s; }
+  & .mini-bars > div:nth-child(11) { animation-delay: 0.44s; }
+  & .mini-bars > div:nth-child(12) { animation-delay: 0.48s; }
+  & .mini-bars > div:nth-child(13) { animation-delay: 0.52s; }
+  & .mini-bars > div:nth-child(n + 14) { animation-delay: 0.56s; }
+
+  & .mini-bars i {
+    transition: filter 0.2s ease;
+  }
+
+  /* ---- Class comparison table ------------------------------------------ */
+  & .analytics-table tbody tr {
+    transition: background 0.18s ease;
+  }
+
+  /* ---- Hover (pointer devices only) ------------------------------------ */
+  @media (hover: hover) {
+    & .chip:hover:not(.on) {
+      transform: translateY(-1px);
+      border-color: color-mix(in srgb, var(--pri) 40%, var(--line));
+      color: var(--ink);
+    }
+
+    & .kpi:hover {
+      transform: translateY(-3px);
+      box-shadow: var(--shadow-md);
+    }
+
+    & .kpi:hover .kpi-icon {
+      transform: rotate(-8deg) scale(1.08);
+    }
+
+    & .surface:hover {
+      border-color: color-mix(in srgb, var(--pri) 18%, var(--line));
+      box-shadow: var(--shadow-md);
+    }
+
+    & .mini-bars > div:hover i {
+      filter: brightness(1.12) saturate(1.1);
+    }
+
+    & .analytics-table tbody tr:hover {
+      background: color-mix(in srgb, var(--pri) 5%, transparent);
+    }
+  }
+}
+
+/* The distribution fill must grow from the start edge in RTL too. */
+html[dir="rtl"]:not([data-christmas="true"]) .analytics-page .stack-sm div[role="img"] > div {
+  animation-name: an-fill-rtl;
+}
+
+/* ---- Keyframes (prefixed to stay unique in the global stylesheet) ------- */
+
+@keyframes an-glow {
+  from { opacity: 0.7; }
+  to { opacity: 1; }
+}
+
+@keyframes an-aurora-a {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(38px, 26px, 0) scale(1.18); }
+}
+
+@keyframes an-aurora-b {
+  from { transform: translate3d(0, 0, 0) scale(1.05); }
+  to { transform: translate3d(-34px, -22px, 0) scale(0.92); }
+}
+
+@keyframes an-title {
+  from { background-position: 100% 0; }
+  to { background-position: 0% 0; }
+}
+
+@keyframes an-twinkle {
+  0%, 100% { opacity: 1; transform: scale(1) rotate(0deg); }
+  50% { opacity: 0.7; transform: scale(1.22) rotate(16deg); }
+}
+
+@keyframes an-accent {
+  to { width: 46%; }
+}
+
+@keyframes an-blob {
+  from { transform: translate3d(0, 0, 0) scale(1); }
+  to { transform: translate3d(-8px, 6px, 0) scale(1.16); }
+}
+
+@keyframes an-num {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes an-pop {
+  from { opacity: 0; transform: scale(0.7) rotate(-10deg); }
+  to { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+@keyframes an-fill-ltr {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes an-fill-rtl {
+  from { clip-path: inset(0 0 0 100%); }
+  to { clip-path: inset(0 0 0 0); }
+}
+
+@keyframes an-bar-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-christmas="true"]) .analytics-page {
+    &::before,
+    & .page-head::before,
+    & .page-head::after,
+    & .page-head h1,
+    & .eyebrow svg,
+    & .kpi::before,
+    & .kpi::after,
+    & .kpi strong,
+    & .kpi-icon,
+    & .surface-head > [role="img"],
+    & .stack-sm div[role="img"] > div,
+    & .mini-bars > div {
+      animation: none !important;
+    }
+
+    /* Keep the finished state of the accent bar visible. */
+    & .kpi::before {
+      width: 46%;
+    }
+
+    & .tabs2 button,
+    & .chip,
+    & .kpi,
+    & .kpi-icon,
+    & .surface,
+    & .mini-bars i,
+    & .analytics-table tbody tr {
+      transition: none !important;
+    }
+  }
+}

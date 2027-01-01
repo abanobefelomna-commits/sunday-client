@@ -157,7 +157,14 @@ function LoginExperience() {
       );
       toast.success(t("login.welcome", { name }));
       const dest = nextDestination(searchParams.get("next"));
-      window.location.href = dest;
+      // Sign-in order is fixed: Login -> Role -> Service (when needed) -> Dashboard.
+      // Joining a service is the one exception: an account with no active role
+      // yet must reach that screen to request one.
+      window.location.href = dest.startsWith("/join-service")
+        ? dest
+        : dest === "/dashboard"
+          ? "/select-role"
+          : `/select-role?next=${encodeURIComponent(dest)}`;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : t("login.failed");
       setLoginError(msg);

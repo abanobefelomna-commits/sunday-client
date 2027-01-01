@@ -35,6 +35,7 @@ test('dataCollection disables every collection category', () => {
     queues: false,
     stackFrameVariables: false,
     frameContextLines: 0,
+    hostName: false,
   });
 });
 
@@ -654,7 +655,8 @@ test('Sentry wiring follows the privacy-safe setup', () => {
   const read = (file) => readFileSync(resolve(root, file), 'utf8');
 
   const serverConfig = read('sentry.server.config.ts');
-  const clientConfig = read('instrumentation-client.ts');
+  const clientConfig = read('app/lib/sentry-client.ts');
+  const clientEntry = read('instrumentation-client.ts');
   const instrumentation = read('instrumentation.ts');
   const globalError = read('app/global-error.tsx');
   const nextConfig = read('next.config.ts');
@@ -662,9 +664,10 @@ test('Sentry wiring follows the privacy-safe setup', () => {
   const stripComments = (source) =>
     source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 
+  assert.match(stripComments(serverConfig), /NEXT_PUBLIC_SENTRY_DSN/);
+  assert.match(stripComments(clientEntry), /NEXT_PUBLIC_SENTRY_DSN/);
   for (const source of [serverConfig, clientConfig]) {
     const code = stripComments(source);
-    assert.match(code, /NEXT_PUBLIC_SENTRY_DSN/);
     assert.match(code, /SENTRY_DATA_COLLECTION/);
     assert.match(code, /sanitizeSentryEvent/);
     assert.match(code, /sanitizeSentryBreadcrumb/);
@@ -681,12 +684,14 @@ test('Sentry wiring follows the privacy-safe setup', () => {
   assert.match(serverConfig, /includeServerName: false/);
   assert.match(serverConfig, /agentSetupComplete: true/);
   assert.match(clientConfig, /tracePropagationTargets: \[\/\^\\\/api\/\]/);
-  assert.match(clientConfig, /export const onRouterTransitionStart = Sentry\.captureRouterTransitionStart/);
+  assert.match(clientEntry, /export function onRouterTransitionStart/);
+  assert.match(clientEntry, /captureRouterTransitionStart\(href, navigationType\)/);
   assert.match(instrumentation, /NEXT_RUNTIME === "nodejs"/);
   assert.match(instrumentation, /await import\("\.\/sentry\.server\.config"\)/);
-  assert.match(instrumentation, /export const onRequestError = Sentry\.captureRequestError/);
+  assert.match(instrumentation, /export async function onRequestError/);
+  assert.match(instrumentation, /captureRequestError\(\.\.\.args\)/);
   assert.match(globalError, /"use client"/);
-  assert.match(globalError, /Sentry\.captureException\(error\)/);
+  assert.match(globalError, /captureException\(error\)/);
   assert.match(globalError, /<html/);
   assert.match(globalError, /<body/);
   assert.doesNotMatch(globalError, /generateMetadata|metadata\s*=/);
@@ -696,4 +701,19 @@ test('Sentry wiring follows the privacy-safe setup', () => {
   assert.match(nextConfig, /authToken: process\.env\.SENTRY_AUTH_TOKEN/);
   assert.match(nextConfig, /process\.env\.NEXT_PUBLIC_SENTRY_DSN/);
   assert.doesNotMatch(nextConfig, /https:\/\/[0-9a-f]+@/i);
+});
+
+test('Sentry SDK is downloaded only when a DSN is configured', () => {
+  const root = resolve(import.meta.dirname, '../..');
+  const read = (file) => readFileSync(resolve(root, file), 'utf8');
+
+  // A static value import puts the SDK in every page and every cold start,
+  // even when Sentry is switched off.
+  const staticImport = /^import\s+(?!type\b)[^;]*?from\s+["']@sentry\/nextjs["']/m;
+  for (const file of ['instrumentation-client.ts', 'instrumentation.ts', 'app/global-error.tsx']) {
+    assert.doesNotMatch(read(file), staticImport, file);
+  }
+
+  assert.match(read('instrumentation-client.ts'), /if \(dsn\) \{[\s\S]*import\("\.\/app\/lib\/sentry-client"\)/);
+  assert.match(read('instrumentation.ts'), /NEXT_PUBLIC_SENTRY_DSN/);
 });

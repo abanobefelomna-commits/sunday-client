@@ -5,6 +5,8 @@
  * unit-tested directly and reused by route handlers without side effects.
  */
 
+import type { AvailableRole, SelectableRole } from './role-selection';
+
 export const CLASS_LEADER_SERVANT_ROLE = 'قائد فصل';
 
 export type AccessContext = {
@@ -56,6 +58,13 @@ export type AccessContext = {
    * the priest's church-wide authorization.
    */
   selectedServiceClassIds?: string[];
+  /**
+   * Role the session acts under, set only when the account chose a role it
+   * really holds. Null/absent means no valid selection yet.
+   */
+  actingRole?: SelectableRole | null;
+  /** Every role the account really holds, with the services reachable under each. */
+  availableRoles?: AvailableRole[];
 };
 
 /**

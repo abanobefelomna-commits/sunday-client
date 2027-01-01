@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import {
   BASE_URL,
   LOCALE_COOKIE,
+  ROLE_COOKIE,
   SESSION_COOKIE,
   USER,
   installApiMocks,
@@ -114,6 +115,7 @@ async function preparePage(page: Page) {
 async function setSession(page: Page, locale: "ar" | "en") {
   await page.context().addCookies([
     { name: SESSION_COOKIE, value: "1", url: BASE_URL, httpOnly: true, sameSite: "Lax" },
+    { name: ROLE_COOKIE, value: "servant", url: BASE_URL, httpOnly: true, sameSite: "Lax" },
     { name: LOCALE_COOKIE, value: locale, url: BASE_URL },
   ]);
   await seedLocalAuth(page, undefined, PUBLISHER);

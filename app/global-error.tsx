@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect } from "react";
-import * as Sentry from "@sentry/nextjs";
 
 /**
  * Last-resort error boundary for errors thrown in the root layout. It must
@@ -16,7 +15,8 @@ export default function GlobalError({
   reset?: () => void;
 }) {
   useEffect(() => {
-    Sentry.captureException(error);
+    if (!process.env.NEXT_PUBLIC_SENTRY_DSN) return;
+    void import("./lib/sentry-client").then((sentry) => sentry.captureException(error));
   }, [error]);
 
   return (

@@ -119,6 +119,25 @@ export interface ChurchIdentity {
   name: string;
 }
 
+export type SelectableRoleKey = "priest" | "admin" | "class_leader" | "servant";
+
+export interface RoleOption {
+  role: SelectableRoleKey;
+  /** Always empty for a priest, who works at church scope. */
+  services: Array<{
+    id: string;
+    key: "sunday_school" | "preparatory" | "secondary";
+    name: string;
+  }>;
+  requiresServiceSelection: boolean;
+}
+
+export interface RoleSelectionState {
+  activeRole: SelectableRoleKey | null;
+  availableRoles: RoleOption[];
+  selectedServiceKey: string | null;
+}
+
 export interface AuthUser {
   id: string;
   name: string;
@@ -144,6 +163,10 @@ export interface AuthUser {
   selectedServiceKey?: "sunday_school" | "preparatory" | "secondary" | null;
   /** True for a priest: every service is available, including an "all services" view. */
   canViewAllServices?: boolean;
+  /** Role chosen after sign-in; null until the account has picked one. */
+  activeRole?: SelectableRoleKey | null;
+  /** Roles the account really holds (display only; the server decides access). */
+  availableRoles?: RoleOption[];
   /** Optional account preference. The browser cookie remains the UI source of truth. */
   locale?: "ar" | "en" | null;
   /** Public church identity returned with login/refresh. */
@@ -912,6 +935,25 @@ export async function getCurrentUser(): Promise<AuthUser> {
   const user = await request<AuthUser>('/api/auth/me');
   if (user) setStoredUser(user);
   return user;
+}
+
+/** Roles the signed-in account really holds, and the one currently active. */
+export async function getRoleOptions(): Promise<RoleSelectionState> {
+  return request<RoleSelectionState>('/api/auth/select-role', { cache: 'no-store' });
+}
+
+/**
+ * Choose the role (and the service, when the role has several). The server
+ * re-validates both against the account's live memberships.
+ */
+export async function chooseRole(
+  role: SelectableRoleKey,
+  serviceKey?: string,
+): Promise<{ activeRole: SelectableRoleKey; selectedServiceKey: string | null; redirectTo: string }> {
+  return request('/api/auth/select-role', {
+    method: 'POST',
+    body: JSON.stringify({ role, ...(serviceKey ? { serviceKey } : {}) }),
+  });
 }
 
 export async function updateUserProfile(
