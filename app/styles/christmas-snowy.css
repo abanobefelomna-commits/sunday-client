@@ -2125,15 +2125,20 @@ html[data-christmas="true"][dir="rtl"] .dashboard-home > .xm-art--sky-snow {
     width: 40px;
     height: 40px;
   }
-  html[data-christmas="true"] .xmas-menu-btn {
-    display: grid;
-  }
   html[data-christmas="true"] .ab .tu {
     gap: 6px;
   }
   html[data-christmas="true"] .ab .tu .header-locale-toggle,
   html[data-christmas="true"] .ab .tu .header-theme-toggle {
     display: none;
+  }
+}
+
+/* Tablet (768-1023px): off-canvas snowy sidebar behind the header menu button.
+   Phones (<768px) use the bottom bar instead: see christmas-phone-nav.css. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  html[data-christmas="true"] .xmas-menu-btn {
+    display: grid;
   }
 
   /* Off-canvas snowy sidebar */
@@ -2167,11 +2172,12 @@ html[data-christmas="true"][dir="rtl"] .dashboard-home > .xm-art--sky-snow {
   }
   html[data-christmas="true"][dir="rtl"] .tb2,
   html[data-christmas="true"][dir="rtl"] body:has(.dashboard-page) .tb2 {
-    inset-inline-start: auto;
-    inset-inline-end: 0;
+    /* inset-inline and border-inline are logical: the browser already maps them
+       to the right edge in RTL, so they must NOT be swapped again here (that
+       sent the drawer to the left). Only physical values mirror: the corner
+       radius and the translate direction, so it enters from and returns to
+       the right. */
     border-radius: 26px 0 0 26px;
-    border-inline-end: 0;
-    border-inline-start: 1px solid rgba(151, 184, 232, 0.55);
     transform: translateX(104%);
   }
   html[data-christmas="true"].xmas-nav-open .tb2,
@@ -2246,7 +2252,10 @@ html[data-christmas="true"][dir="rtl"] .dashboard-home > .xm-art--sky-snow {
     display: none;
   }
 
-  /* Page content full width under the drawer layout */
+}
+
+@media (max-width: 1023px) {
+  /* Page content full width under the tablet drawer and the phone bottom bar */
   html[data-christmas="true"] .pg,
   html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page {
     width: 100%;

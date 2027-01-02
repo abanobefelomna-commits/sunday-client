@@ -1,0 +1,98 @@
+/* ============================================================================
+   Christmas skin for the phone bottom navigation (< 768px)
+
+   The seasonal theme changes how the navigation LOOKS, never how it WORKS:
+   phones keep the same floating bottom bar (four primary pages + "More") they
+   have the rest of the year, dressed in snow and the seasonal reds/blues.
+   Tablets (768-1023px) keep the off-canvas drawer and desktop keeps the fixed
+   sidebar; both are defined in christmas-snowy.css.
+
+   Loaded last (see ChristmasSnowyStyles.tsx). The layout properties below use
+   !important on purpose: several seasonal stylesheets style `.tb2` as a sidebar
+   with equal or higher specificity, and this block must win on phones only.
+   ============================================================================ */
+@media (max-width: 767px) {
+  html[data-christmas="true"] .tb2,
+  html[data-christmas="true"] body:has(.dashboard-page) .tb2 {
+    position: fixed !important;
+    z-index: 30 !important;
+    inset-block: auto calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+    inset-inline: 0 !important;
+    width: min(480px, calc(100% - 20px)) !important;
+    height: auto !important;
+    max-height: none !important;
+    margin: 0 auto !important;
+    padding: 8px !important;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: stretch !important;
+    gap: 2px !important;
+    border: 1px solid rgba(151, 184, 232, 0.6) !important;
+    border-radius: 28px !important;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.97), rgba(226, 239, 255, 0.95));
+    /* the white lip on top is the snow resting on the bar */
+    box-shadow:
+      inset 0 3px 0 rgba(255, 255, 255, 0.9),
+      0 18px 40px -18px rgba(11, 31, 75, 0.6) !important;
+    -webkit-backdrop-filter: blur(18px);
+    backdrop-filter: blur(18px);
+    overflow: visible !important;
+    transform: none !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    transition: none !important;
+  }
+
+  /* Sidebar-only dressing: brand block, artwork, snow mounds, secondary list. */
+  html[data-christmas="true"] .tb2 > .sidebar-brand,
+  html[data-christmas="true"] .tb2 > .xm-art,
+  html[data-christmas="true"] .tb2 .nav-secondary,
+  html[data-christmas="true"] .tb2 .christmas-mode-toggle--sidebar,
+  html[data-christmas="true"] .tb2 .nav-active-snowflake {
+    display: none !important;
+  }
+  html[data-christmas="true"] .tb2::before,
+  html[data-christmas="true"] .tb2::after,
+  html[data-christmas="true"][data-season] .tb2::before,
+  html[data-christmas="true"][data-season] .tb2::after {
+    display: none !important;
+    content: none !important;
+  }
+
+  /* Each destination is an icon over a label; the bar divides them equally.
+     Row order follows the page direction, so Arabic reads right to left. */
+  html[data-christmas="true"] .tb2 a,
+  html[data-christmas="true"] .tb2 .nav-more {
+    flex: 1 1 0 !important;
+    min-width: 0 !important;
+    min-height: 54px !important;
+    flex-direction: column !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 2px !important;
+    padding: 7px 2px !important;
+    border-radius: 20px !important;
+    font-size: 0.72rem !important;
+    line-height: 1.2 !important;
+    text-align: center !important;
+  }
+  /* "More" is hidden in the tablet drawer (its list is shown there instead). */
+  html[data-christmas="true"] .tb2 .nav-more {
+    display: flex !important;
+    background: transparent;
+    cursor: pointer;
+  }
+  html[data-christmas="true"] .tb2 a .nav-item-icon {
+    width: 24px;
+    height: 24px;
+  }
+  html[data-christmas="true"] .tb2 a .nav-item-label {
+    max-width: 100%;
+    font-size: 0.72rem;
+  }
+
+  /* Page content clears the bar (the seasonal page padding already reserves it). */
+  html[data-christmas="true"] .xmas-menu-btn {
+    display: none !important;
+  }
+}

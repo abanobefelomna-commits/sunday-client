@@ -87,13 +87,17 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/news", key: "nav.news", icon: "news" },
 ];
 
-/** Mobile bottom bar: the five primary destinations, still permission-aware. */
+/**
+ * Mobile bottom bar: the four primary destinations (plus the "More" button, so
+ * five slots fit a 360px phone), still permission-aware. Everything else,
+ * including analytics, is reached from "More" on phones and from the sidebar
+ * on larger screens.
+ */
 export const PRIMARY_NAV_HREFS = [
   "/dashboard",
   "/children",
   "/attendance",
   "/follow-ups",
-  "/analytics",
 ] as const;
 
 export function visibleNavItems(user: AuthUser | null | undefined): NavItem[] {
