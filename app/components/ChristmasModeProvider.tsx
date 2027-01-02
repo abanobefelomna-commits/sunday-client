@@ -25,7 +25,6 @@ import {
 
 const ChristmasSnowyStyles = dynamic(
   () => import("./ChristmasSnowyStyles").then((m) => m.ChristmasSnowyStyles),
-  { ssr: false },
 );
 
 interface ChristmasModeContextValue {
@@ -37,52 +36,73 @@ interface ChristmasModeContextValue {
 const ChristmasModeContext = createContext<ChristmasModeContextValue | null>(null);
 const STATUS_REFRESH_MS = 60_000;
 
-export function ChristmasModeProvider({ children }: { children: ReactNode }) {
+export function ChristmasModeProvider({
+  children,
+  initialSchedule,
+}: {
+  children: ReactNode;
+  initialSchedule?: ChristmasTrialState;
+}) {
   const pathname = usePathname();
   const excluded = isChristmasModeExcludedPath(pathname);
-  const [schedule, setSchedule] = useState<{ enabled: boolean; pathname: string | null }>({
-    enabled: false,
-    pathname: null,
-  });
+  // The season belongs to the deployment, not to a page. It starts from the
+  // server answer and survives navigations, so the theme is never torn down
+  // and rebuilt between screens.
+  const [scheduleEnabled, setScheduleEnabled] = useState(() => Boolean(initialSchedule?.enabled));
   const expirationTimer = useRef<number | null>(null);
-  const enabled = !excluded && schedule.pathname === pathname && schedule.enabled;
+  const expirationDeadline = useRef<number | null>(null);
+  const lastSchedule = useRef<ChristmasTrialState | undefined>(initialSchedule);
+  const wasActive = useRef(false);
+  const enabled = !excluded && scheduleEnabled;
   const phase: WinterSeasonPhase = enabled ? "christmas_wonderland" : "default";
 
-  const refreshSchedule = useCallback(async (signal?: AbortSignal) => {
-    const requestStartedAt = performance.now();
-    try {
-      const response = await fetch("/api/seasonal/christmas-trial", {
-        cache: "no-store",
-        signal,
-      });
-      if (!response.ok) throw new Error("Seasonal schedule unavailable");
-      const state = (await response.json()) as ChristmasTrialState;
-      if (signal?.aborted) return;
+  const armExpiration = useCallback((remaining: number) => {
+    if (expirationTimer.current !== null) window.clearTimeout(expirationTimer.current);
+    expirationTimer.current = window.setTimeout(() => {
+      expirationTimer.current = null;
+      expirationDeadline.current = null;
+      setScheduleEnabled(false);
+    }, remaining);
+  }, []);
 
-      const roundTripMs = performance.now() - requestStartedAt;
-      const remaining = state.expiresAt
-        ? Date.parse(state.expiresAt) - Date.parse(state.serverNow) -
-          roundTripMs / 2
-        : 0;
-      const active = !excluded && state.enabled && Number.isFinite(remaining) && remaining > 0;
-      setSchedule({ enabled: active, pathname });
+  const refreshSchedule = useCallback(
+    async (signal?: AbortSignal) => {
+      const requestStartedAt = performance.now();
+      try {
+        const response = await fetch("/api/seasonal/christmas-trial", {
+          cache: "no-store",
+          signal,
+        });
+        if (!response.ok) throw new Error("Seasonal schedule unavailable");
+        const state = (await response.json()) as ChristmasTrialState;
+        if (signal?.aborted) return;
+        lastSchedule.current = state;
 
-      if (active) {
-        // Anchor the exact expiration to the monotonic clock so device clock
-        // changes cannot extend the trial. The API refresh also corrects drift.
-        if (expirationTimer.current !== null) window.clearTimeout(expirationTimer.current);
-        expirationTimer.current = window.setTimeout(() => {
-          expirationTimer.current = null;
-          setSchedule({ enabled: false, pathname });
-        }, remaining);
-      } else if (expirationTimer.current !== null) {
-        window.clearTimeout(expirationTimer.current);
-        expirationTimer.current = null;
+        const roundTripMs = performance.now() - requestStartedAt;
+        const remaining = state.expiresAt
+          ? Date.parse(state.expiresAt) - Date.parse(state.serverNow) - roundTripMs / 2
+          : 0;
+        const active = !excluded && state.enabled && Number.isFinite(remaining) && remaining > 0;
+        setScheduleEnabled(active);
+
+        if (active) {
+          // Anchor the exact expiration to the monotonic clock so device clock
+          // changes cannot extend the trial. The API refresh also corrects drift.
+          expirationDeadline.current = performance.now() + remaining;
+          armExpiration(remaining);
+        } else {
+          expirationDeadline.current = null;
+          if (expirationTimer.current !== null) {
+            window.clearTimeout(expirationTimer.current);
+            expirationTimer.current = null;
+          }
+        }
+      } catch {
+        // A failed refresh keeps the last known answer; the next poll retries.
       }
-    } catch {
-      if (!signal?.aborted) setSchedule({ enabled: false, pathname });
-    }
-  }, [excluded, pathname]);
+    },
+    [armExpiration, excluded],
+  );
 
   useEffect(() => {
     if (excluded) {
@@ -93,10 +113,34 @@ export function ChristmasModeProvider({ children }: { children: ReactNode }) {
     }
 
     const controller = new AbortController();
-    const initialRefresh = window.setTimeout(
-      () => void refreshSchedule(controller.signal),
-      0,
-    );
+    let initialRefresh: number | undefined;
+
+    // When SSR already resolved an active season, reuse that exact answer and
+    // only arm its expiration. Fetching again at hydration doubled the request
+    // on every page load while Christmas mode was active.
+    if (lastSchedule.current?.enabled) {
+      if (expirationDeadline.current === null) {
+        const state = lastSchedule.current;
+        const remaining = state.expiresAt
+          ? Date.parse(state.expiresAt) - Date.parse(state.serverNow)
+          : 0;
+        if (Number.isFinite(remaining) && remaining > 0) {
+          expirationDeadline.current = performance.now() + remaining;
+        } else {
+          expirationDeadline.current = 0;
+        }
+      }
+      const remaining = (expirationDeadline.current ?? 0) - performance.now();
+      if (remaining > 0) {
+        setScheduleEnabled(true);
+        armExpiration(remaining);
+      } else {
+        setScheduleEnabled(false);
+      }
+    } else {
+      initialRefresh = window.setTimeout(() => void refreshSchedule(controller.signal), 0);
+    }
+
     const poll = window.setInterval(() => {
       if (document.visibilityState === "hidden" || !navigator.onLine) return;
       void refreshSchedule();
@@ -108,18 +152,23 @@ export function ChristmasModeProvider({ children }: { children: ReactNode }) {
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       controller.abort();
-      window.clearTimeout(initialRefresh);
+      if (initialRefresh !== undefined) window.clearTimeout(initialRefresh);
       if (expirationTimer.current !== null) window.clearTimeout(expirationTimer.current);
       expirationTimer.current = null;
       window.clearInterval(poll);
       window.removeEventListener("focus", onVisible);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [excluded, pathname, refreshSchedule]);
+  }, [armExpiration, excluded, refreshSchedule]);
 
   useEffect(() => {
     applyChristmasMode(enabled && !excluded, document.documentElement, phase);
-    if (!enabled) {
+    if (enabled && !excluded) {
+      wasActive.current = true;
+    } else if (wasActive.current) {
+      // Only tear down the audio engine after it was actually used; normal
+      // pages never download the audio module.
+      wasActive.current = false;
       void import("../lib/christmas-audio").then((m) => m.getChristmasAudio().stop());
     }
   }, [enabled, excluded, phase]);

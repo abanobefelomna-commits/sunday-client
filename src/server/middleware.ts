@@ -32,13 +32,6 @@ import {
   readExplicitServiceKey,
   resolveRequestedServiceId,
 } from './services';
-import {
-  actingIdentity,
-  narrowServiceAccessForRole,
-  normalizeSelectableRole,
-  resolveAvailableRoles,
-  type SelectableRole,
-} from './role-selection';
 
 export {
   canAssignServantRole,
@@ -79,10 +72,7 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
   // The snapshot is narrowed to the selected service, so the (normalised)
   // selection is part of the cache key. Without it, switching service would
   // keep serving the previous service's scope for up to the cache TTL.
-  // The chosen role narrows the same snapshot, so it is part of the key too:
-  // a priest and the same person acting as a servant must never share an entry.
-  const requestedRole = normalizeSelectableRole(getTenantContext()?.requestedRole ?? null);
-  const cacheTenantKey = `${tenantId}#${normalizeServiceKey(requestedServiceKey) ?? ''}#${requestedRole ?? ''}`;
+  const cacheTenantKey = `${tenantId}#${normalizeServiceKey(requestedServiceKey) ?? ''}`;
   const now = Date.now();
   const cached = getCachedAccessContext(cacheTenantKey, user.sub, now);
   if (cached) {
@@ -160,7 +150,7 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
   const priest = isPriestAccess({ role: accountRole, servantRole });
   const serviceAccessPromise = loadServiceAccess(user.sub, { priest });
 
-  const [loadedPermissions, readAllClasses, scoped, led, loadedServiceAccess] = await Promise.all([
+  const [permissions, readAllClasses, scoped, led, serviceAccess] = await Promise.all([
     permissionsPromise,
     readAllClassesPromise,
     scopedPromise,
@@ -168,79 +158,16 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
     serviceAccessPromise,
   ]);
 
-  const realLedClassIds = [...new Set(led.map((row) => row.id))];
-
-  // Roles the account really holds, rebuilt from live database rows on every
-  // request. The `ss_role` cookie is only honoured when it names one of them;
-  // a forged, stale or revoked value leaves the session with no role selected.
-  const availableRoles = resolveAvailableRoles({
-    priest,
-    accountAdminPrivileged:
-      !priest &&
-      resolvePrivilegedAccess({
-        accountRole,
-        servantRole,
-        permissions: loadedPermissions,
-      }),
-    isServantAccount:
-      accountRole === 'servant' || accountRole === 'خادم' || servantRole === 'خادم',
-    isClassLeader: isClassLeaderAccess({ servantRole, ledClassIds: realLedClassIds }),
-    schemaPresent: loadedServiceAccess.schemaPresent,
-    serviceScoped: loadedServiceAccess.serviceScoped,
-    activeServices: [...loadedServiceAccess.activeServices]
-      .sort((a, b) => a.sortOrder - b.sortOrder)
-      .map((service) => ({ id: service.id, key: service.key, name: service.name })),
-    memberships: loadedServiceAccess.memberships.map((membership) => ({
-      serviceId: membership.serviceId,
-      role: membership.role,
-    })),
-  });
-  const actingRole: SelectableRole | null =
-    requestedRole && availableRoles.some((entry) => entry.role === requestedRole)
-      ? requestedRole
-      : null;
-
-  // With a valid role chosen the session acts as that role alone: identity,
-  // permissions, led classes and service reach of every other role are dropped.
-  // Without one, behaviour is exactly the legacy combined view.
-  let effectiveRole = accountRole;
-  let effectiveServantRole = servantRole;
-  let permissions = loadedPermissions;
-  let serviceAccess = loadedServiceAccess;
-  let actingLedClassIds = realLedClassIds;
-  if (actingRole && actingRole !== 'priest') {
-    const identity = actingIdentity(actingRole);
-    effectiveRole = identity.role;
-    effectiveServantRole = identity.servantRole;
-    if (actingRole !== 'admin') {
-      permissions = loadedPermissions.filter((code) => code !== 'settings.write');
-    }
-    if (actingRole !== 'class_leader') actingLedClassIds = [];
-    serviceAccess = {
-      ...loadedServiceAccess,
-      ...narrowServiceAccessForRole(
-        {
-          serviceIds: loadedServiceAccess.serviceIds,
-          adminServiceIds: loadedServiceAccess.adminServiceIds,
-          allServices: loadedServiceAccess.allServices,
-          scoped: loadedServiceAccess.schemaPresent && loadedServiceAccess.serviceScoped,
-        },
-        actingRole,
-        availableRoles,
-      ),
-    };
-  }
-
   // Privilege is derived only from live database rows and explicit RBAC
   // permissions; a stale JWT role can never elevate an account.
   const accountPrivileged = resolvePrivilegedAccess({
-    accountRole: effectiveRole,
-    servantRole: effectiveServantRole,
+    accountRole,
+    servantRole,
     permissions,
   });
 
   let classIds = [...new Set(scoped.map((row) => row.id))];
-  let ledClassIds = [...new Set(actingLedClassIds)];
+  let ledClassIds = [...new Set(led.map((row) => row.id))];
 
   // Multi-service churches: an administrator is limited to the classes of the
   // services they administer, and every other account to the classes of the
@@ -316,9 +243,9 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
     classIds,
     ledClassIds,
     userId: user.sub,
-    role: effectiveRole,
+    role: accountRole,
     servantId: servant?.id ?? null,
-    servantRole: effectiveServantRole,
+    servantRole,
     permissions,
     readAllClasses,
     serviceIds: serviceAccess.serviceIds,
@@ -332,8 +259,6 @@ export async function getAccessContext(user: JwtUserPayload): Promise<TenantAcce
       ? serviceAccess.serviceKeyById[selectedServiceId] ?? null
       : null,
     selectedServiceClassIds,
-    actingRole,
-    availableRoles,
   };
 
   setCachedAccessContext(cacheTenantKey, user.sub, access, now);

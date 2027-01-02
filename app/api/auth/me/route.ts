@@ -58,11 +58,6 @@ async function GETHandler(req: Request) {
 
   return jsonResponse({
     ...restUser,
-    // The identity the session acts under (the chosen role), so client-side
-    // privilege checks never keep the stored role of a different role.
-    role: access.role,
-    activeRole: access.actingRole ?? null,
-    availableRoles: access.availableRoles ?? [],
     avatar: avatarMeta.url,
     hasAvatar: avatarMeta.hasMedia,
     avatarVersion: avatarMeta.version,

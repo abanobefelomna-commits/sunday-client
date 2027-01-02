@@ -127,12 +127,13 @@ test("seasonal stylesheet selectors are rooted in explicit Christmas state", asy
 });
 
 test("manual preference UI is removed and provider uses the server schedule", async () => {
-  const [provider, layout, nav, login, schedule] = await Promise.all([
+  const [provider, layout, nav, login, schedule, scheduleHelper] = await Promise.all([
     readFile(new URL("../../app/components/ChristmasModeProvider.tsx", import.meta.url), "utf8"),
     readFile(new URL("../../app/layout.tsx", import.meta.url), "utf8"),
     readFile(new URL("../../app/components/BottomNav.tsx", import.meta.url), "utf8"),
     readFile(new URL("../../app/login/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../../app/api/seasonal/christmas-trial/route.ts", import.meta.url), "utf8"),
+    readFile(new URL("../../app/lib/christmas-trial-server.ts", import.meta.url), "utf8"),
   ]);
   assert.match(provider, /fetch\("\/api\/seasonal\/christmas-trial"/);
   assert.match(provider, /performance\.now\(\)/);
@@ -141,6 +142,8 @@ test("manual preference UI is removed and provider uses the server schedule", as
   assert.doesNotMatch(layout, /christmasModeBootstrapScript/);
   assert.doesNotMatch(nav, /ChristmasModeToggle|christmas-mode-toggle/);
   assert.doesNotMatch(login, /ChristmasModeToggle|christmas-mode-toggle/);
-  assert.match(schedule, /CHRISTMAS_TRIAL_START_AT/);
-  assert.match(schedule, /VERCEL_ENV === "production"/);
+  assert.match(scheduleHelper, /CHRISTMAS_TRIAL_START_AT/);
+  assert.match(scheduleHelper, /VERCEL_ENV === "production"/);
+  assert.match(schedule, /readChristmasTrialState/);
+  assert.doesNotMatch(layout, /api\/seasonal\/christmas-trial/);
 });

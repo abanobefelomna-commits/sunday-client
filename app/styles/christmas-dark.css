@@ -1,0 +1,446 @@
+/* ============================================================================
+   Christmas mode: dark-theme readability + mobile rendering cost.
+   Loaded after the other Christmas sheets. Every selector is rooted in the
+   explicit Christmas state, so normal mode never matches anything here.
+
+   `winter-wonderland.css` and parts of `christmas-snowy.css` paint fixed light
+   backgrounds. With the dark theme the text is light too, so it disappeared.
+   ============================================================================ */
+
+/* Page background */
+html[data-christmas="true"][data-theme="dark"][data-season] body,
+html[data-christmas="true"][data-theme="dark"][data-season] body.in-app {
+  background-color: #071427 !important;
+  background-image: var(--xm-body-bg) !important;
+  color: var(--xm-ink);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] body:has(.dashboard-page) {
+  background-image: var(--xm-dashboard-body) !important;
+}
+
+/* App bar, navigation, sidebar */
+html[data-christmas="true"][data-theme="dark"][data-season] :is(.ab, .tb2, .more-sheet, .sidebar-brand) {
+  background: rgba(9, 20, 44, 0.96) !important;
+  color: var(--xm-ink);
+  border-color: var(--xm-line) !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] :is(.tb2 a:not(.on), .nav-more) {
+  color: var(--xm-mute);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] :is(.tb2 a:not(.on):hover, .nav-more:hover) {
+  background: #1b3460 !important;
+  color: var(--xm-ink);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] :is(.ib, .av, .avatar-md, .header-service-switcher, .xmas-sound-btn--header) {
+  background: rgba(27, 47, 88, 0.96) !important;
+  color: var(--xm-ink) !important;
+  border-color: var(--xm-line) !important;
+}
+
+/* Cards and panels */
+html[data-christmas="true"][data-theme="dark"][data-season] :is(.surface, .card, .kpi, .hero-inner-card, .church-identity, .classes-hero, .dashboard-class-card, .auth-card, .auth-churchBar, .pf-codeBlock, .pf-flowLanguage, .tabs2, .kpi-go) {
+  background: var(--xm-panel-bg) !important;
+  color: var(--xm-ink);
+  border-color: var(--xm-card-border) !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] :is(.bg-white, .bg-slate-50, .bg-slate-100, .bg-indigo-50, .bg-indigo-50\/70) {
+  background-color: #14264a !important;
+  color: var(--xm-ink);
+}
+
+/* Buttons */
+html[data-christmas="true"][data-theme="dark"][data-season] .btn.ghost {
+  background: rgba(27, 47, 88, 0.92) !important;
+  color: var(--xm-ink) !important;
+  border-color: var(--xm-line-strong) !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .btn.ghost:hover:not(:disabled) {
+  background: #22406f !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .btn:not(.ghost):hover:not(:disabled) {
+  background: linear-gradient(135deg, #b3122a, #8c0e1f) !important;
+  color: #ffffff !important;
+}
+
+/* Forms */
+html[data-christmas="true"][data-theme="dark"][data-season] :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea, .floating-input) {
+  background-color: var(--xm-input) !important;
+  color: var(--xm-input-text) !important;
+  border-color: var(--xm-line-strong) !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] :is(input, textarea)::placeholder {
+  color: #8fa6cf;
+}
+
+/* Tables, badges, popups, toasts, skeletons */
+html[data-christmas="true"][data-theme="dark"][data-season] table thead th {
+  background: #14264a !important;
+  color: var(--xm-ink) !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] table tbody tr:hover {
+  background: rgba(99, 140, 220, 0.16);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] :is(.badge, .eyebrow) {
+  background: rgba(99, 140, 220, 0.24) !important;
+  color: #dbe7ff !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] :is(.modal, [role="dialog"], .cmdk, .menu-pop, .notif-pop) {
+  background: #101f3f !important;
+  color: var(--xm-ink);
+  border-color: var(--xm-line-strong) !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] [data-sonner-toast] {
+  background: #14264a !important;
+  color: var(--xm-ink) !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] :is(.skeleton, .sk, .skel) {
+  background: linear-gradient(90deg, #14264a, #1d355f, #14264a) !important;
+}
+
+/* Blur over an animating snow canvas is recomputed every frame on phones. */
+@media (max-width: 1024px), (pointer: coarse) {
+  html[data-christmas="true"][data-season] *,
+  html[data-christmas="true"][data-season] *::before,
+  html[data-christmas="true"][data-season] *::after {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+/* The search box already has its own frame; the input inside must not add one. */
+html[data-christmas="true"][data-season] .sb input {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Keep the falling snow from competing with text on the dark theme. */
+html[data-christmas="true"][data-theme="dark"][data-season] .xmas-snow-canvas {
+  opacity: 0.45;
+}
+
+/* Warnings and danger notices keep their hue but flip to readable tints. */
+html[data-christmas="true"][data-theme="dark"][data-season] .notice.warn {
+  background: rgba(146, 94, 12, 0.24) !important;
+  border-color: rgba(245, 180, 70, 0.42) !important;
+  color: #fde0b0 !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .notice.danger {
+  background: rgba(200, 16, 46, 0.2) !important;
+  border-color: rgba(255, 120, 140, 0.42) !important;
+  color: #ffd1d8 !important;
+}
+
+/* Offline fallback: inline light colors on the wrapper, icon tile, retry and
+   quick links need dark equivalents (the card itself is already themed). */
+html[data-christmas="true"][data-theme="dark"][data-season] main[style] section[style] > div[aria-hidden="true"] {
+  background: rgba(30, 52, 98, 0.9) !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] main[style] section[style] button[type="button"] {
+  background: rgba(27, 47, 88, 0.94) !important;
+  color: var(--xm-ink) !important;
+  border: 1px solid var(--xm-line-strong) !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] main[style] section[style] > div:last-child a {
+  background: rgba(27, 47, 88, 0.72) !important;
+  color: #dbe7ff !important;
+}
+
+/* Greeting card maker is intentionally a bright craft-paper panel with dark
+   ink. Keep its palette instead of inheriting the dark .surface gradient. */
+html[data-christmas="true"][data-theme="dark"][data-season] .activities-card-maker.surface {
+  background: #fffdf6 !important;
+  border-color: #1a0f2e !important;
+  color: #1a0f2e !important;
+  box-shadow: 6px 6px 0 #ffd23f, 6px 6px 0 3px #1a0f2e !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .activities-card-maker :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+  background-color: #ffffff !important;
+  border-color: #1a0f2e !important;
+  color: #1a0f2e !important;
+  -webkit-text-fill-color: #1a0f2e !important;
+  caret-color: #1a0f2e;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .activities-card-maker :is(input, textarea)::placeholder {
+  color: #5b6478 !important;
+}
+
+/* ============================================================================
+   Auth screens (Sunday School split layout): full dark theme for login,
+   register, forgot/reset password. White mockup controls otherwise clash with
+   the theming vars -- all colors are re-derived from auth-scoped tokens.
+   ============================================================================ */
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root {
+  color-scheme: dark;
+  --blue: #7db1ff;
+  --indigo: #4f46e5;
+  --violet: #8b5cf6;
+  --gold: #f6d88f;
+  --ink: #eef4ff;
+  --mute: #a9bbda;
+  --line: rgba(146, 178, 238, 0.28);
+  --soft: rgba(30, 52, 98, 0.72);
+
+  --auth-bg: #0a1936;
+  --auth-surface: #0e1d3a;
+  --auth-surface-low: #10213f;
+  --auth-surface-mid: #162b52;
+  --auth-border: rgba(146, 178, 238, 0.28);
+  --auth-outline: #8fa6cf;
+  --auth-ink: #eef4ff;
+  --auth-muted: #a9bbda;
+  --auth-primary: #7db1ff;
+  --auth-primary-hover: #a3c8ff;
+  --auth-primary-tint: rgba(59, 130, 246, 0.22);
+  --auth-on-primary-tint: #dbeafe;
+  --auth-indigo: #a5b4fc;
+  --auth-plum: #c4b5fd;
+  --auth-success: #4ade80;
+  --auth-success-bg: rgba(22, 163, 74, 0.18);
+  --auth-success-text: #86efac;
+  --auth-error: #fca5a5;
+  --auth-error-bg: rgba(186, 26, 26, 0.24);
+  --auth-error-text: #fecaca;
+  --auth-warning-bg: rgba(146, 64, 14, 0.28);
+  --auth-warning-text: #fcd34d;
+  --auth-warning-border: rgba(251, 191, 36, 0.35);
+  --auth-shadow-card: 0 30px 80px -30px rgba(0, 0, 0, 0.7);
+
+  color: var(--ink) !important;
+  background:
+    radial-gradient(900px 600px at 90% 0, rgba(200, 16, 46, 0.16), transparent 62%),
+    radial-gradient(800px 600px at 0 100%, rgba(232, 182, 76, 0.12), transparent 65%),
+    radial-gradient(70% 48% at 50% 0, rgba(45, 95, 180, 0.35), transparent 68%),
+    #071427 !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root.ssa-flipLayer {
+  background: none !important;
+}
+
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-card,
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-flipFrame {
+  background: #0e1d3a !important;
+  border: 1px solid rgba(146, 178, 238, 0.22);
+  box-shadow: 0 34px 90px -34px rgba(0, 0, 0, 0.82) !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-pane {
+  background: transparent;
+  color: var(--ink);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-loadingCard {
+  background: linear-gradient(100deg, #0e1d3a 20%, #182f58 40%, #0e1d3a 60%) !important;
+  background-size: 200% 100% !important;
+  border-color: rgba(146, 178, 238, 0.18) !important;
+  box-shadow: 0 34px 90px -34px rgba(0, 0, 0, 0.82) !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-form {
+  scrollbar-color: #36527f transparent;
+}
+
+/* Chips, links, kickers, checkbox rows */
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-chip {
+  background: rgba(30, 52, 98, 0.82);
+  border-color: var(--line);
+  color: var(--ink);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-chip:hover {
+  background: rgba(42, 70, 126, 0.94);
+  border-color: var(--blue);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root :is(.ssa-link, .ssa-linkStrong, .auth-backLink) {
+  color: var(--blue);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-checkboxLabel {
+  color: var(--ink);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-foot small,
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-churchLine {
+  color: var(--mute);
+}
+
+/* Inputs, selects, code inputs and floating labels */
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root .ssa-f :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea),
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root .ssa-registerPane :is(.auth-input, .auth-select, .auth-codeInput),
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root .auth-codeInput {
+  background-color: #0b1a36 !important;
+  border-color: rgba(146, 178, 238, 0.32) !important;
+  color: #edf3ff !important;
+  -webkit-text-fill-color: #edf3ff !important;
+  caret-color: #edf3ff;
+  box-shadow: none;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root .ssa-f :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea):focus,
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root .ssa-registerPane :is(.auth-input, .auth-select, .auth-codeInput):focus {
+  background-color: #10244a !important;
+  border-color: var(--blue) !important;
+  box-shadow: 0 0 0 4px rgba(125, 177, 255, 0.2);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root :is(input, textarea)::placeholder {
+  color: #8fa6cf !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root select option {
+  background: #0f1d3a;
+  color: #edf3ff;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root input:-webkit-autofill,
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root input:-webkit-autofill:hover,
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root input:-webkit-autofill:focus {
+  -webkit-text-fill-color: #edf3ff !important;
+  caret-color: #edf3ff;
+  box-shadow: 0 0 0 1000px #0b1a36 inset, 0 0 0 4px rgba(125, 177, 255, 0.2) !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-t {
+  color: var(--mute);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-t em {
+  color: #ff9b9b;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-f input:focus ~ .ssa-t,
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-f input:not(:placeholder-shown) ~ .ssa-t,
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-f input:-webkit-autofill ~ .ssa-t,
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-f select ~ .ssa-t {
+  background: #0e1d3a;
+  color: var(--blue);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root .ssa-registerPane .auth-field > .auth-label {
+  color: var(--mute);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root .ssa-registerPane .auth-field > .auth-label .auth-required {
+  color: #ff9b9b;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root .ssa-registerPane .auth-field:focus-within > .auth-label,
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root .ssa-registerPane .auth-field:has(.auth-input:not(:placeholder-shown)) > .auth-label,
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root .ssa-registerPane .auth-field:has(.auth-input:-webkit-autofill) > .auth-label,
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root .ssa-registerPane .auth-field:has(.auth-select) > .auth-label {
+  background: #0e1d3a;
+  color: var(--blue);
+}
+
+/* Register choice cards, code box, summaries and secondary controls */
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root .ssa-registerPane .auth-choiceCard {
+  background: #122444;
+  border-color: rgba(146, 178, 238, 0.26);
+  color: var(--ink);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-registerPane .auth-choiceCard:hover {
+  background: var(--soft);
+  border-color: var(--blue);
+  box-shadow: 0 12px 24px -18px rgba(0, 0, 0, 0.8);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-registerPane .auth-choiceTitle {
+  color: var(--ink);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-registerPane .auth-choiceDesc {
+  color: var(--mute);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-registerPane .auth-codeBox {
+  background: rgba(13, 29, 58, 0.86);
+  border-color: var(--line);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-registerPane .auth-roleSummary {
+  background: var(--soft);
+  border-color: var(--line);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-registerPane .auth-roleSummaryValue svg {
+  color: #4ade80;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-registerPane .auth-secondaryBtn {
+  background: rgba(27, 47, 88, 0.92);
+  border-color: var(--line);
+  color: var(--blue);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-registerPane .auth-secondaryBtn:hover:not(:disabled) {
+  background: #1b3260;
+  border-color: var(--blue);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-registerPane .auth-toggleBtn {
+  background: rgba(27, 47, 88, 0.92);
+  border-color: var(--line);
+  color: var(--blue);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-registerPane .auth-toggleBtn:hover:not(:disabled) {
+  border-color: var(--blue);
+}
+
+/* Primary actions keep the mockup's blue/indigo gradient with white text. */
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root :is(.ssa-go, .auth-submit) {
+  background: linear-gradient(100deg, #2563eb, #4338ca) !important;
+  color: #ffffff !important;
+  box-shadow: 0 12px 24px -10px rgba(37, 99, 235, 0.7);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root.ssa-root :is(.ssa-go, .auth-submit):hover:not(:disabled) {
+  box-shadow: 0 18px 30px -10px rgba(37, 99, 235, 0.78);
+}
+
+/* Alerts, hints, success and warning boxes */
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root :is(.ssa-alert, .auth-alert) {
+  background: rgba(186, 26, 26, 0.24);
+  border-color: rgba(252, 165, 165, 0.35);
+  color: #fecaca;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-warning {
+  background: rgba(146, 64, 14, 0.28);
+  border-color: var(--auth-warning-border);
+  color: #fcd34d;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-infoBox {
+  background: var(--soft);
+  border-color: var(--line);
+  color: var(--mute);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-successBox {
+  background: rgba(22, 163, 74, 0.18);
+  border-color: rgba(74, 222, 128, 0.35);
+  color: #86efac;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root :is(.ssa-errorHint, .auth-fieldError) {
+  color: #ff9b9b;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .auth-fieldSuccess {
+  color: #86efac;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-resendBtn {
+  background: rgba(30, 52, 98, 0.82);
+  border-color: var(--line);
+  color: var(--blue);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-resendBtn:hover:not(:disabled) {
+  border-color: var(--blue);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .ssa-toast {
+  background: #1a2f5a;
+  border: 1px solid rgba(146, 178, 238, 0.3);
+  color: var(--ink);
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.85);
+}
+
+/* Church context bar and picker */
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .auth-churchBar {
+  background: var(--soft);
+  border-color: var(--line);
+  color: var(--mute);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .auth-churchBarName {
+  color: var(--ink);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .auth-churchBarChange {
+  color: #ffb3bd;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .auth-churchPicker {
+  background: rgba(13, 29, 58, 0.86);
+  border-color: var(--line);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .auth-churchPicker h2 {
+  color: var(--ink);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .auth-churchPicker p {
+  color: var(--mute);
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .auth-churchPicker .btn.ghost.sm {
+  background: rgba(27, 47, 88, 0.92) !important;
+  border-color: var(--line) !important;
+  color: var(--blue) !important;
+}
+html[data-christmas="true"][data-theme="dark"][data-season] .ssa-root .auth-churchPicker .btn.ghost.sm:hover {
+  border-color: var(--blue) !important;
+}

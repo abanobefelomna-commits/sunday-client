@@ -270,7 +270,7 @@ export default function ClassProblemsPage() {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 pb-28">
       <AppHeader />
-      <main className="mx-auto w-full max-w-5xl px-4 pt-6">
+      <main className="class-problems-page mx-auto w-full max-w-5xl px-4 pt-6">
         <div className="mb-5 xm-hero-banner">
           <h1 className="flex items-center gap-2 text-2xl font-extrabold text-slate-900 dark:text-slate-100">
             <ClipboardList className="h-6 w-6 text-indigo-600 dark:text-indigo-400" aria-hidden="true" />

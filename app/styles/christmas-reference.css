@@ -210,7 +210,7 @@ html[data-christmas="true"][data-season] .dashboard-home > .xm-art--sky-snow img
    the start side and the nativity/church scene on the end side, gold-outlined
    actions, frosted cards with holly / gift corners, snow drift on the ground.
    ============================================================================ */
-html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head {
+html[data-christmas="true"][data-season] .pg:not(.dashboard-page) .page-head {
   background-color: #031a48;
   background-image:
     radial-gradient(circle at 70% 20%, rgba(255, 255, 255, 0.28) 0 1px, transparent 1.6px),
@@ -222,7 +222,7 @@ html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head {
   padding-inline: 96px 34px;
   min-height: 176px;
 }
-html[data-christmas="true"][data-season][dir="rtl"] .pg:not(.dashboard-page) > .page-head {
+html[data-christmas="true"][data-season][dir="rtl"] .pg:not(.dashboard-page) .page-head {
   background-image:
     radial-gradient(circle at 70% 20%, rgba(255, 255, 255, 0.28) 0 1px, transparent 1.6px),
     radial-gradient(circle at 30% 70%, rgba(255, 255, 255, 0.22) 0 1px, transparent 1.6px),
@@ -231,19 +231,19 @@ html[data-christmas="true"][data-season][dir="rtl"] .pg:not(.dashboard-page) > .
   background-position: 0 0, 0 0, 0 0, 0 0;
 }
 /* end side: nativity + snowy church scene */
-html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head::before {
+html[data-christmas="true"][data-season] .pg:not(.dashboard-page) .page-head::before {
   inset: 0 0 0 auto;
   width: min(520px, 50%);
   z-index: 0;
   background: url("/images/christmas/ref/hero-scene.webp") right bottom / auto 100% no-repeat;
   opacity: 0.95;
 }
-html[data-christmas="true"][data-season][dir="rtl"] .pg:not(.dashboard-page) > .page-head::before {
+html[data-christmas="true"][data-season][dir="rtl"] .pg:not(.dashboard-page) .page-head::before {
   inset: 0 auto 0 0;
   transform: scaleX(-1);
 }
 /* start side: garland with bow */
-html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head::after {
+html[data-christmas="true"][data-season] .pg:not(.dashboard-page) .page-head::after {
   content: "";
   position: absolute;
   inset: 0 auto auto 0;
@@ -253,15 +253,15 @@ html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head::
   background: url("/images/christmas/ref/hero-garland.webp") left top / 100% 100% no-repeat;
   pointer-events: none;
 }
-html[data-christmas="true"][data-season][dir="rtl"] .pg:not(.dashboard-page) > .page-head::after {
+html[data-christmas="true"][data-season][dir="rtl"] .pg:not(.dashboard-page) .page-head::after {
   inset: 0 0 auto auto;
   transform: scaleX(-1);
 }
-html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head > * {
+html[data-christmas="true"][data-season] .pg:not(.dashboard-page) .page-head > * {
   position: relative;
   z-index: 2;
 }
-html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head .head-actions .btn.ghost {
+html[data-christmas="true"][data-season] .pg:not(.dashboard-page) .page-head .head-actions .btn.ghost {
   background: linear-gradient(180deg, rgba(6, 22, 62, 0.78), rgba(4, 16, 46, 0.86));
   border: 1.5px solid var(--xr-gold);
 }
@@ -366,6 +366,15 @@ html[data-christmas="true"][data-season] .surface .card::after {
     margin-inline-end: auto;
     padding: 24px 34px 96px;
   }
+  /* Pages without the shared .pg shell still need to clear the fixed sidebar. */
+  html[data-christmas="true"][data-season] main.class-problems-page,
+  html[data-christmas="true"][data-season][dir="rtl"] main.class-problems-page {
+    width: min(1180px, calc(100% - 272px));
+    max-width: none;
+    margin-inline-start: calc(272px + max(0px, (100% - 272px - 1180px) / 2));
+    margin-inline-end: auto;
+    padding: 24px 34px 96px;
+  }
 }
 
 /* ============================================================================
@@ -397,7 +406,7 @@ html[data-christmas="true"][data-season] .ab,
 html[data-christmas="true"][data-season] body:has(.dashboard-page) .ab {
   background: var(--xr-ledge), var(--xm-header-bg);
 }
-html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head {
+html[data-christmas="true"][data-season] .pg:not(.dashboard-page) .page-head {
   background:
     var(--xr-cap),
     radial-gradient(circle at 70% 20%, rgba(255, 255, 255, 0.28) 0 1px, transparent 1.6px) 0 0 / 46px 38px,
@@ -405,7 +414,7 @@ html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head {
     radial-gradient(ellipse at 18% 8%, rgba(58, 115, 205, 0.5), transparent 46%),
     linear-gradient(108deg, #021741 0%, #06245a 40%, #0b2f68 70%, #14407e 100%);
 }
-html[data-christmas="true"][data-season][dir="rtl"] .pg:not(.dashboard-page) > .page-head {
+html[data-christmas="true"][data-season][dir="rtl"] .pg:not(.dashboard-page) .page-head {
   background:
     var(--xr-cap),
     radial-gradient(circle at 70% 20%, rgba(255, 255, 255, 0.28) 0 1px, transparent 1.6px) 0 0 / 46px 38px,
@@ -484,13 +493,13 @@ html[data-christmas="true"][data-season] body:has(.tb2)::before {
   html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .hero-inner-card .eyebrow {
     margin-inline-start: 44px;
   }
-  html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head::after {
+  html[data-christmas="true"][data-season] .pg:not(.dashboard-page) .page-head::after {
     width: 170px;
   }
-  html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head {
+  html[data-christmas="true"][data-season] .pg:not(.dashboard-page) .page-head {
     padding-inline: 56px 20px;
   }
-  html[data-christmas="true"][data-season] .pg:not(.dashboard-page) > .page-head::before {
+  html[data-christmas="true"][data-season] .pg:not(.dashboard-page) .page-head::before {
     opacity: 0.4;
   }
   html[data-christmas="true"][data-season] body:has(.dashboard-page) .dashboard-page .kpi .xm-art--pine-corners {

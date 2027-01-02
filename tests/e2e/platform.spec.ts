@@ -161,14 +161,11 @@ test.describe("auth-aware routing", () => {
     const loginUrl = new URL(page.url());
     expect(loginUrl.searchParams.get("next")).toBe("/classes?view=grid");
 
-    await seedSession(context, { withRole: false });
+    await seedSession(context);
     await page.locator("#identifier").fill("mina@example.test");
     await page.locator("#password").fill("password123");
     await page.locator('button[type="submit"]').click();
 
-    // Login -> Role -> the page the visitor originally asked for.
-    await page.waitForURL(/\/select-role/);
-    await page.locator('[data-role="servant"]').click();
     await page.waitForURL(/\/classes\?view=grid$/);
     await expect(page.getByRole("heading", { name: "Classes", exact: true })).toBeVisible();
   });

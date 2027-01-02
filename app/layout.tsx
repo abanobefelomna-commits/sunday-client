@@ -7,6 +7,7 @@ import type { Metadata, Viewport } from "next";
 import { Cairo } from "next/font/google";
 import SafeAnalytics from "./components/SafeAnalytics";
 import { cookies, headers } from "next/headers";
+import { connection } from "next/server";
 import "./globals.css";
 import "./styles/section-contrast.css";
 import "./components/public-site/public-site-global.css";
@@ -20,6 +21,7 @@ import { ChristmasModeProvider } from "./components/ChristmasModeProvider";
 import { ChristmasArtProvider } from "./components/ChristmasArt";
 import { getChristmasArtManifest } from "./lib/christmas-art-server";
 import { Toaster } from "sonner";
+import { readChristmasTrialState } from "./lib/christmas-trial-server";
 import {
   LOCALE_COOKIE,
   LOCALE_STORAGE_KEY,
@@ -120,6 +122,12 @@ const localeBootstrap = `(function(){try{var m=document.cookie.match(/(?:^|; )${
  */
 const themeBootstrap = `(function(){try{var t=window.localStorage.getItem('ss_theme');if(t!=='dark'&&t!=='light'){t=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}document.documentElement.setAttribute('data-theme',t)}catch(e){}})();`;
 
+/**
+ * Paints the season before hydration, so an active season never flashes the
+ * normal theme first. Public pages stay excluded.
+ */
+const seasonalAttributes = `(function(){try{var p=location.pathname;var x=["/","/demo","/preview","/privacy","/terms","/documentation"];for(var i=0;i<x.length;i++){if(p===x[i]||p.indexOf(x[i]+"/")===0)return}var h=document.documentElement;h.setAttribute("data-christmas","true");h.setAttribute("data-season","christmas_wonderland");h.setAttribute("data-winter-phase","christmas_wonderland")}catch(e){}})();`;
+
 export default async function RootLayout({
   children,
 }: {
@@ -127,6 +135,11 @@ export default async function RootLayout({
 }) {
   const locale = await requestLocale();
   const christmasArtManifest = getChristmasArtManifest();
+  // Same rules as the public schedule endpoint, resolved directly during SSR.
+  // `readChristmasTrialState()` reads the wall clock, which Cache Components
+  // rejects during prerendering; defer to request time before calling it.
+  await connection();
+  const seasonalSchedule = readChristmasTrialState();
   return (
     <html
       lang={locale}
@@ -138,12 +151,15 @@ export default async function RootLayout({
       <head>
         <script
           dangerouslySetInnerHTML={{
-            __html: localeBootstrap + themeBootstrap,
+            __html:
+              localeBootstrap +
+              themeBootstrap +
+              (seasonalSchedule.enabled ? seasonalAttributes : ""),
           }}
         />
       </head>
       <body className="antialiased min-h-screen">
-        <ChristmasModeProvider>
+        <ChristmasModeProvider initialSchedule={seasonalSchedule}>
           <ChristmasArtProvider manifest={christmasArtManifest}>
             <LocaleProvider initialLocale={locale}>
               <OnlineStatusBar />

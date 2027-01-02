@@ -44,6 +44,11 @@ function SnowLayer({ intensity }: { intensity: SnowIntensity }) {
     let height = 0;
     let frame = 0;
     let running = true;
+    // Phones draw every second frame with fewer flakes: the same fall speed at
+    // roughly a third of the paint work.
+    const compact = window.matchMedia("(max-width: 768px)").matches;
+    const step = compact ? 2 : 1;
+    let tick = 0;
 
     const seed = () => {
       width = window.innerWidth;
@@ -55,7 +60,7 @@ function SnowLayer({ intensity }: { intensity: SnowIntensity }) {
       canvas.style.height = `${height}px`;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const baseCount = Math.min(240, Math.max(90, Math.floor(width / 7)));
-      const count = Math.max(12, Math.round(baseCount * densityFactor));
+      const count = Math.max(12, Math.round(baseCount * densityFactor * (compact ? 0.55 : 1)));
       flakes = Array.from({ length: count }, (_, i) => {
         const foreground = i % 3 === 0;
         return {
@@ -73,10 +78,15 @@ function SnowLayer({ intensity }: { intensity: SnowIntensity }) {
 
     const draw = () => {
       if (!running) return;
+      tick += 1;
+      if (tick % step !== 0) {
+        frame = requestAnimationFrame(draw);
+        return;
+      }
       ctx.clearRect(0, 0, width, height);
       for (const flake of flakes) {
-        flake.y += flake.vy;
-        flake.phase += 0.01;
+        flake.y += flake.vy * step;
+        flake.phase += 0.01 * step;
         if (flake.y > height + 6) {
           flake.y = -6;
           flake.x = Math.random() * width;

@@ -13,18 +13,6 @@ export const BASE_URL =
 export const LOCALE_COOKIE = "ss_locale";
 export const STORAGE_KEY = "sunday-school-locale";
 export const SESSION_COOKIE = "ss_session";
-export const ROLE_COOKIE = "ss_role";
-
-export type MockRoleOption = {
-  role: "priest" | "admin" | "class_leader" | "servant";
-  services: Array<{ id: string; key: string; name: string }>;
-  requiresServiceSelection: boolean;
-};
-
-/** Default for the existing scenarios: a plain servant with no service step. */
-export const DEFAULT_ROLES: MockRoleOption[] = [
-  { role: "servant", services: [], requiresServiceSelection: false },
-];
 
 export const TOKEN = "e2e-access-token";
 export const REFRESHED_TOKEN = "e2e-refreshed-token";
@@ -478,10 +466,6 @@ type ApiMockOptions = {
   today?: unknown;
   /** Initial follow-up cases for stateful PATCH/POST handling. */
   followUps?: Array<Record<string, unknown>>;
-  /** Roles returned by GET /api/auth/select-role (defaults to a single servant role). */
-  roles?: MockRoleOption[];
-  /** Records every POST /api/auth/select-role body, in order. */
-  onSelectRole?: (body: { role?: string; serviceKey?: string }) => void;
 };
 
 function json(body: unknown, status = 200) {
@@ -527,47 +511,6 @@ export async function installApiMocks(page: Page, options: ApiMockOptions = {}) 
 
     if (path === "/api/auth/logout") {
       await route.fulfill(json({ message: "ok" }));
-      return;
-    }
-
-    if (path === "/api/auth/select-role") {
-      const roles = options.roles ?? DEFAULT_ROLES;
-      if (method === "POST") {
-        let body: { role?: string; serviceKey?: string } = {};
-        try {
-          body = (request.postDataJSON() as typeof body) ?? {};
-        } catch {
-          body = {};
-        }
-        options.onSelectRole?.(body);
-        const entry = roles.find((item) => item.role === body.role);
-        const serviceOk =
-          !entry ||
-          entry.role === "priest" ||
-          entry.services.length === 0 ||
-          (body.serviceKey
-            ? entry.services.some((service) => service.key === body.serviceKey)
-            : entry.services.length === 1);
-        if (!entry || !serviceOk) {
-          await route.fulfill(json({ message: "forbidden", code: "ROLE_NOT_ALLOWED" }, 403));
-          return;
-        }
-        // The real server sets this HttpOnly cookie; the mock does the same.
-        await page.context().addCookies([
-          { name: ROLE_COOKIE, value: entry.role, url: BASE_URL, httpOnly: true, sameSite: "Lax" },
-        ]);
-        await route.fulfill(
-          json({
-            activeRole: entry.role,
-            selectedServiceKey: entry.role === "priest" ? null : (body.serviceKey ?? entry.services[0]?.key ?? null),
-            redirectTo: "/dashboard",
-          }),
-        );
-        return;
-      }
-      await route.fulfill(
-        json({ activeRole: null, availableRoles: roles, selectedServiceKey: null }),
-      );
       return;
     }
 
@@ -740,34 +683,16 @@ export async function installApiMocks(page: Page, options: ApiMockOptions = {}) 
   });
 }
 
-/**
- * Seeds the signed-in routing cookies. By default the role is already chosen,
- * so existing scenarios land on their page; pass `{ withRole: false }` to
- * exercise the role-first sign-in flow.
- */
-export async function seedSession(
-  context: BrowserContext,
-  options: { withRole?: boolean } = {},
-) {
-  const cookies = [
+export async function seedSession(context: BrowserContext) {
+  await context.addCookies([
     {
       name: SESSION_COOKIE,
       value: "1",
       url: BASE_URL,
       httpOnly: true,
-      sameSite: "Lax" as const,
+      sameSite: "Lax",
     },
-  ];
-  if (options.withRole !== false) {
-    cookies.push({
-      name: ROLE_COOKIE,
-      value: "servant",
-      url: BASE_URL,
-      httpOnly: true,
-      sameSite: "Lax" as const,
-    });
-  }
-  await context.addCookies(cookies);
+  ]);
 }
 
 export async function seedLocalAuth(page: Page, token = TOKEN, user: MockUser = USER) {
@@ -811,14 +736,11 @@ export async function signInFromLanding(
   await expect(page).toHaveURL(/\/login/);
   await expect(page.locator("html")).toHaveAttribute("lang", locale);
 
-  await seedSession(context, { withRole: false });
+  await seedSession(context);
 
   await page.locator("#identifier").fill("mina@example.test");
   await page.locator("#password").fill("password123");
   await page.locator('button[type="submit"]').click();
-  // Sign-in order: Login -> Role -> (Service) -> Dashboard.
-  await page.waitForURL(/\/select-role/);
-  await page.locator('[data-role="servant"]').click();
   await page.waitForURL(/\/dashboard/);
 }
 

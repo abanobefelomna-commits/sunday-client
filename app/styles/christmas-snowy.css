@@ -712,7 +712,7 @@ html[data-christmas="true"] .pg {
   gap: 20px;
   color: var(--xm-ink);
 }
-html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head {
+html[data-christmas="true"] .pg:not(.dashboard-page) .page-head {
   position: relative;
   overflow: hidden;
   isolation: isolate;
@@ -728,13 +728,13 @@ html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head {
   box-shadow: 0 22px 42px -28px rgba(3, 18, 52, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.16);
   color: #ffffff;
 }
-html[data-christmas="true"][dir="rtl"] .pg:not(.dashboard-page) > .page-head {
+html[data-christmas="true"][dir="rtl"] .pg:not(.dashboard-page) .page-head {
   background-position: left center;
   background-image:
     linear-gradient(255deg, rgba(3, 20, 52, 0.95) 0%, rgba(8, 35, 82, 0.9) 46%, rgba(13, 49, 108, 0.62) 100%),
     url("/images/christmas/nativity.webp");
 }
-html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head::before {
+html[data-christmas="true"] .pg:not(.dashboard-page) .page-head::before {
   content: "";
   position: absolute;
   inset: 0;
@@ -744,7 +744,7 @@ html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head::before {
     radial-gradient(circle at 12% 72%, rgba(255, 255, 255, 0.22) 0 1px, transparent 1.6px) 0 0 / 42px 36px;
   pointer-events: none;
 }
-html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head h1 {
+html[data-christmas="true"] .pg:not(.dashboard-page) .page-head h1 {
   color: #ffffff;
   font-family: var(--xm-serif-active);
   font-size: clamp(1.75rem, 3.1vw, 2.35rem);
@@ -752,12 +752,12 @@ html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head h1 {
   line-height: 1.25;
   text-shadow: 0 2px 14px rgba(0, 0, 0, 0.35);
 }
-html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head p {
+html[data-christmas="true"] .pg:not(.dashboard-page) .page-head p {
   color: rgba(224, 238, 255, 0.94);
   font-size: 0.98rem;
   line-height: 1.65;
 }
-html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head .eyebrow {
+html[data-christmas="true"] .pg:not(.dashboard-page) .page-head .eyebrow {
   color: var(--xm-gold-pale) !important;
   background: none;
   border: 0;
@@ -767,19 +767,19 @@ html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head .eyebrow {
   font-weight: 700;
   letter-spacing: 0.03em;
 }
-html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head .head-actions .btn {
+html[data-christmas="true"] .pg:not(.dashboard-page) .page-head .head-actions .btn {
   background: linear-gradient(135deg, var(--xm-red-hi), var(--xm-red-deep));
   color: #ffffff;
   border-color: rgba(255, 255, 255, 0.3);
   box-shadow: 0 12px 22px -12px rgba(200, 16, 46, 0.7);
 }
-html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head .head-actions .btn.ghost {
+html[data-christmas="true"] .pg:not(.dashboard-page) .page-head .head-actions .btn.ghost {
   background: rgba(8, 30, 72, 0.45);
   border-color: rgba(232, 182, 76, 0.72);
   color: #ffffff;
   box-shadow: none;
 }
-html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head .head-actions .btn.ghost:hover {
+html[data-christmas="true"] .pg:not(.dashboard-page) .page-head .head-actions .btn.ghost:hover {
   background: rgba(8, 30, 72, 0.68);
 }
 
@@ -1846,6 +1846,12 @@ html[data-christmas="true"] .xm-status-pines img {
 }
 
 /* Offline page uses inline styles; override with high specificity. */
+html[data-christmas="true"] main[style] {
+  background-color: var(--bg) !important;
+  background-image: var(--xm-body-bg) !important;
+  background-attachment: fixed !important;
+  background-repeat: no-repeat !important;
+}
 html[data-christmas="true"] main[style] section[style] {
   background: linear-gradient(180deg, var(--xm-surface), var(--xm-surface-2)) !important;
   border-color: var(--xm-line) !important;
@@ -2258,12 +2264,12 @@ html[data-christmas="true"][dir="rtl"] .dashboard-home > .xm-art--sky-snow {
     min-width: 0;
     max-width: 100%;
   }
-  html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head {
+  html[data-christmas="true"] .pg:not(.dashboard-page) .page-head {
     width: 100%;
     flex-direction: column;
     align-items: stretch;
   }
-  html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head > * {
+  html[data-christmas="true"] .pg:not(.dashboard-page) .page-head > * {
     min-width: 0;
     max-width: 100%;
   }
@@ -2311,11 +2317,11 @@ html[data-christmas="true"][dir="rtl"] .dashboard-home > .xm-art--sky-snow {
   html[data-christmas="true"] body:has(.dashboard-page) .dashboard-page .hero-inner-card p {
     max-width: 100%;
   }
-  html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head {
+  html[data-christmas="true"] .pg:not(.dashboard-page) .page-head {
     min-height: 140px;
     padding: 24px 22px;
   }
-  html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head h1 {
+  html[data-christmas="true"] .pg:not(.dashboard-page) .page-head h1 {
     font-size: clamp(1.55rem, 5.4vw, 1.95rem);
   }
   html[data-christmas="true"] .kpi-grid,
@@ -2452,18 +2458,18 @@ html[data-christmas="true"][dir="rtl"] .dashboard-home > .xm-art--sky-snow {
     height: 44px;
     opacity: 0.88;
   }
-  html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head {
+  html[data-christmas="true"] .pg:not(.dashboard-page) .page-head {
     min-height: 128px;
     padding: 20px 16px;
     border-radius: 22px;
   }
-  html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head h1 {
+  html[data-christmas="true"] .pg:not(.dashboard-page) .page-head h1 {
     font-size: 1.5rem;
   }
-  html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head p {
+  html[data-christmas="true"] .pg:not(.dashboard-page) .page-head p {
     font-size: 0.84rem;
   }
-  html[data-christmas="true"] .pg:not(.dashboard-page) > .page-head .head-actions {
+  html[data-christmas="true"] .pg:not(.dashboard-page) .page-head .head-actions {
     width: 100%;
   }
   html[data-christmas="true"] .pf-flowBrand small {

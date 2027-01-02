@@ -203,14 +203,6 @@ test.describe("PWA + Offline Attendance", () => {
           sameSite: "Lax",
           expires: Math.floor(Date.now() / 1_000) + 86_400,
         },
-        {
-          name: "ss_role",
-          value: "servant",
-          url: BASE_URL,
-          httpOnly: true,
-          sameSite: "Lax",
-          expires: Math.floor(Date.now() / 1_000) + 86_400,
-        },
         { name: LOCALE_COOKIE, value: "en", url: BASE_URL },
       ]);
       const page = await firstContext.newPage();
@@ -469,13 +461,6 @@ test.describe("PWA + Offline Attendance", () => {
       {
         name: "ss_session",
         value: "1",
-        url: BASE_URL,
-        httpOnly: true,
-        sameSite: "Lax",
-      },
-      {
-        name: "ss_role",
-        value: "servant",
         url: BASE_URL,
         httpOnly: true,
         sameSite: "Lax",

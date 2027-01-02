@@ -2007,9 +2007,9 @@ html[dir="ltr"] .ssa-root .ssa-registerPane .auth-toggleBtn {
 html[data-christmas="true"] .ssa-root.ssa-root {
   color: var(--ink);
   background:
-    radial-gradient(900px 600px at 90% 0, #dfe7ff, transparent),
-    radial-gradient(800px 600px at 0 100%, #ece3ff, transparent),
-    #f7f8fe;
+    radial-gradient(900px 600px at 90% 0, rgba(200, 16, 46, 0.08), transparent 60%),
+    radial-gradient(800px 600px at 0 100%, rgba(232, 182, 76, 0.14), transparent 65%),
+    var(--xm-auth-bg, #f7f8fe);
 }
 
 html[data-christmas="true"] .ssa-root.ssa-root h1,

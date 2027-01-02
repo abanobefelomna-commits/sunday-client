@@ -190,30 +190,29 @@ export function RegistrationExperience({
       : key === "secondary"
         ? t("register.serviceSecondaryHint")
         : t("register.serviceSundaySchoolHint");
-  // Flow: church -> service -> role -> code (admin/priest) or form. The service
-  // step is always shown before the role step in a multi-service church, and
-  // nothing is preselected. A priest registers once for the whole church, so
-  // the chosen service never becomes a membership for that role.
+  // Flow: church -> role -> service (when needed) -> code (admin/priest) or form.
+  // The role step always comes first, exactly like registration entry; the
+  // service step follows in a multi-service church, and nothing is preselected.
+  // A priest registers once for the whole church, so the chosen service never
+  // becomes a membership for that role.
   const roleUsesService = selectedRole !== null && selectedRole !== "priest";
-  const serviceStepRequired = needsServiceChoice;
+  const serviceStepRequired = needsServiceChoice && roleUsesService;
   const serviceReady = !serviceStepRequired || serviceConfirmed;
   const directoryReady = !hasChurch || directoryLoaded;
+  const showRoleSelection = Boolean(
+    !bootstrapping &&
+      !registration &&
+      hasChurch &&
+      directoryReady &&
+      !selectedRole,
+  );
   const showServiceSelection = Boolean(
     !bootstrapping &&
       !registration &&
       hasChurch &&
       directoryReady &&
       serviceStepRequired &&
-      !serviceConfirmed &&
-      !selectedRole,
-  );
-  const showRoleSelection = Boolean(
-    !bootstrapping &&
-      !registration &&
-      hasChurch &&
-      directoryReady &&
-      serviceReady &&
-      !selectedRole,
+      !serviceConfirmed,
   );
   const showCodeEntry =
     (selectedRole === "admin" || selectedRole === "priest") && serviceReady;
@@ -231,10 +230,10 @@ export function RegistrationExperience({
 
   const animationStage = bootstrapping
     ? "bootstrapping"
-    : showServiceSelection
-      ? "service-selection"
-      : showRoleSelection
-        ? "role-selection"
+    : showRoleSelection
+      ? "role-selection"
+      : showServiceSelection
+        ? "service-selection"
         : showCodeEntry && !registration
           ? `code-entry-${churchCodeLoading ? "loading" : "ready"}`
           : showRegistrationForm
@@ -472,8 +471,10 @@ export function RegistrationExperience({
   const selectRole = (role: RegistrationRole) => {
     setSelectedRole(role);
     setRequestMode(false);
-    // The confirmed service choice is kept: service was chosen before the
-    // role, so changing the role must not send the applicant back a step.
+    // Role comes first now, so a different role always starts its service step
+    // fresh and must be confirmed explicitly.
+    setServiceConfirmed(false);
+    setSelectedServiceKey("");
     setChurchCode("");
     setRegistration(null);
     setClassChoice("");
@@ -499,25 +500,14 @@ export function RegistrationExperience({
     setServiceConfirmed(true);
   };
 
-  // Back to the service step from role selection. The earlier choice is
-  // retained, not cleared, and the role must be chosen again after confirming.
-  const changeService = () => {
-    setSelectedRole(null);
-    setRequestMode(false);
-    setServiceConfirmed(false);
-    setRegistration(null);
-    setChurchName(null);
-    setChurchSlug(null);
-    setClassChoice("");
-    setChurchCode("");
-    setChurchCodeError(null);
-    setError(null);
-  };
-
-  // Back to the role step while keeping the already-confirmed service.
+  // Back to the role step from the service step (or from a later step). The
+  // previous role is cleared and the next role starts with its own service
+  // choice, so no stale service can leak between roles.
   const returnToRoleSelection = () => {
     setSelectedRole(null);
     setRequestMode(false);
+    setServiceConfirmed(false);
+    setSelectedServiceKey("");
     setChurchCode("");
     setRegistration(null);
     setClassChoice("");
@@ -551,7 +541,7 @@ export function RegistrationExperience({
       return;
     }
     if (submittingRef.current) return;
-    if (serviceStepRequired && !selectedServiceKey) {
+    if (serviceStepRequired && (!selectedServiceKey || !serviceConfirmed)) {
       setError(t("register.serviceRequired"));
       toast.error(t("register.serviceRequired"));
       return;
@@ -608,8 +598,7 @@ export function RegistrationExperience({
         phoneCountry,
         password,
         classId: needsClass ? classId : undefined,
-        serviceKey:
-          serviceStepRequired && selectedRole !== "priest" ? selectedServiceKey : undefined,
+        serviceKey: serviceStepRequired ? selectedServiceKey : undefined,
         churchCode: registration ? churchCode.trim() : undefined,
         // Intent only: the server creates an ordinary servant and asks the
         // Super Admin to approve this role. It never grants the role itself.
@@ -788,10 +777,10 @@ export function RegistrationExperience({
               : "auth-heading"
           }
         >
-          {showServiceSelection
-            ? t("register.chooseServiceTitle")
-            : showRoleSelection
-              ? t("register.chooseRoleTitle")
+          {showRoleSelection
+            ? t("register.chooseRoleTitle")
+            : showServiceSelection
+              ? t("register.chooseServiceTitle")
               : t("register.title")}
         </h1>
         <p
@@ -801,15 +790,77 @@ export function RegistrationExperience({
               : "auth-subtitle"
           }
         >
-          {showServiceSelection
-            ? t("register.chooseServiceSubtitle")
-            : showRoleSelection
-              ? t("register.chooseRoleSubtitle")
+          {showRoleSelection
+            ? t("register.chooseRoleSubtitle")
+            : showServiceSelection
+              ? t("register.chooseServiceSubtitle")
               : t("register.subtitle")}
         </p>
       </header>
 
       <form onSubmit={handleSubmit} className={embedded ? "text-start space-y-4" : "auth-form"}>
+        {showRoleSelection && (
+          <section
+            className={embedded ? "space-y-3" : "auth-stepSection"}
+            aria-labelledby="registration-role-title"
+            data-christmas-field
+          >
+            <h2 id="registration-role-title" className="sr-only">
+              {t("register.chooseRoleTitle")}
+            </h2>
+            <div className={embedded ? "grid grid-cols-1 sm:grid-cols-2 gap-3" : "auth-choiceGrid"}>
+              {ROLE_OPTIONS.map(({ role, title, description, Icon }) => (
+                <button
+                  key={role}
+                  type="button"
+                  data-role={role}
+                  onClick={() => selectRole(role)}
+                  className={
+                    embedded
+                      ? "min-h-32 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-800/50 p-4 text-start transition hover:border-indigo-400 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                      : "auth-choiceCard auth-choiceCard--role"
+                  }
+                >
+                  <Icon
+                    className={
+                      embedded
+                        ? "mb-2 h-6 w-6 text-indigo-600 dark:text-indigo-400"
+                        : "auth-choiceIcon"
+                    }
+                    aria-hidden="true"
+                  />
+                  <span
+                    className={
+                      embedded
+                        ? "block text-base font-bold text-slate-900 dark:text-slate-100"
+                        : "auth-choiceTitle"
+                    }
+                  >
+                    {t(title)}
+                  </span>
+                  <span
+                    className={
+                      embedded
+                        ? "mt-1 block text-xs leading-5 text-slate-500 dark:text-slate-400"
+                        : "auth-choiceDesc"
+                    }
+                  >
+                    {t(description)}
+                  </span>
+                </button>
+              ))}
+            </div>
+            {churchCodeError && (
+              <p
+                className={embedded ? "text-xs font-bold text-[#93000A]" : "auth-fieldError"}
+                role="alert"
+              >
+                {churchCodeError}
+              </p>
+            )}
+          </section>
+        )}
+
         {showServiceSelection && (
           <section
             className={embedded ? "space-y-3" : "auth-stepSection"}
@@ -938,97 +989,22 @@ export function RegistrationExperience({
                 {isAr ? "سجّل الدخول وانضم من هنا" : "Sign in and join from here"}
               </AuthSwitchLink>
             </div>
-          </section>
-        )}
-
-        {showRoleSelection && (
-          <section
-            className={embedded ? "space-y-3" : "auth-stepSection"}
-            aria-labelledby="registration-role-title"
-            data-christmas-field
-          >
-            <h2 id="registration-role-title" className="sr-only">
-              {t("register.chooseRoleTitle")}
-            </h2>
-            {serviceStepRequired && selectedService ? (
-              <p
-                className={
-                  embedded
-                    ? "text-xs font-semibold text-indigo-600 dark:text-indigo-300"
-                    : "auth-roleService"
-                }
-              >
-                {t("register.selectedService")}: {serviceLabel(selectedService.key)}
-              </p>
-            ) : null}
-            <div className={embedded ? "grid grid-cols-1 sm:grid-cols-2 gap-3" : "auth-choiceGrid"}>
-              {ROLE_OPTIONS.map(({ role, title, description, Icon }) => (
-                <button
-                  key={role}
-                  type="button"
-                  data-role={role}
-                  onClick={() => selectRole(role)}
-                  className={
-                    embedded
-                      ? "min-h-32 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-800/50 p-4 text-start transition hover:border-indigo-400 hover:bg-indigo-50/70 dark:hover:bg-indigo-950/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-                      : "auth-choiceCard auth-choiceCard--role"
-                  }
-                >
-                  <Icon
-                    className={
-                      embedded
-                        ? "mb-2 h-6 w-6 text-indigo-600 dark:text-indigo-400"
-                        : "auth-choiceIcon"
-                    }
-                    aria-hidden="true"
-                  />
-                  <span
-                    className={
-                      embedded
-                        ? "block text-base font-bold text-slate-900 dark:text-slate-100"
-                        : "auth-choiceTitle"
-                    }
-                  >
-                    {t(title)}
-                  </span>
-                  <span
-                    className={
-                      embedded
-                        ? "mt-1 block text-xs leading-5 text-slate-500 dark:text-slate-400"
-                        : "auth-choiceDesc"
-                    }
-                  >
-                    {t(description)}
-                  </span>
-                </button>
-              ))}
-            </div>
-            {churchCodeError && (
-              <p
-                className={embedded ? "text-xs font-bold text-[#93000A]" : "auth-fieldError"}
-                role="alert"
-              >
-                {churchCodeError}
-              </p>
-            )}
-            {serviceStepRequired ? (
-              <button
-                type="button"
-                onClick={changeService}
-                data-change-service
-                className={
-                  embedded
-                    ? "text-sm font-semibold text-indigo-600 underline dark:text-indigo-300"
-                    : "auth-backLink"
-                }
-              >
-                <BackIcon
-                  className={embedded ? "me-1 inline h-4 w-4" : undefined}
-                  aria-hidden="true"
-                />
-                {t("register.changeService")}
-              </button>
-            ) : null}
+            <button
+              type="button"
+              onClick={returnToRoleSelection}
+              data-change-role
+              className={
+                embedded
+                  ? "text-sm font-semibold text-indigo-600 underline dark:text-indigo-300"
+                  : "auth-backLink"
+              }
+            >
+              <BackIcon
+                className={embedded ? "me-1 inline h-4 w-4" : undefined}
+                aria-hidden="true"
+              />
+              {t("register.changeRole")}
+            </button>
           </section>
         )}
 

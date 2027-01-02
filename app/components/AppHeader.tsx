@@ -10,7 +10,6 @@ import {
   LogOut,
   Menu,
   Moon,
-  Repeat,
   Search,
   Sun,
   User,
@@ -264,9 +263,6 @@ export default function AppHeader() {
   // Any signed-in non-priest account may open the join page, even one whose
   // first request is still pending. The server re-checks every request.
   const canJoinAnotherService = !canViewAllServices && Boolean(user);
-  // Switching role is always a deliberate step through the role screen; the
-  // server drops the previous role's permissions as soon as the new one is set.
-  const canSwitchRole = (user?.availableRoles?.length ?? 0) > 1;
 
   // The seeded service names are English, so the header uses the same Arabic
   // labels as the registration screen and falls back to the stored name for
@@ -463,16 +459,6 @@ export default function AppHeader() {
                     <User className="h-4 w-4 opacity-70" aria-hidden="true" />
                     <span>{t("nav.profile")}</span>
                   </Link>
-                  {canSwitchRole ? (
-                    <Link
-                      href="/select-role"
-                      role="menuitem"
-                      className="px-2.5 py-2 text-sm font-medium rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center gap-2.5 text-slate-700 dark:text-slate-200"
-                    >
-                      <Repeat className="h-4 w-4 opacity-70" aria-hidden="true" />
-                      <span>{locale === "ar" ? "تبديل الدور" : "Switch role"}</span>
-                    </Link>
-                  ) : null}
                   {switcherServices.length > 1 ? (
                     <label className="px-2.5 py-2 text-sm font-medium text-slate-700 dark:text-slate-200 flex items-center gap-2.5">
                       <span className="opacity-70" aria-hidden="true">✝</span>

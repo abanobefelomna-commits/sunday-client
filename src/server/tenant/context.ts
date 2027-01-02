@@ -17,12 +17,6 @@ export interface TenantContext {
    * middleware from `?service=`, `x-service-key`, or the `ss_service` cookie.
    */
   requestedServiceKey?: string | null;
-  /**
-   * Role the signed-in account chose after login (`ss_role` cookie). A
-   * preference only: the access layer honours it solely when the account
-   * really holds that role, and ignores anything else.
-   */
-  requestedRole?: string | null;
 }
 
 const storage = new AsyncLocalStorage<TenantContext>();

@@ -8,7 +8,6 @@ import {
 import { runWithTenant, type TenantContext } from './context';
 import { isPlatformConfigurationError } from '../platform/config';
 import { serviceKeyFromRequest } from '../service-selection';
-import { roleFromCookieHeader } from '../role-selection';
 import { enforceSameOriginForMutation } from '../csrf';
 import {
   attachServerTiming,
@@ -17,12 +16,7 @@ import {
 } from '../server-timing';
 
 function withServiceSelection(req: Request, tenant: TenantContext): TenantContext {
-  return {
-    ...tenant,
-    requestedServiceKey: serviceKeyFromRequest(req),
-    // Cookie only: the role is never accepted from a query string or header.
-    requestedRole: roleFromCookieHeader(req.headers.get('cookie')),
-  };
+  return { ...tenant, requestedServiceKey: serviceKeyFromRequest(req) };
 }
 
 export type TenantRouteHandler = (

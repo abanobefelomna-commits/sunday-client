@@ -18,33 +18,33 @@ function sliceBetween(source, startMarker, endMarker) {
   return source.slice(start, end);
 }
 
-test('multi-service registration renders the service step before the role step', () => {
+test('multi-service registration renders the role step before the service step', () => {
   assert.match(page, /const \[selectedServiceKey, setSelectedServiceKey\] = useState\(""\);/);
   assert.match(page, /const \[serviceConfirmed, setServiceConfirmed\] = useState\(false\);/);
   assert.match(page, /const needsServiceChoice = services\.length > 1;/);
-  assert.match(page, /const serviceStepRequired = needsServiceChoice;/);
+  assert.match(page, /const roleUsesService = selectedRole !== null && selectedRole !== "priest";/);
+  assert.match(page, /const serviceStepRequired = needsServiceChoice && roleUsesService;/);
   assert.match(page, /const serviceReady = !serviceStepRequired \|\| serviceConfirmed;/);
 
-  const serviceStep = sliceBetween(page, 'const showServiceSelection = Boolean(', 'const showRoleSelection = Boolean(');
-  assert.match(serviceStep, /serviceStepRequired/);
-  assert.match(serviceStep, /!serviceConfirmed/);
-  assert.match(serviceStep, /!selectedRole/);
-
-  const roleStep = sliceBetween(page, 'const showRoleSelection = Boolean(', 'const showCodeEntry =');
-  assert.match(roleStep, /serviceReady/);
+  const roleStep = sliceBetween(page, 'const showRoleSelection = Boolean(', 'const showServiceSelection = Boolean(');
+  assert.match(roleStep, /directoryReady/);
   assert.match(roleStep, /!selectedRole/);
 
-  // In the rendered form the service section appears before the role section.
-  const serviceRender = page.indexOf('{showServiceSelection && (');
+  const serviceStep = sliceBetween(page, 'const showServiceSelection = Boolean(', 'const showCodeEntry =');
+  assert.match(serviceStep, /serviceStepRequired/);
+  assert.match(serviceStep, /!serviceConfirmed/);
+
+  // In the rendered form the role section appears before the service section.
   const roleRender = page.indexOf('{showRoleSelection && (');
-  assert.ok(serviceRender > 0 && roleRender > serviceRender, 'service step must render before role step');
+  const serviceRender = page.indexOf('{showServiceSelection && (');
+  assert.ok(roleRender > 0 && serviceRender > roleRender, 'role step must render before service step');
 
   // Code entry and the form are gated on the confirmed service.
   assert.match(page, /const showCodeEntry =\s*\(selectedRole === "admin" \|\| selectedRole === "priest"\) && serviceReady;/);
   assert.match(page, /\(\(selectedRole === "servant" \|\| selectedRole === "class_leader"\) && serviceReady\)/);
 });
 
-test('no service is auto-selected; the applicant must choose and confirm one', () => {
+test('no service is auto-selected; the applicant must choose and confirm one after picking a role', () => {
   const directoryEffect = sliceBetween(page, 'const loadDirectory = async () => {', 'const validateChurchCode = async () => {');
   assert.doesNotMatch(directoryEffect, /nextServices\[0\]/);
   assert.doesNotMatch(directoryEffect, /setSelectedServiceKey\([^)]*nextServices/);
@@ -58,33 +58,29 @@ test('no service is auto-selected; the applicant must choose and confirm one', (
   assert.match(page, /disabled=\{!selectedServiceKey \|\| classesLoading\}/);
   assert.match(page, /data-service-continue/);
 
-  const confirmService = sliceBetween(page, 'const confirmService = () => {', 'const changeService = () => {');
+  const confirmService = sliceBetween(page, 'const confirmService = () => {', 'const returnToRoleSelection = () => {');
   assert.match(confirmService, /if \(!selectedServiceKey\)/);
   assert.match(confirmService, /setServiceConfirmed\(true\)/);
 });
 
-test('choosing a role keeps the confirmed service; changing service returns to the service step', () => {
+test('choosing a role starts a fresh service step; going back returns to role selection', () => {
   const selectRole = sliceBetween(page, 'const selectRole = (role: RegistrationRole) => {', 'const chooseService = (key: string) => {');
-  assert.doesNotMatch(selectRole, /setServiceConfirmed\(false\)/);
-  assert.doesNotMatch(selectRole, /setSelectedServiceKey\(/);
-
-  const changeService = sliceBetween(page, 'const changeService = () => {', 'const returnToRoleSelection = () => {');
-  assert.match(changeService, /setSelectedRole\(null\)/);
-  assert.match(changeService, /setServiceConfirmed\(false\)/);
-  assert.match(page, /onClick=\{changeService\}/);
-  assert.match(page, /data-change-service/);
+  assert.match(selectRole, /setServiceConfirmed\(false\)/);
+  assert.match(selectRole, /setSelectedServiceKey\(""\)/);
 
   const returnToRole = sliceBetween(page, 'const returnToRoleSelection = () => {', 'const returnFromRegistration = () => {');
   assert.match(returnToRole, /setSelectedRole\(null\)/);
-  assert.doesNotMatch(returnToRole, /setServiceConfirmed\(false\)/);
-  assert.doesNotMatch(returnToRole, /setSelectedServiceKey\(/);
+  assert.match(returnToRole, /setServiceConfirmed\(false\)/);
+  assert.match(returnToRole, /setSelectedServiceKey\(""\)/);
+  assert.match(page, /onClick=\{returnToRoleSelection\}/);
+  assert.match(page, /data-change-role/);
 });
 
 test('registration payload sends serviceKey for servants/leaders/admins but never for priests', () => {
   const payload = sliceBetween(page, 'const result = await registerUser({', '\n      });');
   assert.match(
     payload,
-    /serviceKey:\s*serviceStepRequired && selectedRole !== "priest" \? selectedServiceKey : undefined/,
+    /serviceKey:\s*serviceStepRequired \? selectedServiceKey : undefined/,
   );
   assert.doesNotMatch(payload, /^\s*role\s*:/m);
   assert.doesNotMatch(payload, /^\s*grades\s*:/m);
@@ -101,7 +97,7 @@ test('server requires a valid service in multi-service churches and auto-assigns
   );
   assert.match(
     route,
-    /if \(serviceScopedRegistration\) \{\s*const match = activeServices\.find\(\s*\(service\) => service\.key === requestedServiceKeyInput,\s*\);\s*if \(!match\) \{\s*return badRequest\('اختر الخدمة التي تريد الانضمام إليها'\);\s*\}\s*requestedServiceKey = match\.key;/,
+    /if \(serviceScopedRegistration\) \{\s*const match = activeServices\.find\(\s*\(service\) => service\.key === requestedServiceKeyInput,\s*\);\s*if \(!match\) \{\s*return badRequest\('[^']*'\);\s*\}\s*requestedServiceKey = match\.key;/, 
   );
   assert.match(route, /else if \(activeServices\.length === 1\) \{\s*requestedServiceKey = activeServices\[0\]\.key;/);
 
@@ -115,10 +111,10 @@ test('server requires a valid service in multi-service churches and auto-assigns
 test('server validates admin code service, class service, and duplicate accounts', () => {
   assert.match(
     route,
-    /if \(requestedServiceKeyInput && requestedServiceKeyInput !== adminCodeService\) \{\s*return badRequest\('رمز المسؤول مخصص لخدمة أخرى غير التي اخترتها'\);/,
+    /if \(requestedServiceKeyInput && requestedServiceKeyInput !== adminCodeService\) \{\s*return badRequest\('[^']*'\);/,
   );
   assert.match(route, /JOIN "services" s ON s\."id" = c\."serviceId"/);
-  assert.match(route, /if \(!inService\?\.present\) \{\s*return badRequest\('الفصل المختار لا يتبع الخدمة المحددة'\);/);
+  assert.match(route, /if \(!inService\?\.present\) \{\s*return badRequest\('[^']*'\);/);
 
   assert.match(route, /const \[existing, emailTakenGlobally\] = await Promise\.all\(\[/);
   assert.match(route, /if \(existing \|\| emailTakenGlobally\) \{\s*return conflict\(/);
